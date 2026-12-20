@@ -1,0 +1,37 @@
+:root {
+  /* Fitted Lime shades, generated with lime(shade) in src/lime.js:
+     x = shade / 1000
+     d = x²(1 − x)³⁶
+     L = √(1 − x) × (1 + 0.16x(1 − 2x)) + 16.691d
+     C = min(0.54(1 − L) − 4.16d, 0.222L)
+     H = 106.667° */
+  --lime-30: oklch(0.994347 0.001802 106.667);
+  --lime-50: oklch(0.988281 0.004687 106.667);
+  --lime-100: oklch(0.964587 0.018186 106.667);
+  --lime-150: oklch(0.938524 0.032928 106.667);
+  --lime-200: oklch(0.911817 0.047565 106.667);
+  --lime-300: oklch(0.852728 0.079526 106.667);
+  --lime-400: oklch(0.784512 0.116364 106.667);
+  --lime-500: oklch(0.707107 0.156978 106.667);
+  --lime-600: oklch(0.620312 0.137709 106.667);
+  --lime-700: oklch(0.523185 0.116147 106.667);
+  --lime-800: oklch(0.412868 0.091657 106.667);
+  --lime-850: oklch(0.350428 0.077795 106.667);
+  --lime-900: oklch(0.279798 0.062115 106.667);
+  --lime-925: oklch(0.239410 0.053149 106.667);
+  --lime-950: oklch(0.193017 0.042850 106.667);
+
+  --ink: light-dark(oklch(0.255 0.007 98), oklch(0.964844 0 0));
+  --muted: light-dark(oklch(0.523438 0.008 75), oklch(0.789063 0.008 75));
+  --rule: light-dark(oklch(0.917969 0.008 75), oklch(0.34 0.008 75));
+  --paper: light-dark(var(--lime-30), var(--lime-950));
+  --surface: light-dark(white, var(--lime-925));
+  --focus-border: light-dark(var(--lime-300), var(--lime-700));
+  --focus-outline: light-dark(var(--lime-200), var(--lime-800));
+  --toggle-fill: light-dark(var(--lime-150), var(--lime-850));
+  --hover: light-dark(var(--lime-100), var(--lime-925));
+  --accent: light-dark(var(--lime-800), var(--lime-300));
+  --selection: light-dark(var(--lime-200), var(--lime-900));
+  --selection-text: light-dark(var(--lime-900), var(--lime-100));
+  --gas: light-dark(oklch(0.535156 0.115625 0), oklch(0.863281 0.078125 0));
+}

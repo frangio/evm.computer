@@ -1,0 +1,130 @@
+---
+import '../style.css'
+import '../theme.css'
+
+const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Harmony Lime · evm computer</title>
+  </head>
+  <body>
+    <header><h1>harmony<span></span>lime</h1></header>
+    <main>
+      <h2>Generated shades</h2>
+      <div class="swatches">
+        {shades.map(n => <button value={n} style={`background:var(--lime-${n});color:var(--lime-${n < 600 ? 950 : 50})`}>{n}</button>)}
+      </div>
+      <h2>Fitted curve <small>OKLCH</small></h2>
+      <div class="ramp">
+        <input aria-label="Lime shade" type="range" min="0" max="1000" value="375" />
+      </div>
+      <div class="ends">
+        <button value="0">0 · White</button>
+        <button value="1000">Black · 1000</button>
+      </div>
+      <div class="pair">
+        {['Selected', 'Mirror'].map(label => (
+          <article>
+            <small>{label}</small>
+            <div class="sample"><strong></strong></div>
+            <output></output>
+          </article>
+        ))}
+      </div>
+      <div class="formula">
+        <h2>Formula</h2>
+        <div>
+          <p>x = shade / 1000</p>
+          <p>d = x²(1 − x)³⁶</p>
+          <p>L = √(1 − x) × (1 + 0.16x(1 − 2x)) <span>+ 16.691d</span></p>
+          <p>C = min(0.54(1 − L) − 4.16d, 0.222L)</p>
+          <p>H = 106.667°</p>
+        </div>
+      </div>
+    </main>
+    <script>
+      import { lime } from '../lime.js'
+
+      const slider = document.querySelector('input')!
+      const buttons = [...document.querySelectorAll('button')]
+      const cards = document.querySelectorAll('article')
+      const colors = Array.from({ length: 1001 }, (_, shade) => lime(shade))
+      const ramp = document.querySelector<HTMLElement>('.ramp')!
+      ramp.style.backgroundImage = `linear-gradient(to right in oklch, ${colors.join(',')})`
+
+      function render() {
+        const value = slider.valueAsNumber
+        cards.forEach((card, index) => {
+          const n = index ? 1000 - value : value
+          const sample = card.querySelector<HTMLElement>('.sample')!
+          sample.style.backgroundColor = colors[n]
+          sample.style.color = `var(--lime-${n < 600 ? 950 : 50})`
+          sample.querySelector('strong')!.textContent = `Lime ${n}`
+          card.querySelector('output')!.value = colors[n]
+        })
+      }
+      slider.oninput = render
+      for (const button of buttons) {
+        button.onclick = () => {
+          slider.value = button.value
+          slider.focus({ preventScroll: true })
+          render()
+        }
+      }
+      render()
+    </script>
+  </body>
+</html>
+
+<style>
+  body { --paper: var(--lime-50); }
+  main {
+    display: block; flex: none; padding-bottom: 2em;
+  }
+  h2 { font-size: 1.1em; margin-bottom: .8em; }
+  .swatches { display: grid; grid-template-columns: repeat(11, 1fr); margin-bottom: 2.25em; }
+  button { height: 4.5rem; font-size: clamp(.68rem, 2vw, .95rem); }
+  button:focus-visible { outline-offset: -4px; }
+  .swatches, .ramp, .sample { border-radius: .375rem; box-shadow: 0 0 0 1px var(--rule); }
+  .swatches { overflow: hidden; }
+  .ramp { height: 6em; }
+  input[type=range] {
+    display: block; appearance: none; background: transparent; box-shadow: none;
+    width: calc(100% + 14px); margin-left: -7px; padding: 0; border: 0; cursor: ew-resize;
+  }
+  input:focus:not(:focus-visible) { outline: none; }
+  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  input::-webkit-slider-thumb { appearance: none; width: 14px; height: 6.8rem; border: 3px solid white; border-radius: .375rem; box-shadow: 0 0 0 1px var(--ink), inset 0 0 0 1px var(--ink); }
+  input::-moz-range-thumb { width: 8px; height: 6.4rem; background: transparent; border: 3px solid white; border-radius: .375rem; box-shadow: 0 0 0 1px var(--ink), inset 0 0 0 1px var(--ink); }
+  small, .ends button { font-size: .875em; color: var(--muted); }
+  .ends { display: flex; justify-content: space-between; margin: .4em 0 1em; }
+  .ends button { height: 2.75rem; }
+  .pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25em; }
+  article { padding: 1.25em; }
+  .sample { padding: 1.75em 1em; margin: .75em 0; }
+  strong { font-size: 1.5em; font-weight: 550; }
+  output { font-size: min(.92rem, 5cqw); user-select: all; }
+  .formula {
+    display: grid;
+    grid-template-columns: 20% 1fr;
+    margin-top: 1.5em;
+    padding-top: 1.25em;
+    border-top: 1px solid var(--rule);
+  }
+  .formula p { font-size: .9375rem; line-height: 1.75; }
+  .formula span { white-space: nowrap; }
+  @media (max-width: 740px) {
+    .formula { grid-template-columns: 1fr; }
+    .formula p { font-size: min(.9375rem, 4vw); }
+    .pair { grid-template-columns: 1fr; gap: .8em; }
+    .sample { padding: .75em; margin: .45em 0; }
+    article { padding: 1em; }
+    button { height: 3.5rem; }
+    .swatches { margin-bottom: 1.4em; }
+  }
+</style>

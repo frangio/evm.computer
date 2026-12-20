@@ -1,0 +1,343 @@
+@font-face {
+  font-family: 'Paper Mono';
+  font-weight: 100 800;
+  src: url(/fonts/PaperMono.woff2);
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+:root {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
+body {
+  width: min(88%, 1000px);
+  margin: auto;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Paper Mono', monospace;
+  font-size: 16px;
+  line-height: 1.5;
+  font-feature-settings: 'ss02', 'ss03', 'zero';
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 1.5em;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 0.7em;
+  font-size: clamp(22px, 2.4vw, 32px);
+  font-weight: 620;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  padding: 1.5em 0;
+}
+h1 span {
+  height: 0.09em;
+  background: color-mix(in oklch, var(--ink) 85%, var(--paper));
+  flex: 1;
+  transform: translateY(0.08em);
+}
+main {
+  display: grid;
+  grid-template-columns: 31% 64%;
+  justify-content: space-between;
+  min-height: 0;
+  flex: 1;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+label,
+#theme {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  flex: none;
+  color: var(--muted);
+}
+label {
+  gap: 10px;
+}
+svg {
+  width: 1.3em;
+  height: 1.3em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+aside label {
+  position: relative;
+  z-index: 1;
+}
+label svg {
+  position: absolute;
+  left: 0.85em;
+  width: 1.1em;
+  pointer-events: none;
+}
+input,
+article,
+nav a,
+kbd {
+  border-radius: 0.375rem;
+}
+input,
+article {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: 0 1px 3px #16160008;
+}
+input {
+  height: 100%;
+  padding: 0.25em 2.5em 0.25em 2.6em;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  width: 100%;
+  min-width: 0;
+}
+input:focus {
+  border-color: var(--focus-border);
+  outline: 2px solid var(--focus-outline);
+}
+kbd {
+  position: absolute;
+  right: 0.85em;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--rule);
+  line-height: 1.4;
+  width: 1.55em;
+  text-align: center;
+  pointer-events: none;
+}
+label:focus-within kbd,
+input:not(:placeholder-shown) + kbd {
+  display: none;
+}
+nav {
+  --row-height: 36px;
+  --list-inset: 1em;
+  overflow: auto;
+  scrollbar-width: none;
+  padding-top: var(--list-inset);
+  padding-bottom: 38px;
+}
+.family {
+  position: relative;
+}
+.family button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--row-height);
+  height: var(--row-height);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.family button svg {
+  width: 1.5em;
+  height: 1.5em;
+  padding: 0.3125em;
+  border-radius: 50%;
+  stroke-width: 1.6;
+}
+.family button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.family button:is(.hovered, :focus-visible) svg {
+  color: var(--ink);
+  background: var(--toggle-fill);
+}
+.family button:focus-visible {
+  outline: none;
+}
+.family button:focus-visible svg {
+  outline: 1px solid var(--focus-outline);
+}
+nav.filtering button,
+nav a[hidden],
+nav:not(.filtering) button[aria-expanded='false'] + div .variant,
+nav:not(.filtering) button[aria-expanded='false'] + div:has([aria-current]) a:not([aria-current]),
+nav:not(.filtering) button[aria-expanded='false'] + div:not(:has([aria-current])) a:not(:first-child) {
+  display: none;
+}
+nav a {
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 1.4ch;
+  font-size: 15px;
+  font-weight: 450;
+  text-align: left;
+  width: 100%;
+  height: var(--row-height);
+  letter-spacing: -0.02em;
+}
+nav a.hovered:not([aria-current]) {
+  background-color: var(--hover);
+  font-weight: 500;
+}
+nav a:focus-visible {
+  outline-offset: -2px;
+}
+nav b {
+  width: 4ch;
+  text-align: right;
+  color: var(--muted);
+  font-weight: 400;
+}
+nav a[aria-current] {
+  background: var(--selection);
+  color: var(--selection-text);
+  font-weight: 650;
+}
+nav a[aria-current] b {
+  color: inherit;
+  font-weight: 500;
+}
+#theme {
+  color: var(--muted);
+  width: 2.5em;
+  justify-content: center;
+}
+[aria-pressed='true'] .off,
+[aria-pressed='false'] .on {
+  display: none;
+}
+section {
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  /* Keep the panel shadow inside the scroll area without shifting the card. */
+  margin: -0.375em -0.375em 0;
+  padding: 0.375em 0.375em 20px;
+}
+article {
+  container-type: inline-size;
+  padding: 2.25em 2.5em;
+}
+h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+h2 small {
+  color: var(--accent);
+  font-size: 15px;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.title {
+  color: var(--muted);
+  margin-top: 0.25em;
+  font-size: 16px;
+}
+.description {
+  line-height: 1.7;
+  margin: 1.6em 0;
+}
+dl {
+  border-top: 1px solid var(--rule);
+  font-size: 15px;
+  padding-top: 1.1em;
+}
+dt {
+  color: var(--muted);
+  font-weight: 450;
+}
+dl div {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  gap: 12px;
+  padding: 0.55em 0;
+}
+.stack {
+  font-weight: 500;
+}
+.gas {
+  color: var(--gas);
+  font-weight: 500;
+}
+@media (max-width: 900px) {
+  body {
+    width: 92%;
+  }
+}
+@media (max-width: 740px) {
+  body {
+    height: auto;
+  }
+  header {
+    gap: 0.65em;
+  }
+  h1 {
+    padding: 1em 0;
+  }
+  main {
+    grid-template-columns: 1fr;
+    padding-bottom: 16px;
+  }
+  aside,
+  section {
+    display: contents;
+  }
+  label {
+    gap: 6px;
+  }
+  kbd {
+    display: none;
+  }
+  nav {
+    height: calc(34dvh + var(--list-inset));
+    margin-bottom: 12px;
+  }
+  article {
+    padding: 1.35em;
+    font-size: 15px;
+  }
+  .stack {
+    font-size: 14px;
+  }
+  dl div {
+    grid-template-columns: 11ch 1fr;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .family button svg {
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+  nav a:not([aria-current]) {
+    transition:
+      background-color 150ms ease-out,
+      font-weight 150ms ease-out;
+  }
+}
