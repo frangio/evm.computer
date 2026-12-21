@@ -10,13 +10,14 @@ const validate = new Ajv().compile(schema)
 export function fromInstructions({ instructions }) {
   return {
     version: 1,
-    opcodes: instructions.map(({ code, name, fork, inputs, gas, calculator }) => ({
+    opcodes: instructions.map(({ code, name, fork, inputs, gas, calculator, halts }) => ({
       code,
       name,
       fork,
       stack: { before: inputs ?? ['…'], after: ['…'] },
       gas,
       ...(calculator ? { calculator } : {}),
+      ...(halts ? { halts } : {}),
     })),
   }
 }

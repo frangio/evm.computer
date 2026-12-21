@@ -45,4 +45,35 @@ theorem gasCost_wellFormed {op : Op} {e : Expr} (h : gasCost op = some e) :
   · exact stateCost_wellFormed h
   · exact callCost_wellFormed h
 
+/-- The gas an opcode needs to go on, and its own error condition, from the first group that has
+them. -/
+def gasHalt (op : Op) : Option (Expr × Expr) :=
+  (fixedHalt op).orElse fun _ => (memoryHalt op).orElse fun _ =>
+    (stateHalt op).orElse fun _ => callHalt op
+
+theorem gasHalt_cases {op : Op} {p : Expr × Expr} (h : gasHalt op = some p) :
+    fixedHalt op = some p ∨ memoryHalt op = some p ∨ stateHalt op = some p ∨
+      callHalt op = some p := by
+  simp only [gasHalt] at h
+  cases h1 : fixedHalt op <;> cases h2 : memoryHalt op <;> cases h3 : stateHalt op <;>
+    simp_all [Option.orElse]
+
+/-- Each opcode halts with an error exactly when it lacks the gas it needs or its condition
+holds. -/
+theorem gasHalt_iff {op : Op} {need cond : Expr} (h : gasHalt op = some (need, cond)) :
+    HaltsIff gasFork op need cond := by
+  rcases gasHalt_cases h with h | h | h | h
+  · exact fixedHalt_iff h
+  · exact memoryHalt_iff h
+  · exact stateHalt_iff h
+  · exact callHalt_iff h
+
+theorem gasHalt_wellFormed {op : Op} {need cond : Expr} (h : gasHalt op = some (need, cond)) :
+    need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by
+  rcases gasHalt_cases h with h | h | h | h
+  · exact fixedHalt_wellFormed h
+  · exact memoryHalt_wellFormed h
+  · exact stateHalt_wellFormed h
+  · exact callHalt_wellFormed h
+
 end EvmComputer.Gas

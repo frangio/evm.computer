@@ -89,6 +89,15 @@ const gasWasm = instructions.gas?.wat
                   {op.gas}
                 </dd>
               </div>
+              {op.halts && (
+                <div>
+                  <dt>Halts when</dt>
+                  <dd class="halts">
+                    <span>gasleft &lt; {op.halts.need === op.gas ? 'gas cost' : op.halts.need}</span>
+                    {op.halts.when !== '0' && <span>{op.halts.when}</span>}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Calculate</dt>
                 <dd>

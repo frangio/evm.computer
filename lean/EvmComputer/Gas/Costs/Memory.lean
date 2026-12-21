@@ -432,3 +432,409 @@ theorem memoryCost_means {op : Op} {e : Expr} (h : memoryCost op = some e) :
   case log => exact log_takes
   case «return» => exact haltWithOutput_takes
   case revert => exact revert_takes
+
+/-! ## Error conditions -/
+
+/-- The need and the error condition of an opcode that grows memory, or none for another opcode.
+The need is the cost: each of these instructions charges it all at once before it can go on. -/
+def memoryHalt (op : Op) : Option (Expr × Expr) :=
+  (memoryCost op).map fun need => (need, match op with
+    | .log _ => .term .static
+    | .returndatacopy => .lt (.term .returndatasize) (.add (opd 1) (opd 2))
+    | _ => .num 0)
+
+theorem memoryHalt_wellFormed {op : Op} {need cond : Expr} (h : memoryHalt op = some (need, cond)) :
+    need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by
+  cases op <;> simp only [memoryHalt, memoryCost, Option.map_some, Option.map_none,
+    Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h <;>
+    simp [Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+
+/-- `base + mem(…)` is the price and the growth of memory that EthLib charges. -/
+theorem eval_add_mem {env : Env} {c : Nat} {ranges' : List (U256 × U256)} {base : Expr}
+    {ranges : List (Expr × Expr)} (hmod : env .msize % 32 = 0) (hbase : base.eval env = c)
+    (hr : RangesAre env ranges ranges') :
+    (Expr.add base (.mem ranges)).eval env = (c + (extendMemory (env .msize) ranges').cost : Nat) := by
+  rw [Expr.eval, hbase, mem_eval _ hr hmod]; push_cast; rfl
+
+theorem perWord_eval (env : Env) {b p n : Nat} {s : Expr} (hs : s.eval env = n) :
+    (perWord b p s).eval env = (b + p * wordCount n : Nat) := by
+  rw [Expr.eval, Expr.eval, Expr.eval, divCeil_eval _ hs]; simp [Expr.eval]
+
+/-- An instruction fails exactly when the gas left is below `need` or `cond` holds, in every frame
+with whole words of memory and at least `k` words on the stack. -/
+abbrev FailsIff (run : Evm fork Nat → Except EvmError (Evm fork Nat)) (k : Nat)
+    (need cond : Expr) : Prop :=
+  ∀ evm, evm.memory.size % 32 = 0 → k ≤ evm.stack.val.length →
+    ((∃ e, run evm = .error e) ↔ (evm.gas : Int) < need.eval (envOf (fun _ => false) evm 0) ∨
+      cond.eval (envOf (fun _ => false) evm 0) ≠ 0)
+
+/-- The words of a stack of at least two. -/
+theorem stack_two {evm : Evm fork Nat} (h : 2 ≤ evm.stack.val.length) :
+    ∃ a b rest, evm.stack.val = a :: b :: rest := by
+  rcases hs : evm.stack.val with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [hs] at h
+  exact ⟨a, b, rest, rfl⟩
+
+theorem stack_three {evm : Evm fork Nat} (h : 3 ≤ evm.stack.val.length) :
+    ∃ a b c rest, evm.stack.val = a :: b :: c :: rest := by
+  rcases hs : evm.stack.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;> simp [hs] at h
+  exact ⟨a, b, c, rest, rfl⟩
+
+theorem mstore_fails : FailsIff (mstoreStep (fork := fork) (Meter := Nat)) 2
+    (.add (.num OPCODE_MSTORE_BASE) (.mem [(opd 0, .num 32)])) (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, rest, hs⟩ := stack_two hlen
+  rw [eval_add_mem (ranges' := [(a, 32)]) hmod rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp [mstoreStep, popWord, Stack.pop, bind, Except.bind, chargeGasAndMemory, chargeGas,
+    GasMeter.charge, pure, Except.pure, envOf, Term.value, Expr.eval]
+  split_ifs <;> simp <;> omega
+
+/-- The simp set that runs an instruction on a frame whose stack is known. -/
+macro "run_step" : tactic => `(tactic| simp [popWord, Stack.pop, bind, Except.bind,
+  chargeGasAndMemory, chargeGas, GasMeter.charge, pure, Except.pure, pushWord, Stack.push, throw,
+  throwThe, MonadExcept.throw, MonadExceptOf.throw, envOf, Term.value, Expr.eval, STACK_LIMIT, bit, ofBool])
+
+theorem mstore8_fails : FailsIff (mstore8Step (fork := fork) (Meter := Nat)) 2
+    (.add (.num OPCODE_MSTORE8_BASE) (.mem [(opd 0, .num 1)])) (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, rest, hs⟩ := stack_two hlen
+  rw [eval_add_mem (ranges' := [(a, 1)]) hmod rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp only [mstore8Step]; run_step
+  split_ifs <;> simp <;> omega
+
+theorem mload_fails : FailsIff (mloadStep (fork := fork) (Meter := Nat)) 1
+    (.add (.num OPCODE_MLOAD_BASE) (.mem [(opd 0, .num 32)])) (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, rest, hs⟩ : ∃ a rest, evm.stack.val = a :: rest := by
+    rcases hs : evm.stack.val with _ | ⟨a, rest⟩ <;> simp [hs] at hlen
+    exact ⟨a, rest, rfl⟩
+  rw [eval_add_mem (ranges' := [(a, 32)]) hmod rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  have : rest.length ≠ 1024 := by simp [STACK_LIMIT] at hl; omega
+  simp only [mloadStep]; run_step
+  split_ifs <;> simp [this] <;> omega
+
+theorem keccak256_fails : FailsIff (keccak256Step (fork := fork) (Meter := Nat)) 2
+    (.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (opd 1)) (.mem [(opd 0, opd 1)]))
+    (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, rest, hs⟩ := stack_two hlen
+  have hb : (opd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
+  rw [eval_add_mem (ranges' := [(a, b)]) hmod (perWord_eval _ hb)
+    (.cons ⟨operand_eval (by simp [hs]), hb⟩ .nil)]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  have : rest.length ≠ 1024 := by simp [STACK_LIMIT] at hl; omega
+  simp only [keccak256Step, keccak256Cost]; run_step
+  split_ifs <;> simp [this] <;> omega
+
+theorem copyToMemory_fails {base : Nat} {source : Evm fork Nat → ByteArray} :
+    FailsIff (fun evm => copyToMemory (fork := fork) (Meter := Nat) base (source evm) evm) 3
+    (.add (perWord base OPCODE_COPY_PER_WORD (opd 2)) (.mem [(opd 0, opd 2)])) (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
+  have hc : (opd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
+  rw [eval_add_mem (ranges' := [(a, c)]) hmod (perWord_eval _ hc)
+    (.cons ⟨operand_eval (by simp [hs]), hc⟩ .nil)]
+  generalize source evm = src
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp only [copyToMemory]; run_step
+  split_ifs <;> simp <;> omega
+
+theorem mcopy_fails : FailsIff (mcopyStep (fork := fork) (Meter := Nat)) 3
+    (.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (opd 2))
+      (.mem [(opd 1, opd 2), (opd 0, opd 2)])) (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
+  have hc : (opd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
+  rw [eval_add_mem (ranges' := [(b, c), (a, c)]) hmod (perWord_eval _ hc)
+    (.cons ⟨operand_eval (by simp [hs]), hc⟩ (.cons ⟨operand_eval (by simp [hs]), hc⟩ .nil))]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp only [mcopyStep]; run_step
+  split_ifs <;> simp <;> omega
+
+theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Meter := Nat)) 3
+    (.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (opd 2))
+      (.mem [(opd 0, opd 2)])) (.lt (.term .returndatasize) (.add (opd 1) (opd 2))) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
+  have hc : (opd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
+  have hb : (opd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
+  rw [eval_add_mem (ranges' := [(a, c)]) hmod (perWord_eval _ hc)
+    (.cons ⟨operand_eval (by simp [hs]), hc⟩ .nil)]
+  have hcond : (Expr.lt (.term .returndatasize) (.add (opd 1) (opd 2))).eval
+      (envOf (fun _ => false) evm 0) = ofBool (decide ((evm.returnData.size : Int) < b.toNat + c.toNat)) := by
+    rw [Expr.eval, Expr.eval, Expr.eval, hb, hc]; rfl
+  rw [hcond]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp only [returndatacopyStep]; run_step
+  by_cases hr : rd.size < b.toNat + c.toNat <;> split_ifs <;> simp [hr] <;> omega
+
+theorem haltWithOutput_fails : FailsIff (haltWithOutput (fork := fork) (Meter := Nat)) 2
+    (.mem [(opd 0, opd 1)]) (.num 0) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, rest, hs⟩ := stack_two hlen
+  rw [mem_eval (ranges' := [(a, b)]) _
+    (.cons ⟨operand_eval (by simp [hs]), operand_eval (by simp [hs])⟩ .nil) hmod]
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp only [haltWithOutput]; run_step
+  split_ifs <;> simp <;> omega
+
+theorem revert_fails : FailsIff (revertStep (fork := fork) (Meter := Nat)) 2
+    (.mem [(opd 0, opd 1)]) (.num 0) := by
+  intro evm hmod hlen
+  rw [← haltWithOutput_fails evm hmod hlen]
+  simp only [revertStep, bind, Except.bind]
+  cases haltWithOutput evm <;> simp [pure, Except.pure]
+
+theorem popWord_ok {evm : Evm fork Nat} {x : U256} {rest : List U256}
+    (h : evm.stack.val = x :: rest) :
+    ∃ hr, popWord evm = .ok (x, { evm with stack := ⟨rest, hr⟩ }) := by
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at h; subst h
+  exact ⟨_, rfl⟩
+
+theorem popTopics_ok (n : Nat) : ∀ (evm : Evm fork Nat), n ≤ evm.stack.val.length →
+    ∃ topics hr, popTopics evm n = .ok (topics, { evm with stack := ⟨evm.stack.val.drop n, hr⟩ }) := by
+  induction n with
+  | zero => intro evm _; exact ⟨[], by simpa using evm.stack.property, rfl⟩
+  | succ k ih =>
+    intro evm hlen
+    rcases hs : evm.stack.val with _ | ⟨x, rest⟩
+    · simp [hs] at hlen
+    · obtain ⟨hr, hp⟩ := popWord_ok hs
+      obtain ⟨topics, hr', ht⟩ := ih { evm with stack := ⟨rest, hr⟩ } (by simp [hs] at hlen ⊢; omega)
+      refine ⟨U256.toBeBytes x :: topics, by simpa [hs] using hr', ?_⟩
+      simp only [popTopics, bind, Except.bind, hp, ht]
+      rfl
+
+theorem log_fails {n : Nat} : FailsIff (logStep (fork := fork) (Meter := Nat) n) (n + 2)
+    (.add (.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
+      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (opd 1))) (.mem [(opd 0, opd 1)])) (.term .static) := by
+  intro evm hmod hlen
+  obtain ⟨a, b, rest, hs⟩ := stack_two (by omega : 2 ≤ evm.stack.val.length)
+  have hb : (opd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
+  have hbase : (Expr.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
+      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (opd 1))).eval (envOf (fun _ => false) evm 0) =
+      (logCost n b : Nat) := by
+    have hb' : ((envOf (fun _ => false) evm 0 (.operand 1) : Nat) : Int) = b.toNat := hb
+    simp only [Expr.eval, hb', logCost]; push_cast; ring
+  rw [eval_add_mem (ranges' := [(a, b)]) hmod hbase (.cons ⟨operand_eval (by simp [hs]), hb⟩ .nil)]
+  have hr : rest.length ≤ STACK_LIMIT := by
+    have := evm.stack.property; rw [hs] at this; simp at this; omega
+  obtain ⟨topics, hr', ht⟩ := popTopics_ok n { evm with stack := ⟨rest, hr⟩ }
+    (by simp [hs] at hlen ⊢; omega)
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
+    substate, error⟩
+  simp only at hs; subst hs
+  simp only [logStep, popWord, Stack.pop, bind, Except.bind, pure, Except.pure]
+  dsimp only at ht
+  simp only [ht]
+  run_step
+  by_cases hst : message.isStatic <;> split_ifs <;> simp [hst] <;> omega
+
+/-! ### The frame's error -/
+
+/-- An instruction leaves the frame's error as it was, or sets it to REVERT. -/
+abbrev KeepsError (run : Evm fork Nat → Except EvmError (Evm fork Nat)) : Prop :=
+  ∀ evm after, run evm = .ok after → after.error = evm.error ∨ after.error = some .revert
+
+theorem popWord_error {evm after : Evm fork Nat} {x : U256}
+    (h : popWord evm = .ok (x, after)) : after.error = evm.error := by
+  obtain ⟨⟨_, _⟩, -, h⟩ := bind_ok_iff.mp h
+  cases h; rfl
+
+theorem chargeGas_error {evm after : Evm fork Nat} {n : Nat}
+    (h : chargeGas evm n = .ok after) : after.error = evm.error := by
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  cases h; rfl
+
+theorem chargeGasAndMemory_error {evm after : Evm fork Nat} {c : Nat} {r : List (U256 × U256)}
+    (h : chargeGasAndMemory evm c r = .ok after) : after.error = evm.error := by
+  obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
+  cases h
+  have h2 := chargeGas_error h1
+  exact h2
+
+theorem pushWord_error {evm after : Evm fork Nat} {x : U256}
+    (h : pushWord evm x = .ok after) : after.error = evm.error := by
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  cases h; rfl
+
+theorem popTopics_error {evm after : Evm fork Nat} {n : Nat} {topics}
+    (h : popTopics evm n = .ok (topics, after)) : after.error = evm.error := by
+  induction n generalizing evm topics with
+  | zero => cases h; rfl
+  | succ k ih =>
+    obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+    obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+    cases h
+    exact (ih h2).trans (popWord_error h1)
+
+theorem mstore_keeps : KeepsError (mstoreStep (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((chargeGasAndMemory_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
+
+theorem mstore8_keeps : KeepsError (mstore8Step (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((chargeGasAndMemory_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
+
+theorem mload_keeps : KeepsError (mloadStep (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((pushWord_error h4).trans ((chargeGasAndMemory_error h3).trans (popWord_error h1)))
+
+theorem keccak256_keeps : KeepsError (keccak256Step (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((pushWord_error h4).trans ((chargeGasAndMemory_error h3).trans
+    ((popWord_error h2).trans (popWord_error h1))))
+
+theorem copyToMemory_keeps {base : Nat} {source : Evm fork Nat → ByteArray} :
+    KeepsError (fun evm => copyToMemory (fork := fork) base (source evm) evm) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e3⟩, h3, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((chargeGasAndMemory_error h4).trans ((popWord_error h3).trans
+    ((popWord_error h2).trans (popWord_error h1))))
+
+theorem mcopy_keeps : KeepsError (mcopyStep (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e3⟩, h3, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((chargeGasAndMemory_error h4).trans ((popWord_error h3).trans
+    ((popWord_error h2).trans (popWord_error h1))))
+
+theorem returndatacopy_keeps : KeepsError (returndatacopyStep (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e3⟩, h3, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+  have he : after.error = e4.error := by
+    split at h
+    · cases h
+    · cases h; rfl
+  exact .inl (he.trans ((chargeGas_error h4).trans ((popWord_error h3).trans
+    ((popWord_error h2).trans (popWord_error h1)))))
+
+theorem log_keeps {n : Nat} : KeepsError (logStep (fork := fork) n) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e3⟩, h3, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+  have he : after.error = e4.error := by
+    split at h
+    · cases h
+    · cases h; rfl
+  exact .inl (he.trans ((chargeGasAndMemory_error h4).trans ((popTopics_error h3).trans
+    ((popWord_error h2).trans (popWord_error h1)))))
+
+theorem haltWithOutput_keeps : KeepsError (haltWithOutput (fork := fork)) := by
+  intro evm after h
+  obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact .inl ((chargeGasAndMemory_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
+
+theorem revert_keeps : KeepsError (revertStep (fork := fork)) := by
+  intro evm after h
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  cases h; exact .inr rfl
+
+/-! ### The halts -/
+
+/-- An opcode whose instruction keeps the frame's error and fails exactly by `FailsIff` halts
+exactly when the gas left is below `need` or `cond` holds. -/
+theorem haltsIff_of_instruction {op : Op} {need cond : Expr} {k : Nat} (since : op.since ≤ fork)
+    (haddr : addressOperand op = fun _ => false)
+    (hk : ∀ evm : Evm fork Nat, StackFits op evm → k ≤ evm.stack.val.length)
+    (h : ∃ run, instruction (Meter := Nat) fork op = some run ∧ KeepsError run ∧
+      FailsIff run k need cond) :
+    HaltsIff fork op need cond := by
+  obtain ⟨run, hrun, hkeep, hfail⟩ := h
+  refine ⟨since, ?_⟩
+  intro evm hpc hop hmod hnone hfits habort
+  rw [haddr, ← hfail evm hmod (hk evm hfits)]
+  simp only [step, stepWith, hpc, dite_true, hop, hrun, id] at habort ⊢
+  cases hr : run evm with
+  | error e =>
+    simp only [hr, Functor.map, Except.map] at habort ⊢
+    exact ⟨fun _ => ⟨e, rfl⟩, fun _ => .inl ⟨e, rfl, habort e rfl⟩⟩
+  | ok a =>
+    simp only [Functor.map, Except.map]
+    constructor
+    · rintro (⟨e, he, -⟩ | ⟨after, e, he, herr, hne⟩)
+      · cases he
+      · cases he
+        rcases hkeep evm _ hr with h | h <;> rw [h] at herr
+        · rw [hnone] at herr; cases herr
+        · cases herr; exact absurd rfl hne
+    · rintro ⟨e, he⟩; cases he
+
+/-- `haltsIff_of_instruction` with the words that `StackFits` gives. -/
+macro "halts_by " k:term:max f:term:max : tactic => `(tactic|
+  exact haltsIff_of_instruction (by simp only [Op.since]; decide) rfl
+    (fun evm ⟨t, l, hw, ht, _⟩ => by simp [Op.stackWords] at hw; omega) ⟨_, rfl, $k, $f⟩)
+
+/-- Each opcode that grows memory halts exactly when its gas left is below its cost or its own
+condition holds. -/
+theorem memoryHalt_iff {op : Op} {need cond : Expr} (h : memoryHalt op = some (need, cond)) :
+    HaltsIff gasFork op need cond := by
+  cases op <;> simp only [memoryHalt, memoryCost, Option.map_some, Option.map_none,
+    Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
+  case keccak256 => halts_by keccak256_keeps keccak256_fails
+  case mload => halts_by mload_keeps mload_fails
+  case mstore => halts_by mstore_keeps mstore_fails
+  case mstore8 => halts_by mstore8_keeps mstore8_fails
+  case calldatacopy =>
+    halts_by (copyToMemory_keeps (source := fun evm => evm.message.calldata))
+      (copyToMemory_fails (source := fun evm => evm.message.calldata))
+  case codecopy =>
+    halts_by (copyToMemory_keeps (source := fun evm => evm.code))
+      (copyToMemory_fails (source := fun evm => evm.code))
+  case returndatacopy => halts_by returndatacopy_keeps returndatacopy_fails
+  case mcopy => halts_by mcopy_keeps mcopy_fails
+  case log => halts_by log_keeps log_fails
+  case «return» => halts_by haltWithOutput_keeps haltWithOutput_fails
+  case revert => halts_by revert_keeps revert_fails

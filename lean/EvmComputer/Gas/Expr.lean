@@ -8,12 +8,13 @@ from Talos, so its printer, its parser and its compiler to WebAssembly see only 
 
 ```text
 e ::= c | t | e + e | e − e | e × e | ⌊e / e⌋ | ⌈e / e⌉ | ⌈log256(e)⌉ | max(e, e)
-    | (e if e) | e = e | e ≠ e | e < e | e ∧ e | mem(e, e; …)
-t ::= name | this | msize | used | f(t) | cold(t, t)
+    | (e if e) | e = e | e ≠ e | e < e | e ≤ e | e ∧ e | e ∨ e | ¬e | mem(e, e; …)
+t ::= name | this | msize | used | static | gasleft | returndatasize | f(t) | cold(t, t)
 ```
 
 A term `t` is what a cost reads from the frame before the step: an operand by its name, the
-running contract, the memory size, the gas a child used, or a function of terms such as
+running contract, the memory size, the gas a child used, whether the frame is static, the gas
+left, the size of the return data, or a function of terms such as
 `cold(address)`. Conditions are expressions too: a comparison or a fact is 1 when it holds and 0
 when it does not, and `(e if c)` is `e` when `c` is not 0, and 0 otherwise. Everything is an
 integer, so `a − b` is subtraction, not truncated subtraction.
@@ -49,6 +50,8 @@ inductive Fn where
   /-- `cold(a, k)`: slot `k` of account `a` is not yet in the accessed set. A fact, of two terms,
   printed `cold` too: the number of arguments tells it from `cold`. -/
   | coldSlot
+  /-- `jumpdest(x)`: position `x` of the running code is a valid jump destination. A fact. -/
+  | jumpdest
   deriving DecidableEq, Repr
 
 /-- The name of a function in the text. -/
@@ -60,10 +63,11 @@ def Fn.name : Fn → String
   | .cold | .coldSlot => "cold"
   | .dead => "dead"
   | .delegated => "delegated"
+  | .jumpdest => "jumpdest"
 
 /-- Whether a function is a fact, which the calculator asks as a yes or no. -/
 def Fn.isFact : Fn → Bool
-  | .cold | .dead | .delegated | .coldSlot => true
+  | .cold | .dead | .delegated | .coldSlot | .jumpdest => true
   | _ => false
 
 /-- What a cost reads from the frame before the step. -/
@@ -77,6 +81,12 @@ inductive Term where
   /-- The gas that the child of a call or a creation used: what it was given minus what it gave
   back. -/
   | used
+  /-- Whether the frame is static: it must not change the state. A fact. -/
+  | static
+  /-- The gas left before the step. -/
+  | gasleft
+  /-- The size in bytes of the data that the frame's last call or creation returned. -/
+  | returndatasize
   /-- A function of one term. -/
   | app (f : Fn) (a : Term)
   /-- A function of two terms. -/
@@ -86,6 +96,7 @@ inductive Term where
 /-- Whether a term is a fact, which the calculator asks as a yes or no. -/
 def Term.isFact : Term → Bool
   | .app f _ | .app2 f _ _ => f.isFact
+  | .static => true
   | _ => false
 
 /-- A gas cost. -/
@@ -112,8 +123,14 @@ inductive Expr where
   | ne (a b : Expr)
   /-- `a < b`: 1 or 0. -/
   | lt (a b : Expr)
+  /-- `a ≤ b`: 1 or 0. -/
+  | le (a b : Expr)
   /-- `a ∧ b`: 1 when both are not 0, and 0 otherwise. -/
   | and (a b : Expr)
+  /-- `a ∨ b`: 1 when either is not 0, and 0 otherwise. -/
+  | or (a b : Expr)
+  /-- `¬a`: 1 when `a` is 0, and 0 otherwise. -/
+  | not (a : Expr)
   /-- `mem(o, s; …)`: the price of growing memory to cover each range `(o, s)`. -/
   | mem (ranges : List (Expr × Expr))
   deriving Repr
@@ -146,7 +163,10 @@ def Expr.eval (env : Env) : Expr → Int
   | .eq a b => ofBool (a.eval env = b.eval env)
   | .ne a b => ofBool (a.eval env ≠ b.eval env)
   | .lt a b => ofBool (a.eval env < b.eval env)
+  | .le a b => ofBool (a.eval env ≤ b.eval env)
   | .and a b => ofBool (a.eval env ≠ 0 ∧ b.eval env ≠ 0)
+  | .or a b => ofBool (a.eval env ≠ 0 ∨ b.eval env ≠ 0)
+  | .not a => ofBool (a.eval env = 0)
   | .mem ranges =>
     let before : Int := (env .msize : Int) / 32
     memPrice (Expr.memWords env before ranges) - memPrice before
@@ -215,8 +235,8 @@ def Expr.atoms (addr : Nat → Bool) : Expr → List Input
     | some (x, y) => [.same x y]
     | none => a.atoms addr ++ b.atoms addr
   | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
-  | .lt a b | .and a b => a.atoms addr ++ b.atoms addr
-  | .log256 a => a.atoms addr
+  | .lt a b | .le a b | .and a b | .or a b => a.atoms addr ++ b.atoms addr
+  | .log256 a | .not a => a.atoms addr
   | .mem ranges => .term .msize :: Expr.rangeAtoms addr ranges
 
 /-- The inputs that the ranges of a `mem` read. -/
@@ -240,7 +260,7 @@ def IsName (s : String) : Prop :=
 /-- Words of the language, which no operand may be named. -/
 def reserved : List String :=
   ["this", "msize", "used", "max", "mem", "if", "log256", "balance", "original", "current",
-    "delegate", "cold", "dead", "delegated"]
+    "delegate", "cold", "dead", "delegated", "jumpdest", "static", "gasleft", "returndatasize"]
 
 /-- Operand names that the printer can use: distinct names that are not words of the language. -/
 def NamesOk (names : List String) : Prop :=
@@ -252,6 +272,9 @@ def Term.text (names : List String) : Term → String
   | .this => "this"
   | .msize => "msize"
   | .used => "used"
+  | .static => "static"
+  | .gasleft => "gasleft"
+  | .returndatasize => "returndatasize"
   | .app f a => f.name ++ "(" ++ a.text names ++ ")"
   | .app2 f a b => f.name ++ "(" ++ a.text names ++ ", " ++ b.text names ++ ")"
 
@@ -260,14 +283,15 @@ def Input.text (names : List String) : Input → String
   | .term t => t.text names
   | .same a b => a.text names ++ " = " ++ b.text names
 
-/-- Binding strength of an expression's outermost operator: `∧` binds weakest, then comparisons,
-then `+` and `−`, then `×`; everything else delimits itself. -/
+/-- Binding strength of an expression's outermost operator: `∨` binds weakest, then `∧`, then
+comparisons, then `+` and `−`, then `×`; everything else, `¬e` among them, delimits itself. -/
 def Expr.prec : Expr → Nat
-  | .and .. => 0
-  | .eq .. | .ne .. | .lt .. => 1
-  | .add .. | .sub .. => 2
-  | .mul .. => 3
-  | _ => 4
+  | .or .. => 0
+  | .and .. => 1
+  | .eq .. | .ne .. | .lt .. | .le .. => 2
+  | .add .. | .sub .. => 3
+  | .mul .. => 4
+  | _ => 5
 
 /-- Parentheses around `s` when an operand slot needs at least `need` and `e` binds weaker. -/
 def paren (need : Nat) (e : Expr) (s : String) : String :=
@@ -280,18 +304,21 @@ opcode's operands. Binary operators associate to the left; comparisons do not ch
 def Expr.text (names : List String) : Expr → String
   | .num n => toString n
   | .term t => t.text names
-  | .add a b => paren 2 a (a.text names) ++ " + " ++ paren 3 b (b.text names)
-  | .sub a b => paren 2 a (a.text names) ++ " − " ++ paren 3 b (b.text names)
-  | .mul a b => paren 3 a (a.text names) ++ " × " ++ paren 4 b (b.text names)
+  | .add a b => paren 3 a (a.text names) ++ " + " ++ paren 4 b (b.text names)
+  | .sub a b => paren 3 a (a.text names) ++ " − " ++ paren 4 b (b.text names)
+  | .mul a b => paren 4 a (a.text names) ++ " × " ++ paren 5 b (b.text names)
   | .divFloor a b => "⌊" ++ a.text names ++ " / " ++ b.text names ++ "⌋"
   | .divCeil a b => "⌈" ++ a.text names ++ " / " ++ b.text names ++ "⌉"
   | .log256 a => "⌈log256(" ++ a.text names ++ ")⌉"
   | .max a b => "max(" ++ a.text names ++ ", " ++ b.text names ++ ")"
   | .ite a c => "(" ++ a.text names ++ " if " ++ c.text names ++ ")"
-  | .eq a b => paren 2 a (a.text names) ++ " = " ++ paren 2 b (b.text names)
-  | .ne a b => paren 2 a (a.text names) ++ " ≠ " ++ paren 2 b (b.text names)
-  | .lt a b => paren 2 a (a.text names) ++ " < " ++ paren 2 b (b.text names)
-  | .and a b => paren 0 a (a.text names) ++ " ∧ " ++ paren 1 b (b.text names)
+  | .eq a b => paren 3 a (a.text names) ++ " = " ++ paren 3 b (b.text names)
+  | .ne a b => paren 3 a (a.text names) ++ " ≠ " ++ paren 3 b (b.text names)
+  | .lt a b => paren 3 a (a.text names) ++ " < " ++ paren 3 b (b.text names)
+  | .le a b => paren 3 a (a.text names) ++ " ≤ " ++ paren 3 b (b.text names)
+  | .and a b => paren 1 a (a.text names) ++ " ∧ " ++ paren 2 b (b.text names)
+  | .or a b => paren 0 a (a.text names) ++ " ∨ " ++ paren 1 b (b.text names)
+  | .not a => "¬" ++ paren 5 a (a.text names)
   | .mem ranges => "mem(" ++ Expr.rangesText names ranges ++ ")"
 
 /-- The ranges of a `mem`, `o, s; o, s`. -/
@@ -305,7 +332,7 @@ end
 /-- Each operand that a term names is one of the opcode's operands. -/
 def Term.WellFormed (arity : Nat) : Term → Prop
   | .operand i => i < arity
-  | .this | .msize | .used => True
+  | .this | .msize | .used | .static | .gasleft | .returndatasize => True
   | .app f a => f ≠ .coldSlot ∧ a.WellFormed arity
   | .app2 f a b => f = .coldSlot ∧ a.WellFormed arity ∧ b.WellFormed arity
 
@@ -317,8 +344,9 @@ def Expr.WellFormed (arity : Nat) : Expr → Prop
   | .num _ => True
   | .term t => t.WellFormed arity
   | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
-  | .eq a b | .ne a b | .lt a b | .and a b => a.WellFormed arity ∧ b.WellFormed arity
-  | .log256 a => a.WellFormed arity
+  | .eq a b | .ne a b | .lt a b | .le a b | .and a b | .or a b =>
+    a.WellFormed arity ∧ b.WellFormed arity
+  | .log256 a | .not a => a.WellFormed arity
   | .mem ranges => ranges ≠ [] ∧ Expr.RangesWellFormed arity ranges
 
 /-- Each range of a `mem` is well formed. -/

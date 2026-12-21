@@ -61,8 +61,8 @@ theorem addressOf_mod (n : Nat) : addressOf (n % 2 ^ 160) = addressOf n := by
     Nat.mod_mod]
 
 theorem accountAccess_eval {addr : Nat → Bool} (ha : addr 0 = true) {evm : Evm .fusaka Nat}
-    {w : U256} {s : Stack}
-    (hs : evm.stack.val = w :: s.val) :
+    {w : U256} {rest : List U256}
+    (hs : evm.stack.val = w :: rest) :
     accountAccess.eval (envOf addr evm 0) =
       accountAccessCost .fusaka (decide (toAddressMasked w ∉ evm.substate.accessedAddresses)) := by
   simp only [accountAccess, Expr.eval, envOf, Term.value, hs, List.getD_cons_zero, ha,
@@ -143,6 +143,19 @@ theorem accessStorageKey_fusaka (evm : Evm .fusaka Nat) (a : Address) (k : EthLi
             ((evm.substate.accessedStorageKeys.getD a ∅).insert k) } }) := by
   simp [accessStorageKey, show Fork.berlin ≤ Fork.fusaka by decide]
 
+theorem slotAccess_eval {evm : Evm .fusaka Nat} {w : U256} {rest : List U256}
+    (hs : evm.stack.val = w :: rest) :
+    slotAccess.eval (envOf (addressOperand .sload) evm 0) =
+      sloadCost .fusaka (decide (U256.toBeBytes w ∉
+        evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅)) := by
+  simp only [slotAccess, Expr.eval, envOf, Term.value, Fn.value, addressOperand, Bool.false_eq_true,
+      ↓reduceIte, hs, List.getD_cons_zero,
+    keyOf_toNat, addressOf_this, bit, sloadCost]
+  by_cases hc :
+      U256.toBeBytes w ∈ evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ <;>
+    simp [hc, GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_ACCESS,
+      show Fork.berlin ≤ Fork.fusaka by decide]
+
 theorem sloadStep_takes :
     TakesBy (sloadStep (fork := .fusaka) (Meter := Nat)) fun evm =>
       slotAccess.eval (envOf (addressOperand .sload) evm 0) := by
@@ -156,14 +169,7 @@ theorem sloadStep_takes :
   dsimp only
   rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3,
     show ∀ e : Evm .fusaka Nat, ∀ a k, (recordStorageRead e a k).gas = e.gas from fun _ _ _ => rfl,
-    chargeGas_nat h2]
-  simp only [slotAccess, Expr.eval, envOf, Term.value, Fn.value, addressOperand, Bool.false_eq_true,
-      ↓reduceIte, hs, List.getD_cons_zero,
-    keyOf_toNat, addressOf_this, bit, sloadCost]
-  by_cases hc :
-      U256.toBeBytes w ∈ evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ <;>
-    simp [hc, GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_ACCESS,
-      show Fork.berlin ≤ Fork.fusaka by decide]
+    chargeGas_nat h2, slotAccess_eval hs]
 
 /-! ## SSTORE and SELFDESTRUCT
 
@@ -423,6 +429,30 @@ def extcodecopyExpr : Expr :=
   .add (.add accountAccess (.mul (.num 3) (.divCeil (.term (.operand 3)) (.num 32))))
     (.mem [(.term (.operand 1), .term (.operand 3))])
 
+/-- The value of `extcodecopyExpr` is EthLib's price, in a frame whose memory is whole words. -/
+theorem extcodecopy_eval {evm : Evm .fusaka Nat} {w start offset size : U256} {rest : List U256}
+    (hm : evm.memory.size % 32 = 0) (hs : evm.stack.val = w :: start :: offset :: size :: rest) :
+    extcodecopyExpr.eval (envOf (addressOperand .extcodecopy) evm 0) =
+      ((externalBaseCost .fusaka (decide (toAddressMasked w ∉ evm.substate.accessedAddresses)) +
+        OPCODE_COPY_PER_WORD * wordCount size.toNat +
+        (extendMemory evm.memory.size [(start, size)]).cost : Nat) : Int) := by
+  have hev : extcodecopyExpr.eval (envOf (addressOperand .extcodecopy) evm 0) =
+      accountAccess.eval (envOf (addressOperand .extcodecopy) evm 0) +
+      3 * -(-(size.toNat : Int) / 32) +
+      (Expr.mem [(.term (.operand 1), .term (.operand 3))]).eval
+        (envOf (addressOperand .extcodecopy) evm 0) := by
+    simp only [extcodecopyExpr, Expr.eval, envOf, Term.value, addressOperand, hs,
+      List.getD_cons_succ, List.getD_cons_zero]
+    rfl
+  rw [hev, accountAccess_eval rfl hs, copy_eval,
+    mem_one (envOf (addressOperand .extcodecopy) evm 0) (.operand 1) (.operand 3) start size
+      (by simp [envOf, Term.value, addressOperand, hs])
+      (by simp [envOf, Term.value, addressOperand, hs]) hm,
+    externalBaseCost_fusaka]
+  simp only [envOf, Term.value]
+  push_cast
+  omega
+
 /-- EXTCODECOPY takes `extcodecopyExpr` from a frame whose memory is whole words. -/
 theorem extcodecopyStep_takes (evm after : Evm .fusaka Nat) (hm : evm.memory.size % 32 = 0)
     (h : extcodecopyStep evm = .ok after) :
@@ -445,23 +475,7 @@ theorem extcodecopyStep_takes (evm after : Evm .fusaka Nat) (hm : evm.memory.siz
   obtain ⟨e6, h6, h⟩ := bind_ok_iff.mp h5
   cases h
   show (e6.gas : Int) = _
-  rw [chargeGas_nat h6]
-  have hev : extcodecopyExpr.eval (envOf (addressOperand .extcodecopy) evm 0) =
-      accountAccess.eval (envOf (addressOperand .extcodecopy) evm 0) +
-      3 * -(-(size.toNat : Int) / 32) +
-      (Expr.mem [(.term (.operand 1), .term (.operand 3))]).eval
-        (envOf (addressOperand .extcodecopy) evm 0) := by
-    simp only [extcodecopyExpr, Expr.eval, envOf, Term.value, addressOperand, hs1, hs2, hs3, hs4,
-      List.getD_cons_succ, List.getD_cons_zero]
-    rfl
-  rw [hev, accountAccess_eval rfl hs1, copy_eval,
-    mem_one (envOf (addressOperand .extcodecopy) evm 0) (.operand 1) (.operand 3) start size
-      (by simp [envOf, Term.value, addressOperand, hs1, hs2])
-      (by simp [envOf, Term.value, addressOperand, hs1, hs2, hs3, hs4]) hm,
-    externalBaseCost_fusaka]
-  simp only [envOf, Term.value]
-  push_cast
-  omega
+  rw [chargeGas_nat h6, extcodecopy_eval hm (by rw [hs1, hs2, hs3, hs4])]
 
 /-- A step of an opcode whose instruction is `run` starts no child, so the opcode pays what `run`
 takes on each run from a memory of whole words that does not halt exceptionally. -/
@@ -521,5 +535,454 @@ theorem stateCost_wellFormed {op : Op} {e : Expr} (h : stateCost op = some e) :
   cases op <;> simp only [stateCost, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
     simp [accountAccess, slotAccess, extcodecopyExpr, sstoreExpr, selfdestructExpr, Expr.WellFormed,
       Expr.RangesWellFormed, Term.WellFormed, inputs]
+
+/-! ## Error conditions
+
+Each opcode halts exactly when its gas is short of its cost or its own condition holds. A step that
+goes on keeps the frame's error, so `HaltsIff` reads only frames that hold no error yet. -/
+
+namespace StateCosts
+
+/-- A run that fails only with an error that aborts, or goes on with the frame's error. -/
+def Clean (r : Except EvmError (Evm .fusaka Nat)) (err : Option EvmError) : Prop :=
+  (∃ e, r = .error e ∧ e.aborts = true) ∨ ∃ after, r = .ok after ∧ after.error = err
+
+theorem haltsIff_of_run {op : Op} {need cond : Expr} (since : op.since ≤ .fusaka)
+    {run : Evm .fusaka Nat → Except EvmError (Evm .fusaka Nat)}
+    (hrun : instruction (Meter := Nat) .fusaka op = some run) (takes : Nat)
+    (htakes : ∀ imm, ∃ l, op.stackWords imm = some (takes, l))
+    (hA : ∀ evm after, evm.memory.size % 32 = 0 → run evm = .ok after →
+      (after.error = none ∨ after.error = some .revert) →
+      (need.eval (envOf (addressOperand op) evm 0) ≤ evm.gas ∧
+        cond.eval (envOf (addressOperand op) evm 0) = 0))
+    (hB : ∀ evm, evm.memory.size % 32 = 0 → takes ≤ evm.stack.val.length →
+      need.eval (envOf (addressOperand op) evm 0) ≤ evm.gas →
+      cond.eval (envOf (addressOperand op) evm 0) = 0 → Clean (run evm) evm.error) :
+    HaltsIff .fusaka op need cond := by
+  refine ⟨since, ?_⟩
+  intro evm hpc hop hm herr hfits hab
+  obtain ⟨t, l, hw, ht, -⟩ := hfits
+  obtain ⟨l', hw'⟩ := htakes (immediateByte evm.code evm.pc)
+  rw [hw'] at hw
+  cases hw
+  have hstep : step .fusaka evm = (StepResult.next <$> run evm) := by
+    simp only [step, stepWith, hpc, dite_true, hop, hrun, id]
+  rw [hstep] at hab ⊢
+  cases hr : run evm with
+  | error e =>
+    have ha := hab e (by simp [hr, Functor.map, Except.map])
+    simp only [Functor.map, Except.map]
+    refine iff_of_true (.inl ⟨e, rfl, ha⟩) ?_
+    by_contra hn
+    simp only [not_or, not_lt, ne_eq, Decidable.not_not] at hn
+    rcases hB evm hm ht hn.1 hn.2 with ⟨e', he', hab'⟩ | ⟨_, he', -⟩
+    · rw [hr] at he'; cases he'; simp [ha] at hab'
+    · rw [hr] at he'; cases he'
+  | ok after =>
+    simp only [Functor.map, Except.map]
+    by_cases hc : after.error = none ∨ after.error = some .revert
+    · refine iff_of_false ?_ ?_
+      · rintro (⟨e, he, -⟩ | ⟨a, e, ha, hae, hne⟩)
+        · cases he
+        · cases ha; rcases hc with hc | hc <;> rw [hc] at hae <;> cases hae; exact hne rfl
+      · have := hA evm after hm hr hc
+        omega
+    · have hsome : ∃ e, after.error = some e ∧ e ≠ .revert := by
+        cases h : after.error with
+        | none => exact absurd (.inl h) hc
+        | some e => exact ⟨e, rfl, fun h' => hc (.inr (by rw [h, h']))⟩
+      obtain ⟨e, he, hne⟩ := hsome
+      refine iff_of_true (.inr ⟨after, e, rfl, he, hne⟩) ?_
+      by_contra hn
+      simp only [not_or, not_lt, ne_eq, Decidable.not_not] at hn
+      rcases hB evm hm ht hn.1 hn.2 with ⟨e', he', -⟩ | ⟨a, he', hae⟩
+      · rw [hr] at he'; cases he'
+      · rw [hr] at he'; cases he'; rw [hae, herr] at he; cases he
+
+theorem ok_bind {ε α β : Type} (x : α) (g : α → Except ε β) :
+    (Except.ok x : Except ε α) >>= g = g x := rfl
+
+theorem popWord_of_pos {evm : Evm .fusaka Nat} (h : 0 < evm.stack.val.length) :
+    ∃ x s, evm.stack.val = x :: s.val ∧ popWord evm = .ok (x, { evm with stack := s }) := by
+  rcases hstack : evm.stack with ⟨_ | ⟨x, rest⟩, hl⟩
+  · simp [hstack] at h
+  ·
+    refine ⟨x, ⟨rest, Nat.le_of_succ_le hl⟩, rfl, ?_⟩
+    simp [popWord, hstack, Stack.pop, bind, Except.bind, pure, Except.pure]
+
+theorem chargeGas_ok {evm : Evm .fusaka Nat} {n : Nat} (h : n ≤ evm.gas) :
+    chargeGas evm n = .ok { evm with gas := evm.gas - n } := by
+  simp [chargeGas, GasMeter.charge, Nat.not_lt.mpr h, bind, Except.bind, pure, Except.pure]
+
+theorem pushWord_ok {evm : Evm .fusaka Nat} {x : U256} (h : evm.stack.val.length < STACK_LIMIT) :
+    pushWord evm x = .ok { evm with stack := ⟨x :: evm.stack.val, h⟩ } := by
+  simp [pushWord, Stack.push, Nat.ne_of_lt h, bind, Except.bind, pure, Except.pure]
+
+theorem balanceStep_clean (evm : Evm .fusaka Nat) (ht : 1 ≤ evm.stack.val.length)
+    (hneed : accountAccess.eval (envOf (addressOperand .balance) evm 0) ≤ evm.gas) :
+    Clean (balanceStep evm) evm.error := by
+  obtain ⟨w, s, hs, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  have hlen : s.val.length < STACK_LIMIT := by
+    have := evm.stack.property; rw [hs] at this; simp only [List.length_cons] at this
+    exact this
+  rw [accountAccess_eval rfl hs, ← balanceCost_fusaka] at hneed
+  unfold balanceStep
+  rw [h1]
+  simp only [ok_bind, accessAddress_fusaka]
+  rw [chargeGas_ok (by exact_mod_cast hneed)]
+  simp only [ok_bind]
+  rw [pushWord_ok hlen]
+  exact .inr ⟨_, rfl, rfl⟩
+
+theorem clean_mapError {α : Type} {x : Except EthLib.Execution.State.StateError α}
+    {g : α → Except EvmError (Evm .fusaka Nat)} {err : Option EvmError}
+    (hg : ∀ a, Clean (g a) err) : Clean (x.mapError EvmError.state >>= g) err := by
+  cases x with
+  | error e => exact .inl ⟨_, rfl, rfl⟩
+  | ok a => exact hg a
+
+theorem pop_lt {evm : Evm .fusaka Nat} {w : U256} {s : Stack} (hs : evm.stack.val = w :: s.val) :
+    s.val.length < STACK_LIMIT := by
+  have := evm.stack.property; rw [hs] at this; simp only [List.length_cons] at this
+  exact this
+
+theorem extcodesizeStep_clean (evm : Evm .fusaka Nat) (ht : 1 ≤ evm.stack.val.length)
+    (hneed : accountAccess.eval (envOf (addressOperand .extcodesize) evm 0) ≤ evm.gas) :
+    Clean (extcodesizeStep evm) evm.error := by
+  obtain ⟨w, s, hs, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  rw [accountAccess_eval rfl hs, ← externalBaseCost_fusaka] at hneed
+  unfold extcodesizeStep
+  rw [h1]
+  simp only [ok_bind, accessAddress_fusaka]
+  rw [chargeGas_ok (by exact_mod_cast hneed)]
+  simp only [ok_bind]
+  refine clean_mapError fun code => ?_
+  rw [pushWord_ok (pop_lt hs)]
+  exact .inr ⟨_, rfl, rfl⟩
+
+theorem extcodehashStep_clean (evm : Evm .fusaka Nat) (ht : 1 ≤ evm.stack.val.length)
+    (hneed : accountAccess.eval (envOf (addressOperand .extcodehash) evm 0) ≤ evm.gas) :
+    Clean (extcodehashStep evm) evm.error := by
+  obtain ⟨w, s, hs, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  rw [accountAccess_eval rfl hs, ← extcodehashCost_fusaka] at hneed
+  unfold extcodehashStep
+  rw [h1]
+  simp only [ok_bind, accessAddress_fusaka]
+  rw [chargeGas_ok (by exact_mod_cast hneed)]
+  simp only [ok_bind]
+  rw [pushWord_ok (pop_lt hs)]
+  exact .inr ⟨_, rfl, rfl⟩
+
+theorem sloadStep_clean (evm : Evm .fusaka Nat) (ht : 1 ≤ evm.stack.val.length)
+    (hneed : slotAccess.eval (envOf (addressOperand .sload) evm 0) ≤ evm.gas) :
+    Clean (sloadStep evm) evm.error := by
+  obtain ⟨w, s, hs, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  rw [slotAccess_eval hs] at hneed
+  unfold sloadStep
+  rw [h1]
+  simp only [ok_bind, accessStorageKey_fusaka]
+  rw [chargeGas_ok (by exact_mod_cast hneed)]
+  simp only [ok_bind]
+  rw [pushWord_ok (pop_lt hs)]
+  exact .inr ⟨_, rfl, rfl⟩
+
+theorem extcodecopyStep_clean (evm : Evm .fusaka Nat) (ht : 4 ≤ evm.stack.val.length)
+    (hm : evm.memory.size % 32 = 0)
+    (hneed : extcodecopyExpr.eval (envOf (addressOperand .extcodecopy) evm 0) ≤ evm.gas) :
+    Clean (extcodecopyStep evm) evm.error := by
+  obtain ⟨w, s1, hs1, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  obtain ⟨start, s2, hs2, h2⟩ := popWord_of_pos (evm := { evm with stack := s1 })
+    (by simp only [hs1, List.length_cons] at ht ⊢; omega)
+  dsimp only at hs2
+  obtain ⟨offset, s3, hs3, h3⟩ := popWord_of_pos (evm := { evm with stack := s2 })
+    (by simp only [hs1, hs2, List.length_cons] at ht ⊢; omega)
+  dsimp only at hs3
+  obtain ⟨size, s4, hs4, h4⟩ := popWord_of_pos (evm := { evm with stack := s3 })
+    (by simp only [hs1, hs2, hs3, List.length_cons] at ht ⊢; omega)
+  dsimp only at hs4 h2 h3 h4
+  rw [extcodecopy_eval hm (by rw [hs1, hs2, hs3, hs4])] at hneed
+  unfold extcodecopyStep
+  rw [h1]
+  simp only [ok_bind]
+  rw [h2]
+  simp only [ok_bind]
+  rw [h3]
+  simp only [ok_bind]
+  rw [h4]
+  simp only [ok_bind, accessAddress_fusaka, chargeGasAndMemory]
+  rw [chargeGas_ok (by exact_mod_cast hneed)]
+  simp only [ok_bind, pure, Except.pure]
+  refine clean_mapError fun code => ?_
+  exact .inr ⟨_, rfl, rfl⟩
+
+theorem clean_keepReads {evm : Evm .fusaka Nat} {rest : Except EvmError (Evm .fusaka Nat)}
+    {err : Option EvmError} (h : Clean rest err) : Clean (keepReads evm id rest) err := by
+  rcases h with ⟨e, rfl, he⟩ | ⟨a, rfl, ha⟩
+  · exact .inl ⟨e, by simp [keepReads, he], he⟩
+  · exact .inr ⟨a, rfl, ha⟩
+
+theorem chargeGas_message {evm after : Evm .fusaka Nat} {n : Nat}
+    (h : chargeGas evm n = .ok after) : after.message = evm.message := by
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  cases h; rfl
+
+theorem chargeStateGas_message {evm after : Evm .fusaka Nat} {n : Nat}
+    (h : chargeStateGas evm n = .ok after) : after.message = evm.message := by
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  cases h; rfl
+
+theorem chargeStateGas_zero (evm : Evm .fusaka Nat) :
+    chargeStateGas evm 0 = .ok { evm with gas := evm.gas - 0 } := by
+  simp [chargeStateGas, GasMeter.chargeState, bind, Except.bind, pure, Except.pure]
+
+theorem sstoreStateGas_fusaka (o c n : U256) : sstoreStateGas .fusaka o c n = 0 := by
+  simp [sstoreStateGas, sstoreCase, show ¬Fork.glamsterdam ≤ Fork.fusaka by decide,
+    show Fork.istanbul ≤ Fork.fusaka by decide]
+
+theorem selfdestructStateGas_fusaka (b : Bool) : selfdestructStateGas .fusaka b = 0 := by
+  simp [selfdestructStateGas, show ¬Fork.glamsterdam ≤ Fork.fusaka by decide]
+
+/-- `gasleft ≤ 2300 ∨ static`: SSTORE's own error condition, the stipend check of EIP-2200 and
+the static check of EIP-214. -/
+def sstoreCond : Expr := .or (.le (.term .gasleft) (.num 2300)) (.term .static)
+
+/-- `static`: SELFDESTRUCT's own error condition, the static check of EIP-214. -/
+def selfdestructCond : Expr := .term .static
+
+theorem sstoreCond_eval (evm : Evm .fusaka Nat) :
+    sstoreCond.eval (envOf (addressOperand .sstore) evm 0) = 0 ↔
+      2300 < evm.gas ∧ evm.message.isStatic = false := by
+  by_cases hg : (evm.gas : Int) ≤ 2300 <;> cases h : evm.message.isStatic <;>
+    simp [sstoreCond, Expr.eval, envOf, Term.value, bit, ofBool, h, hg] <;> omega
+
+theorem selfdestructCond_eval (evm : Evm .fusaka Nat) :
+    selfdestructCond.eval (envOf (addressOperand .selfdestruct) evm 0) = 0 ↔
+      evm.message.isStatic = false := by
+  cases h : evm.message.isStatic <;>
+    simp [selfdestructCond, Expr.eval, envOf, Term.value, bit, h]
+
+theorem sstore_eval {evm : Evm .fusaka Nat} {word new : U256} {rest : List U256}
+    (hs : evm.stack.val = word :: new :: rest) :
+    sstoreExpr.eval (envOf (addressOperand .sstore) evm 0) =
+      (sstoreCost .fusaka (evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes)
+        (evm.state.getStorage evm.message.currentTarget word.toBeBytes) new
+        (decide (word.toBeBytes ∉
+          evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅)) : Int) := by
+  rw [sstoreCost_fusaka]
+  simp only [sstoreExpr, Expr.eval, envOf, Term.value, Fn.value, addressOperand,
+    Bool.false_eq_true, ↓reduceIte, hs, List.getD_cons_zero,
+    List.getD_cons_succ, keyOf_toNat, addressOf_this, bit, ofBool]
+  generalize evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes = o
+  generalize evm.state.getStorage evm.message.currentTarget word.toBeBytes = c
+  by_cases hk :
+      word.toBeBytes ∈ evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ <;>
+    simp [hk, toNat_eq_zero_iff, Int.ofNat_inj, BitVec.toNat_inj]
+
+/-- An SSTORE that goes on without an exceptional halt passed the stipend and static checks. -/
+theorem sstoreStep_checks {evm after : Evm .fusaka Nat} (h : sstoreStep evm = .ok after)
+    (hok : after.error = none ∨ after.error = some .revert) :
+    2300 < evm.gas ∧ evm.message.isStatic = false := by
+  unfold sstoreStep at h
+  simp only [show ¬Fork.glamsterdam ≤ Fork.fusaka by decide, false_and, ite_false] at h
+  obtain ⟨⟨word, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨s1, rfl, hs1⟩ := popWord_frame h1
+  obtain ⟨⟨new, e2⟩, h2, h⟩ := bind_ok_iff.mp h
+  obtain ⟨s2, rfl, hs2⟩ := popWord_frame h2
+  clear h1 h2
+  dsimp only at hs2 h
+  split at h
+  · cases h
+  rename_i hstip
+  simp only [GasMeter.gasLeft, CALL_STIPEND, ge_iff_le, show Fork.istanbul ≤ Fork.fusaka by decide,
+    true_and, not_le] at hstip
+  rcases keepReads_eq_ok_halt h with h | ⟨e, he, -, rfl⟩
+  · obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
+    obtain ⟨e5, h5, h⟩ := bind_ok_iff.mp h
+    split at h
+    · cases h
+    rename_i hstat
+    rw [chargeStateGas_message h5, chargeGas_message h4] at hstat
+    exact ⟨hstip, by simpa [refillStateGas, recordStorageRead, accessStorageKey_fusaka] using hstat⟩
+  · simp only [id, exceptionalHalt, reduceCtorEq, Option.some.injEq, false_or] at hok
+    subst hok
+    rcases bind_error he with he | ⟨_, -, he⟩
+    · exact absurd (chargeGas_error he) (by decide)
+    rcases bind_error he with he | ⟨_, -, he⟩
+    · exact absurd (chargeStateGas_error he) (by decide)
+    split at he
+    · cases he
+    rcases bind_error he with he | ⟨_, -, he⟩
+    · exact absurd rfl (mapError_state he)
+    · cases he
+
+theorem sstoreStep_clean (evm : Evm .fusaka Nat) (ht : 2 ≤ evm.stack.val.length)
+    (hneed : sstoreExpr.eval (envOf (addressOperand .sstore) evm 0) ≤ evm.gas)
+    (hstip : 2300 < evm.gas) (hstat : evm.message.isStatic = false) :
+    Clean (sstoreStep evm) evm.error := by
+  obtain ⟨word, s1, hs1, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  obtain ⟨new, s2, hs2, h2⟩ := popWord_of_pos (evm := { evm with stack := s1 })
+    (by simp only [hs1, List.length_cons] at ht ⊢; omega)
+  dsimp only at hs2 h2
+  rw [sstore_eval (by rw [hs1, hs2])] at hneed
+  unfold sstoreStep
+  simp only [show ¬Fork.glamsterdam ≤ Fork.fusaka by decide, false_and, ite_false]
+  rw [h1]
+  simp only [ok_bind]
+  rw [h2]
+  simp only [ok_bind]
+  split
+  · rename_i hc
+    simp only [GasMeter.gasLeft, CALL_STIPEND] at hc
+    omega
+  apply clean_keepReads
+  simp only [accessStorageKey_fusaka, sstoreStateGas_fusaka]
+  rw [chargeGas_ok (by simpa [refillStateGas, recordStorageRead, GasMeter.refill] using hneed)]
+  simp only [ok_bind]
+  rw [chargeStateGas_zero]
+  simp only [ok_bind, refillStateGas, recordStorageRead]
+  simp only [hstat, Bool.false_eq_true, ↓reduceIte]
+  refine clean_mapError fun st => ?_
+  exact .inr ⟨_, rfl, rfl⟩
+
+theorem selfdestruct_eval {evm : Evm .fusaka Nat} {w : U256} {rest : List U256}
+    (hs : evm.stack.val = w :: rest) :
+    selfdestructExpr.eval (envOf (addressOperand .selfdestruct) evm 0) =
+      (selfdestructCost .fusaka (decide (toAddressMasked w ∉ evm.substate.accessedAddresses))
+        (selfdestructCreatesAccount .fusaka evm.state evm.message.currentTarget
+          (toAddressMasked w)) : Int) := by
+  simp only [selfdestructCreatesAccount, selfdestructCost,
+    show Fork.spuriousDragon ≤ Fork.fusaka by decide,
+    show Fork.tangerineWhistle ≤ Fork.fusaka by decide,
+    show ¬Fork.glamsterdam ≤ Fork.fusaka by decide, gasSchedule, ge_iff_le, ite_false, ite_true]
+  simp only [selfdestructExpr, Expr.eval, envOf, Term.value, Fn.value, addressOperand,
+    beq_self_eq_true, ↓reduceIte, addressOf_mod, hs, List.getD_cons_zero,
+    addressOf_toNat, addressOf_this, bit, ofBool]
+  by_cases hc : toAddressMasked w ∈ evm.substate.accessedAddresses <;>
+    by_cases hd : evm.state.isAccountAlive (toAddressMasked w) <;>
+    by_cases hb : (evm.state.getAccount evm.message.currentTarget).balance = 0#256 <;>
+    simp [hc, hd, hb, toNat_eq_zero_iff]
+
+/-- A SELFDESTRUCT that goes on without an exceptional halt passed the static check. -/
+theorem selfdestructStep_checks {evm after : Evm .fusaka Nat}
+    (h : selfdestructStep .fusaka evm = .ok after)
+    (hok : after.error = none ∨ after.error = some .revert) : evm.message.isStatic = false := by
+  unfold selfdestructStep at h
+  simp only [show ¬Fork.glamsterdam ≤ Fork.fusaka by decide, false_and, ite_false] at h
+  obtain ⟨⟨w, e1⟩, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨s, rfl, hs⟩ := popWord_frame h1
+  clear h1
+  simp only [accessAddress_fusaka] at h
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  rcases keepReads_eq_ok_halt h with h | ⟨e, he, -, rfl⟩
+  · obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
+    obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
+    unfold finishSelfdestruct at h
+    split at h
+    · cases h
+    rename_i hstat
+    rw [chargeStateGas_message h3, chargeGas_message h2] at hstat
+    simpa [recordAccountRead] using hstat
+  · simp only [id, exceptionalHalt, reduceCtorEq, Option.some.injEq, false_or] at hok
+    subst hok
+    rcases bind_error he with he | ⟨_, -, he⟩
+    · exact absurd (chargeGas_error he) (by decide)
+    rcases bind_error he with he | ⟨_, -, he⟩
+    · exact absurd (chargeStateGas_error he) (by decide)
+    unfold finishSelfdestruct at he
+    split at he
+    · cases he
+    rcases bind_error he with he | ⟨_, -, he⟩
+    · exact absurd rfl (mapError_state he)
+    · cases he
+
+theorem selfdestructCreatesAccount_record (tx : EthLib.Execution.State.TransactionState)
+    (a o b : Address) :
+    selfdestructCreatesAccount .fusaka (tx.recordAccountRead a) o b =
+      selfdestructCreatesAccount .fusaka tx o b := rfl
+
+theorem selfdestructStep_clean (evm : Evm .fusaka Nat) (ht : 1 ≤ evm.stack.val.length)
+    (hneed : selfdestructExpr.eval (envOf (addressOperand .selfdestruct) evm 0) ≤ evm.gas)
+    (hstat : evm.message.isStatic = false) :
+    Clean (selfdestructStep .fusaka evm) evm.error := by
+  obtain ⟨w, s, hs, h1⟩ := popWord_of_pos (evm := evm) (by omega)
+  rw [selfdestruct_eval hs] at hneed
+  unfold selfdestructStep
+  simp only [show ¬Fork.glamsterdam ≤ Fork.fusaka by decide, false_and, ite_false]
+  rw [h1]
+  simp only [ok_bind, accessAddress_fusaka, checkGas,
+    show ¬Fork.glamsterdam ≤ Fork.fusaka by decide, false_and, ite_false]
+  simp only [pure, Except.pure, ok_bind]
+  apply clean_keepReads
+  rw [chargeGas_ok (by simpa [recordAccountRead, selfdestructCreatesAccount_record] using hneed)]
+  simp only [ok_bind, selfdestructStateGas_fusaka]
+  rw [chargeStateGas_zero]
+  simp only [ok_bind, finishSelfdestruct, recordAccountRead, hstat, Bool.false_eq_true, ite_false]
+  refine clean_mapError fun st => ?_
+  exact .inr ⟨_, rfl, rfl⟩
+
+end StateCosts
+
+/-! ## The error conditions -/
+
+/-- The gas that an opcode that reads an account or storage needs to go on, its gas cost, and its
+own error condition, at Fusaka. -/
+def stateHalt : Op → Option (Expr × Expr)
+  | .balance | .extcodesize | .extcodehash => some (accountAccess, .num 0)
+  | .extcodecopy => some (extcodecopyExpr, .num 0)
+  | .sload => some (slotAccess, .num 0)
+  | .sstore => some (sstoreExpr, sstoreCond)
+  | .selfdestruct => some (selfdestructExpr, selfdestructCond)
+  | _ => none
+
+/-- Each opcode of `stateHalt` halts exactly when its gas is short or its condition holds. -/
+theorem stateHalt_iff {op : Op} {need cond : Expr} (h : stateHalt op = some (need, cond)) :
+    HaltsIff gasFork op need cond := by
+  cases op <;> simp only [stateHalt, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
+    obtain ⟨rfl, rfl⟩ := h
+  · exact haltsIff_of_run (by decide) rfl 1 (fun _ => ⟨1, rfl⟩)
+      (fun evm after _ h _ => ⟨by
+        have := balanceStep_takes evm after h; dsimp only at this; omega,
+        by simp [Expr.eval]⟩)
+      (fun evm _ ht hneed _ => balanceStep_clean evm ht hneed)
+  · exact haltsIff_of_run (by decide) rfl 1 (fun _ => ⟨1, rfl⟩)
+      (fun evm after _ h _ => ⟨by
+        have := extcodesizeStep_takes evm after h; dsimp only at this; omega,
+        by simp [Expr.eval]⟩)
+      (fun evm _ ht hneed _ => extcodesizeStep_clean evm ht hneed)
+  · exact haltsIff_of_run (by decide) rfl 4 (fun _ => ⟨0, rfl⟩)
+      (fun evm after hm h _ => ⟨by have := extcodecopyStep_takes evm after hm h; omega,
+        by simp [Expr.eval]⟩)
+      (fun evm hm ht hneed _ => extcodecopyStep_clean evm ht hm hneed)
+  · exact haltsIff_of_run (by decide) rfl 1 (fun _ => ⟨1, rfl⟩)
+      (fun evm after _ h _ => ⟨by
+        have := extcodehashStep_takes evm after h; dsimp only at this; omega,
+        by simp [Expr.eval]⟩)
+      (fun evm _ ht hneed _ => extcodehashStep_clean evm ht hneed)
+  · exact haltsIff_of_run (by decide) rfl 1 (fun _ => ⟨1, rfl⟩)
+      (fun evm after _ h _ => ⟨by
+        have := sloadStep_takes evm after h; dsimp only at this; omega,
+        by simp [Expr.eval]⟩)
+      (fun evm _ ht hneed _ => sloadStep_clean evm ht hneed)
+  · exact haltsIff_of_run (by decide) rfl 2 (fun _ => ⟨0, rfl⟩)
+      (fun evm after _ h hok => ⟨by
+        have := sstoreStep_takes evm after h hok; dsimp only at this; omega,
+        (sstoreCond_eval evm).mpr (sstoreStep_checks h hok)⟩)
+      (fun evm _ ht hneed hcond =>
+        sstoreStep_clean evm ht hneed ((sstoreCond_eval evm).mp hcond).1
+          ((sstoreCond_eval evm).mp hcond).2)
+  · exact haltsIff_of_run (by decide) rfl 1 (fun _ => ⟨0, rfl⟩)
+      (fun evm after _ h hok => ⟨by
+        have := selfdestructStep_takes evm after h hok; dsimp only at this; omega,
+        (selfdestructCond_eval evm).mpr (selfdestructStep_checks h hok)⟩)
+      (fun evm _ ht hneed hcond =>
+        selfdestructStep_clean evm ht hneed ((selfdestructCond_eval evm).mp hcond))
+
+theorem stateHalt_wellFormed {op : Op} {need cond : Expr} (h : stateHalt op = some (need, cond)) :
+    need.WellFormed ((inputs op).getD []).length ∧
+      cond.WellFormed ((inputs op).getD []).length := by
+  cases op <;> simp only [stateHalt, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
+    obtain ⟨rfl, rfl⟩ := h <;>
+    simp [accountAccess, slotAccess, extcodecopyExpr, sstoreExpr, selfdestructExpr, sstoreCond,
+      selfdestructCond, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
 
 end EvmComputer.Gas

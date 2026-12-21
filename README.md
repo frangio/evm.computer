@@ -74,6 +74,11 @@ WebAssembly: a function returns the formula's value or traps when a value leaves
 exporter checks that Talos's decoder reads the shipped WAT text back as the proved module. An
 address is never an input: a comparison of two addresses is one yes/no input.
 
+Each entry's `halts` field gives `need` and `when`, both in the same language: `Gas/Meaning.lean`'s
+`HaltsIff` says the instruction halts with an error exactly when `gasleft < need` or `when` holds,
+given enough stack, and `Gas/Costs/` proves it for each opcode. `need` is the gas formula except
+for calls and creations, where it leaves out the gas the child uses.
+
 Only the JSON printing is unproved. To move to a newer EthLib, change the commit in the
 lakefile, run `lake update` in `lean/`, and rerun `npm run data`.
 

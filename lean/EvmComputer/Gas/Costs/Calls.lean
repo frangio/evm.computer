@@ -404,8 +404,9 @@ def callRanges (kind : CallKind) : List (Expr × Expr) :=
   let i := if kind.sendsValue then 3 else 2
   [(opd i, opd (i + 1)), (opd (i + 2), opd (i + 3))]
 
-/-- The cost of a call of kind `kind` at Fusaka. -/
-def callExpr (kind : CallKind) : Expr :=
+/-- What a call of kind `kind` charges before it can go on: its formula without `used` and without
+the stipend that its callee gets back. -/
+def callNeed (kind : CallKind) : Expr :=
   let nz : Expr := .ne (opd 2) (.num 0)
   let base : Expr := .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
   let base : Expr := if kind.sendsValue then .add base (.ite (.num 9000) nz) else base
@@ -415,8 +416,12 @@ def callExpr (kind : CallKind) : Expr :=
   let base : Expr := .add (.add base (.ite (.num 100) delegated))
     (.ite (.num 2500) (.and (.and delegated (.term (.app .cold (.app .delegate addressT))))
       (.ne (.term (.app .delegate addressT)) (.term addressT))))
-  let total : Expr := .add (.add base (.mem (callRanges kind))) (.term .used)
-  if kind.sendsValue then .sub total (.ite (.num 2300) nz) else total
+  .add base (.mem (callRanges kind))
+
+/-- The cost of a call of kind `kind` at Fusaka. -/
+def callExpr (kind : CallKind) : Expr :=
+  let total : Expr := .add (callNeed kind) (.term .used)
+  if kind.sendsValue then .sub total (.ite (.num 2300) (.ne (opd 2) (.num 0))) else total
 
 theorem eval_add {env : Env} {a b : Expr} : (Expr.add a b).eval env = a.eval env + b.eval env := by
   simp [Expr.eval]
@@ -526,7 +531,7 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
       have h0 : call.value ≠ 0#256 := h
       cases evm.state.isAccountAlive call.address <;> simp [h0, this]
   cases kind
-  · simp only [callExpr, CallKind.sendsValue, ite_true, eval_add, eval_sub, eval_used, hmem]
+  · simp only [callExpr, callNeed, CallKind.sendsValue, ite_true, eval_add, eval_sub, eval_used, hmem]
     simp only [CallKind.sendsValue, ite_true] at hval'
     rw [hstip rfl, hval', hnew rfl]
     rw [eval_add] at hdel
@@ -534,7 +539,7 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
       eval_num] at hdel hcold ⊢
     push_cast
     omega
-  · simp only [callExpr, CallKind.sendsValue, ite_true, eval_add, eval_sub, eval_used, hmem,
+  · simp only [callExpr, callNeed, CallKind.sendsValue, ite_true, eval_add, eval_sub, eval_used, hmem,
       reduceCtorEq, ite_false]
     simp only [CallKind.sendsValue, ite_true] at hval'
     rw [hstip rfl, hval']
@@ -544,7 +549,7 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
     push_cast
     omega
   all_goals
-    simp only [callExpr, CallKind.sendsValue, Bool.false_eq_true, ite_false, eval_add, eval_used,
+    simp only [callExpr, callNeed, CallKind.sendsValue, Bool.false_eq_true, ite_false, eval_add, eval_used,
       hmem, reduceCtorEq]
     have hv0 := hval rfl
     rw [eval_add] at hdel
@@ -828,12 +833,15 @@ theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
     · cases pushWord_error he
     · cases he
 
-/-- The cost of CREATE, or of CREATE2 when `create2` holds, at Fusaka. -/
-def createExpr (create2 : Bool) : Expr :=
+/-- What a creation charges before it can go on: its formula without `used`. -/
+def createNeed (create2 : Bool) : Expr :=
   let words : Expr := .divCeil (opd 2) (.num 32)
   let base : Expr := .add (.num 32000) (.mul (.num 2) words)
   let base : Expr := if create2 then .add base (.mul (.num 6) words) else base
-  .add (.add base (.mem [(opd 1, opd 2)])) (.term .used)
+  .add base (.mem [(opd 1, opd 2)])
+
+/-- The cost of CREATE, or of CREATE2 when `create2` holds, at Fusaka. -/
+def createExpr (create2 : Bool) : Expr := .add (createNeed create2) (.term .used)
 
 theorem wordCount_eq (x : Nat) : wordCount x = (x + 31) / 32 := by
   unfold wordCount WORD_BYTES; rw [ceil32_eq]; omega
@@ -860,7 +868,7 @@ theorem createExpr_eval {create2 : Bool} {evm : Evm .fusaka Nat} {value start si
       k * e.eval (envOf noAddr evm used) := by simp [Expr.eval]
   have hb : createBaseCost .fusaka = 32000 := rfl
   cases create2 <;>
-    simp only [createExpr, Bool.false_eq_true, ite_true, ite_false, eval_add, eval_used, eval_num,
+    simp only [createExpr, createNeed, Bool.false_eq_true, ite_true, ite_false, eval_add, eval_used, eval_num,
       hmem, hmul, hwords, hb, initCodeCost, wordCount_eq, CODE_INIT_PER_WORD,
       OPCODE_KECCAK256_PER_WORD] <;>
     simp only [envOf, value_used] <;>
@@ -954,6 +962,556 @@ theorem createExpr_means {op : Op} {create2 : Bool} (hk : createKind op = some c
     rw [createExpr_eval hstack aligned]
     exact ht child after hle hres
 
+/-! ## Error conditions -/
+
+theorem exists_cons {α : Type} {l : List α} (h : 0 < l.length) : ∃ x r, l = x :: r := by
+  cases l with
+  | nil => simp at h
+  | cons x r => exact ⟨x, r, rfl⟩
+
+theorem popWord_ok {evm : Evm fork Nat} (h : 0 < evm.stack.val.length) :
+    ∃ x after, popWord evm = .ok (x, after) := by
+  obtain ⟨x, r, hxr⟩ := exists_cons h
+  have hle : r.length ≤ STACK_LIMIT := by
+    have := evm.stack.property; rw [hxr] at this; simp at this; omega
+  have hp : evm.stack.pop = .ok (x, ⟨r, hle⟩) := Stack.pop_eq_ok_iff.mpr hxr
+  exact ⟨x, _, by simp only [popWord, hp, bind, Except.bind, pure, Except.pure]; rfl⟩
+
+theorem popWord_len {evm after : Evm fork Nat} {x : U256} (h : popWord evm = .ok (x, after)) :
+    after.stack.val.length + 1 = evm.stack.val.length := by
+  rw [popWord_stack h]; simp
+
+theorem popCallOperands_ok {kind : CallKind} {evm : Evm fork Nat}
+    (h : (if kind.sendsValue then 7 else 6) ≤ evm.stack.val.length) :
+    ∃ call after, popCallOperands kind evm = .ok (call, after) := by
+  obtain ⟨_, e1, h1⟩ := popWord_ok (evm := evm) (by split at h <;> omega)
+  have l1 := popWord_len h1
+  obtain ⟨_, e2, h2⟩ := popWord_ok (evm := e1) (by split at h <;> omega)
+  have l2 := popWord_len h2
+  cases hk : kind.sendsValue
+  · simp only [hk, Bool.false_eq_true, ite_false] at h
+    obtain ⟨_, e3, h3⟩ := popWord_ok (evm := e2) (by omega)
+    have l3 := popWord_len h3
+    obtain ⟨_, e4, h4⟩ := popWord_ok (evm := e3) (by omega)
+    have l4 := popWord_len h4
+    obtain ⟨_, e5, h5⟩ := popWord_ok (evm := e4) (by omega)
+    have l5 := popWord_len h5
+    obtain ⟨_, e6, h6⟩ := popWord_ok (evm := e5) (by omega)
+    exact ⟨_, _, by simp only [popCallOperands, popCallValue, hk, h1, h2, h3, h4, h5, h6, bind,
+      Except.bind, pure, Except.pure, Bool.false_eq_true, ite_false]; rfl⟩
+  · simp only [hk, ite_true] at h
+    obtain ⟨_, e3, h3⟩ := popWord_ok (evm := e2) (by omega)
+    have l3 := popWord_len h3
+    obtain ⟨_, e4, h4⟩ := popWord_ok (evm := e3) (by omega)
+    have l4 := popWord_len h4
+    obtain ⟨_, e5, h5⟩ := popWord_ok (evm := e4) (by omega)
+    have l5 := popWord_len h5
+    obtain ⟨_, e6, h6⟩ := popWord_ok (evm := e5) (by omega)
+    have l6 := popWord_len h6
+    obtain ⟨_, e7, h7⟩ := popWord_ok (evm := e6) (by omega)
+    exact ⟨_, _, by simp only [popCallOperands, popCallValue, hk, h1, h2, h3, h4, h5, h6, h7,
+      bind, Except.bind, pure, Except.pure, ite_true]; rfl⟩
+
+theorem pushWord_ok {evm : Evm fork Nat} (x : U256) (room : evm.stack.val.length < 1024) :
+    ∃ s, pushWord evm x = .ok { evm with stack := s } := by
+  unfold pushWord Stack.push
+  rw [dif_neg (by simp only [STACK_LIMIT]; omega)]
+  exact ⟨_, rfl⟩
+
+theorem skipCall_ok {evm : Evm fork Nat} {g r : Nat} (room : evm.stack.val.length < 1024) :
+    ∃ after, skipCall evm g r = .ok after ∧ after.error = evm.error := by
+  obtain ⟨s, hs⟩ := pushWord_ok
+    (evm := ({ evm with gas := GasMeter.credit evm.gas g r, returnData := ByteArray.empty } : Evm fork Nat)) 0 room
+  unfold skipCall
+  rw [hs]
+  exact ⟨_, rfl, rfl⟩
+
+theorem skipCall_ne_error {evm : Evm fork Nat} {g r : Nat} {e : EvmError}
+    (room : evm.stack.val.length < 1024) : skipCall evm g r ≠ .error e := by
+  obtain ⟨_, h, -⟩ := skipCall_ok (g := g) (r := r) room
+  rw [h]; nofun
+
+theorem skipCall_err {evm after : Evm fork Nat} {g r : Nat} (h : skipCall evm g r = .ok after) :
+    after.error = evm.error := by
+  obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
+  cases h
+  obtain ⟨_, -, h1⟩ := bind_ok_iff.mp h1
+  cases h1
+  rfl
+
+theorem map_error_iff {ε α β : Type} {f : α → β} {x : Except ε α} {e : ε} :
+    f <$> x = .error e ↔ x = .error e := by
+  cases x <;> simp [Functor.map, Except.map]
+
+/-- A paid call fails only with the static check of CALL with value, when its stack has room. -/
+theorem finishCall_static {kind : CallKind} {call : CallOperands} {callee : Callee}
+    {sub expandBy : Nat} {paid : Evm .fusaka Nat} {e : EvmError}
+    (room : paid.stack.val.length < 1024)
+    (h : finishCall kind call callee sub 0 expandBy paid = .error e) :
+    kind = .call ∧ paid.message.isStatic = true ∧ call.value ≠ 0 := by
+  unfold finishCall finishCallUsing at h
+  split at h
+  · assumption
+  dsimp only at h
+  split at h
+  · rw [map_error_iff] at h; exact absurd h (skipCall_ne_error room)
+  · unfold genericCall at h
+    split at h
+    · rw [map_error_iff] at h; exact absurd h (skipCall_ne_error room)
+    · cases h
+
+/-- A paid call that goes on passed the static check, and keeps the error of its frame. -/
+theorem finishCall_goes {kind : CallKind} {call : CallOperands} {callee : Callee}
+    {sub expandBy : Nat} {paid : Evm .fusaka Nat} {r : StepResult .fusaka Nat}
+    (h : finishCall kind call callee sub 0 expandBy paid = .ok r) :
+    ¬(kind = .call ∧ paid.message.isStatic = true ∧ call.value ≠ 0) ∧
+      ∀ after, r = .next after → after.error = paid.error := by
+  unfold finishCall finishCallUsing at h
+  split at h
+  · cases h
+  rename_i hst
+  refine ⟨hst, ?_⟩
+  dsimp only at h
+  split at h
+  · obtain ⟨a, ha, rfl⟩ := map_ok_iff.mp h
+    intro after hr; cases hr; have := skipCall_err ha; exact this
+  · unfold genericCall at h
+    split at h
+    · obtain ⟨a, ha, rfl⟩ := map_ok_iff.mp h
+      intro after hr; cases hr; have := skipCall_err ha; exact this
+    · cases h; intro after hr; cases hr
+
+theorem chargeGas_error_lt {evm : Evm fork Nat} {n : Nat} {e : EvmError}
+    (h : chargeGas evm n = .error e) : evm.gas < n := by
+  unfold chargeGas at h
+  rcases bind_error h with h | ⟨_, -, h⟩
+  · simp only [GasMeter.charge] at h
+    split at h
+    · assumption
+    · cases h
+  · cases h
+
+/-- A call at Fusaka fails to pay exactly when its gas is below its extra price and memory. -/
+theorem payCall_error_lt {kind : CallKind} {call : CallOperands} {mem extra : Nat}
+    {evm : Evm .fusaka Nat} {e : EvmError} (h : payCall kind call mem extra 0 evm = .error e) :
+    evm.gas < extra + mem := by
+  rw [payCall_eq] at h
+  simp only [not_glamsterdam, false_and, ite_false] at h
+  rcases bind_error h with h | ⟨_, -, h⟩
+  · have hl := chargeGas_error_lt h
+    simp only [messageCallGas, messageCallGasUsing, maxMessageCallGas, GasMeter.gasLeft,
+      show Fork.fusaka ≥ .tangerineWhistle by decide, true_and] at hl
+    split at hl <;> omega
+  · cases h
+
+theorem payCall_le {kind : CallKind} {call : CallOperands} {mem extra subCall : Nat}
+    {evm after : Evm .fusaka Nat} (h : payCall kind call mem extra 0 evm = .ok (subCall, after)) :
+    extra + mem ≤ evm.gas := by
+  obtain ⟨grant, -, hg, -⟩ := payCall_fusaka h
+  omega
+
+theorem halts_halt {x : Evm fork Nat} {e : EvmError} (he : e ≠ .revert) :
+    Halts (fork := fork) (.ok (.next (exceptionalHalt x e))) :=
+  .inr ⟨_, e, rfl, rfl, he⟩
+
+theorem not_halts_ok {r : StepResult fork Nat} (h : ∀ after, r = .next after → after.error = none) :
+    ¬ Halts (fork := fork) (.ok r) := by
+  rintro (⟨e, h1, -⟩ | ⟨after, e, h1, h2, -⟩)
+  · cases h1
+  · cases h1; rw [h after rfl] at h2; cases h2
+
+/-- The error condition of a call: CALL with value in a static frame. -/
+def callCond (kind : CallKind) : Expr :=
+  if kind = .call then .and (.term .static) (.ne (opd 2) (.num 0)) else .num 0
+
+theorem stip_eval {evm : Evm .fusaka Nat} {v : U256} {used : Nat}
+    (hv2 : evm.stack.val.getD 2 0 = v) :
+    (Expr.ite (.num 2300) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
+      (stipendOf v : Int) := by
+  have hv2' := value_callAddr_ne (evm := evm) (used := used) (i := 2) (by decide)
+  simp only [Expr.eval, envOf, hv2', hv2, stipendOf, ofBool]
+  by_cases h : v = 0
+  · simp [h]
+  · have : v.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
+    have h0 : v ≠ 0#256 := h
+    simp [h0, this, GasCosts.CALL_STIPEND]
+
+theorem callCond_eval {kind : CallKind} {evm : Evm .fusaka Nat} {v : U256} {used : Nat}
+    (hv2 : kind = .call → evm.stack.val.getD 2 0 = v) :
+    (callCond kind).eval (envOf callAddr evm used) ≠ 0 ↔
+      (kind = .call ∧ evm.message.isStatic = true ∧ v ≠ 0) := by
+  have hv2' := value_callAddr_ne (evm := evm) (used := used) (i := 2) (by decide)
+  unfold callCond
+  by_cases hk : kind = .call
+  · simp only [hk, ite_true, Expr.eval, envOf, Term.value, callAddr, hv2 hk, ofBool, bit, true_and]
+    by_cases h : v = 0
+    · have h0 : v = 0#256 := h
+      simp [h0]
+    · have : v.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
+      have h0 : v ≠ 0#256 := h
+      cases evm.message.isStatic <;> simp [this, h0]
+  · simp [hk, Expr.eval]
+
+theorem callNeed_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOperands} {s : Stack}
+    {w : U256} {growth : Int}
+    (hstack : evm.stack.val = call.gas :: w :: ((if kind.sendsValue then [call.value] else []) ++
+        call.inputStart :: call.inputSize :: call.outputStart :: call.outputSize :: s.val))
+    (haddr : call.address = toAddressMasked w) (hval : kind.sendsValue = false → call.value = 0)
+    (hmem : (Expr.mem (callRanges kind)).eval (envOf callAddr evm 0) = growth)
+    {callee : Callee} {code : ByteArray}
+    (hcode : evm.state.getAccountCode call.address = .ok code)
+    (hcallee : callee.accessCost = match delegatedAddress code with
+      | some d => accountAccessCost .fusaka
+          (decide (d ∉ evm.substate.accessedAddresses.insert call.address))
+      | none => 0)
+    {st : EthLib.Execution.State.TransactionState}
+    (halive : st.isAccountAlive = evm.state.isAccountAlive) :
+    (callNeed kind).eval (envOf callAddr evm 0) =
+      (callExtraGas .fusaka kind st call (decide (call.address ∉ evm.substate.accessedAddresses))
+        callee + growth : Int) := by
+  have h := callExpr_eval (used := 0) hstack haddr hval hmem hcode hcallee halive
+  unfold callExpr at h
+  have hu : (envOf callAddr evm 0) .used = 0 := rfl
+  cases hk : kind.sendsValue
+  · simp only [hk, Bool.false_eq_true, ite_false, eval_add, eval_used, hu] at h
+    have : stipendOf call.value = 0 := by simp [stipendOf, hval hk]
+    rw [this] at h; push_cast at h; omega
+  · simp only [hk, ite_true, eval_sub, eval_add, eval_used] at h
+    have hv2 : evm.stack.val.getD 2 0 = call.value := by rw [hstack, hk]; rfl
+    rw [stip_eval hv2, hu] at h
+    push_cast at h; omega
+
+theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
+    (aligned : evm.memory.size % 32 = 0) (herr : evm.error = none)
+    (hlen : (if kind.sendsValue then 7 else 6) ≤ evm.stack.val.length)
+    (hroom : evm.stack.val.length - (if kind.sendsValue then 7 else 6) + 1 ≤ 1024)
+    (hab : ∀ e, callStep kind evm = .error e → e.aborts = false) :
+    Halts (callStep kind evm) ↔
+      ((evm.gas : Int) < (callNeed kind).eval (envOf callAddr evm 0) ∨
+        (callCond kind).eval (envOf callAddr evm 0) ≠ 0) := by
+  obtain ⟨call, popped, hpop⟩ := popCallOperands_ok hlen
+  rw [callStep_eq, hpop] at hab ⊢
+  simp only [bind, Except.bind, not_glamsterdam, false_and, ite_false, checkGas_fusaka,
+    show ∀ st, callNewAccountStateGas .fusaka kind st call = 0 from
+      fun st => by simp [callNewAccountStateGas, not_glamsterdam]] at hab ⊢
+  split
+  · rename_i e hacc
+    exfalso
+    rw [hacc] at hab
+    have hb := accessDelegation_error hacc
+    have := hab e (by simp only [keepReads, hb, ite_true])
+    rw [hb] at this; cases this
+  rename_i p hacc
+  obtain ⟨callee, e3⟩ := p
+  obtain ⟨s, w, rfl, haddr, hval, hstack⟩ := popCallOperands_frame hpop
+  have hslen : s.val.length < 1024 := by
+    have := congrArg List.length hstack
+    cases hk : kind.sendsValue <;> simp [hk] at this hroom <;> omega
+  have hv2 : kind = .call → evm.stack.val.getD 2 0 = call.value := by
+    intro hk; subst hk; rw [hstack]; rfl
+  rw [callCond_eval hv2]
+  have hg3 := (accessDelegation_fusaka hacc).1
+  have he3 : e3.message = evm.message ∧ e3.stack = s ∧ e3.error = evm.error := by
+    rcases accessDelegation_steps hacc with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;>
+      simp [accessAddress_fusaka, recordAccountRead]
+  obtain ⟨-, halive, code, hcode, hcallee⟩ := accessDelegation_fusaka hacc
+  simp only [accessAddress_fusaka] at hcode hcallee halive hg3 ⊢
+  have hF : List.Forall₂ (fun r r' => r.1.eval (envOf callAddr evm 0) = r'.1.toNat ∧
+      r.2.eval (envOf callAddr evm 0) = r'.2.toNat) (callRanges kind)
+      [(call.inputStart, call.inputSize), (call.outputStart, call.outputSize)] := by
+    cases kind <;>
+      simp [callRanges, CallKind.sendsValue, Expr.eval, envOf, Term.value, callAddr, hstack]
+  have hmem := mem_eval (envOf callAddr evm 0) hF aligned
+  rw [callNeed_eval hstack haddr hval hmem hcode hcallee halive]
+  simp only [recordAccountRead] at hg3
+  split
+  · rename_i e hpay
+    have he := payCall_error hpay
+    have hlt := payCall_error_lt hpay
+    subst he
+    simp only [keepReads, show EvmError.outOfGas.aborts = false from rfl, Bool.false_eq_true,
+      ite_false]
+    simp only [iff_true_intro (halts_halt (fork := .fusaka) (x := e3) (e := .outOfGas) nofun),
+      true_iff]
+    left
+    rw [hg3] at hlt
+    exact_mod_cast hlt
+  · rename_i q hpay
+    obtain ⟨sub, e4⟩ := q
+    have hle := payCall_le hpay
+    obtain ⟨-, -, -, he4⟩ := payCall_fusaka hpay
+    rw [hg3] at hle
+    generalize hfin : finishCall kind call callee sub 0 _ e4 = R
+    cases R with
+    | error e =>
+      have hst := finishCall_static (by rw [he4]; simp only [he3.2.1]; exact hslen) hfin
+      rw [he4] at hst
+      simp only [he3.1] at hst
+      have hne : e ≠ .revert := by
+        unfold finishCall finishCallUsing at hfin
+        intro h; subst h
+        exact finishCall_error hfin rfl
+      rw [hacc] at hab; simp only [accessAddress_fusaka] at hab
+      rw [hpay] at hab; simp only at hab; rw [hfin] at hab
+      cases ha : e.aborts
+      · simp only [keepReads, ha, Bool.false_eq_true, ite_false]
+        simp only [iff_true_intro (halts_halt (fork := .fusaka) (x := e3) hne), true_iff]
+        exact .inr hst
+      · exfalso
+        have := hab e (by simp only [keepReads, ha, ite_true])
+        rw [ha] at this; cases this
+    | ok r =>
+      obtain ⟨hst, hr⟩ := finishCall_goes hfin
+      simp only [keepReads]
+      rw [he4] at hst
+      simp only [he3.1] at hst
+      simp only [iff_false_intro (not_halts_ok (fork := .fusaka) (r := r) (fun after h => by
+        rw [hr after h, he4]; simp only [he3.2.2, herr])), false_iff, not_or]
+      exact ⟨not_lt.mpr (by exact_mod_cast hle), hst⟩
+
+theorem popSalt_ok {create2 : Bool} {evm : Evm fork Nat}
+    (h : (if create2 then 1 else 0) ≤ evm.stack.val.length) :
+    ∃ salt after, popSalt create2 evm = .ok (salt, after) ∧ after.gas = evm.gas ∧
+      after.memory = evm.memory ∧ after.message = evm.message ∧ after.error = evm.error ∧
+      after.stack.val.length + (if create2 then 1 else 0) = evm.stack.val.length := by
+  cases create2
+  · exact ⟨none, evm, rfl, rfl, rfl, rfl, rfl, by simp⟩
+  · obtain ⟨x, e, hx⟩ := popWord_ok (evm := evm) (by simp at h; omega)
+    have hl := popWord_len hx
+    obtain ⟨s, he, -⟩ := popWord_frame hx
+    refine ⟨some x, e, ?_, by rw [he], by rw [he], by rw [he], by rw [he], by simpa using hl⟩
+    simp only [popSalt, hx, bind, Except.bind, pure, Except.pure, ite_true]
+
+theorem size_memoryExtend' (m : ByteArray) (n : Nat) : (memoryExtend m n).size = m.size + n := by
+  unfold memoryExtend
+  split
+  · subst_vars; simp
+  · simp only [ByteArray.size_append]
+    show m.size + (Array.replicate n (0 : UInt8)).size = _
+    simp
+
+theorem expand_ge {m : Nat} {start size : U256} (hm : m % 32 = 0) (hz : size ≠ 0) :
+    start.toNat + size.toNat ≤ m + (extendMemory m [(start, size)]).expandBy := by
+  simp only [extendMemory, hz, ite_false, ceil32_eq]
+  split <;> simp <;> omega
+
+theorem initCode_size {mem : ByteArray} {start size : U256} (hm : mem.size % 32 = 0) :
+    (memoryReadBytes (memoryExtend mem (extendMemory mem.size [(start, size)]).expandBy)
+      start.toNat size.toNat).size = size.toNat := by
+  unfold memoryReadBytes
+  split
+  · simp_all
+  · rename_i hz
+    have hz' : size ≠ 0 := fun h => hz (by simp [h])
+    have := expand_ge (start := start) hm hz'
+    simp only [ByteArray.size_extract, size_memoryExtend']
+    omega
+
+theorem chargeGasAndMemory_frame {evm after : Evm fork Nat} {c : Nat} {ranges : List (U256 × U256)}
+    (h : chargeGasAndMemory evm c ranges = .ok after) :
+    after.memory = memoryExtend evm.memory (extendMemory evm.memory.size ranges).expandBy ∧
+      after.stack = evm.stack ∧ after.message = evm.message ∧ after.error = evm.error := by
+  obtain ⟨e, h1, h⟩ := bind_ok_iff.mp h
+  obtain ⟨_, -, h1⟩ := bind_ok_iff.mp h1
+  cases h1; cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem chargeGasAndMemory_error {evm : Evm fork Nat} {c : Nat} {ranges : List (U256 × U256)}
+    {e : EvmError} (h : chargeGasAndMemory evm c ranges = .error e) :
+    e = .outOfGas ∧ evm.gas < c + (extendMemory evm.memory.size ranges).cost := by
+  unfold chargeGasAndMemory at h
+  rcases bind_error h with h | ⟨_, -, h⟩
+  · exact ⟨chargeGas_error h, chargeGas_error_lt h⟩
+  · cases h
+
+theorem chargeStateGas_zero (evm : Evm fork Nat) : chargeStateGas evm 0 = .ok evm := by
+  simp [chargeStateGas, GasMeter.chargeState, bind, Except.bind, pure, Except.pure]
+
+theorem chargeGas_frame {evm after : Evm fork Nat} {n : Nat} (h : chargeGas evm n = .ok after) :
+    after = { evm with gas := after.gas } := by
+  obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+  cases h; rfl
+
+/-- A creation that has paid at Fusaka halts never: it fails only with an error that aborts, and
+the frame it goes on with keeps its error. -/
+theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {salt : Option U256}
+    (room : e5.stack.val.length < 1024) :
+    (∃ e, launchCreateUsing (fun r (_ : Option (Address × Nat)) => r) e5 value code salt = .error e ∧
+      e.aborts = true) ∨
+    ∃ r, launchCreateUsing (fun r (_ : Option (Address × Nat)) => r) e5 value code salt = .ok r ∧
+      ∀ after, r = .next after → after.error = e5.error := by
+  unfold launchCreateUsing
+  dsimp only
+  split
+  · right
+    obtain ⟨a, ha, he⟩ := skipCall_ok (g := 0) (r := 0)
+      (evm := recordAccountRead { e5 with returnData := .empty } e5.message.currentTarget) room
+    rw [ha]
+    exact ⟨_, rfl, fun after h => by cases h; exact he⟩
+  · simp only [bind, Except.bind]
+    split
+    · left
+      rename_i e hadr
+      refine ⟨e, rfl, ?_⟩
+      unfold creationAddress at hadr
+      split at hadr
+      · cases hadr
+      · revert hadr
+        cases createAddress _ _ <;> simp [Except.mapError] <;> intro h <;> subst h <;> rfl
+    · rename_i address hadr
+      simp only [createNewAccountStateGas_fusaka, chargeStateGas_zero]
+      split
+      · rename_i e hg
+        exfalso
+        have := chargeGas_error_lt hg
+        simp only [createMessageGas, maxMessageCallGas, GasMeter.gasLeft,
+          show Fork.fusaka ≥ .tangerineWhistle by decide, ite_true] at this
+        omega
+      · rename_i v hg
+        have hv := chargeGas_frame hg
+        split
+        · rename_i e hn
+          left
+          have hab : e.aborts = true := by
+            revert hn
+            cases EthLib.Execution.State.TransactionState.incrementNonce _ _ _ <;>
+              simp [Except.mapError] <;> intro h <;> subst h <;> rfl
+          exact ⟨e, by simp only [keepReads, hab, ite_true], hab⟩
+        · rename_i st hn
+          right
+          split
+          · exact ⟨_, rfl, fun after h => by cases h⟩
+          · obtain ⟨s', hs'⟩ := pushWord_ok
+              (evm := refillStateGas { v with state := st } 0) 0
+              (by rw [hv]; simpa [accessAddress_fusaka, recordAccountRead, refillStateGas] using room)
+            rw [hs']
+            refine ⟨_, rfl, fun after h => ?_⟩
+            cases h
+            rw [hv]
+            simp [accessAddress_fusaka, recordAccountRead, refillStateGas, advance]
+
+/-- The error condition of a creation: init code over EIP-3860's limit, or a static frame. -/
+def createCond : Expr := .or (.lt (.num 49152) (opd 2)) (.term .static)
+
+theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
+    (aligned : evm.memory.size % 32 = 0) (herr : evm.error = none)
+    (hlen : (if create2 then 4 else 3) ≤ evm.stack.val.length)
+    (hroom : evm.stack.val.length - (if create2 then 4 else 3) + 1 ≤ 1024)
+    (hab : ∀ e, createStep create2 evm = .error e → e.aborts = false) :
+    Halts (createStep create2 evm) ↔
+      ((evm.gas : Int) < (createNeed create2).eval (envOf noAddr evm 0) ∨
+        createCond.eval (envOf noAddr evm 0) ≠ 0) := by
+  obtain ⟨value, e1, h1⟩ := popWord_ok (evm := evm) (by split at hlen <;> omega)
+  have l1 := popWord_len h1
+  obtain ⟨start, e2, h2⟩ := popWord_ok (evm := e1) (by split at hlen <;> omega)
+  have l2 := popWord_len h2
+  obtain ⟨size, e3, h3⟩ := popWord_ok (evm := e2) (by split at hlen <;> omega)
+  have l3 := popWord_len h3
+  obtain ⟨salt, e4, h4, g4, m4, s4, r4, l4⟩ := popSalt_ok (create2 := create2) (evm := e3)
+    (by cases create2 <;> simp at hlen ⊢ <;> omega)
+  have hstack : evm.stack.val = value :: start :: size :: e3.stack.val := by
+    rw [popWord_stack h1, popWord_stack h2, popWord_stack h3]
+  obtain ⟨_, rfl, -⟩ := popWord_frame h1
+  obtain ⟨_, rfl, -⟩ := popWord_frame h2
+  obtain ⟨_, rfl, -⟩ := popWord_frame h3
+  simp only at g4 m4 s4 r4
+  have hroom4 : e4.stack.val.length < 1024 := by
+    cases create2 <;> simp at hlen hroom l4 <;> simp only at l1 l2 l3 <;> omega
+  -- the formula's terms
+  have hneed : (createNeed create2).eval (envOf noAddr evm 0) =
+      ((createBaseCost .fusaka +
+        (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount size.toNat else 0) +
+        initCodeCost size.toNat + (extendMemory evm.memory.size [(start, size)]).cost : Nat) : Int) := by
+    have := createExpr_eval (create2 := create2) hstack aligned 0
+    have hu : (envOf noAddr evm 0) .used = 0 := rfl
+    unfold createExpr at this
+    rw [eval_add, eval_used, hu] at this
+    simpa using this
+  have hcond : createCond.eval (envOf noAddr evm 0) ≠ 0 ↔
+      (49152 < size.toNat ∨ evm.message.isStatic = true) := by
+    have hs : (envOf noAddr evm 0) (.operand 2) = size.toNat := by
+      simp [envOf, Term.value, noAddr, hstack]
+    simp only [createCond, Expr.eval, hs, ofBool]
+    simp only [envOf, Term.value, bit]
+    by_cases hs2 : evm.message.isStatic <;> by_cases h : 49152 < size.toNat <;> simp [hs2, h]
+  rw [hneed, hcond]
+  unfold createStep createStepUsing at hab ⊢
+  simp only [not_glamsterdam, false_and, ite_false, h1, h2, h3, h4, bind, Except.bind,
+    show Fork.fusaka ≥ .shapella by decide, ite_true] at hab ⊢
+  split
+  · rename_i e hc
+    obtain ⟨rfl, hlt⟩ := chargeGasAndMemory_error hc
+    refine iff_of_true (Or.inl ⟨_, rfl, rfl⟩) ?_
+    left
+    rw [g4, m4] at hlt
+    exact_mod_cast hlt
+  · rename_i e5 hc
+    obtain ⟨hm5, hs5, hmsg5, he5⟩ := chargeGasAndMemory_frame hc
+    have hg5 := chargeGasAndMemory_gas hc
+    rw [g4, m4] at hg5
+    rw [m4] at hm5
+    have hcode : (memoryReadBytes e5.memory start.toNat size.toNat).size = size.toNat := by
+      rw [hm5]; exact initCode_size aligned
+    have hmsg : e5.message = evm.message := by rw [hmsg5, s4]
+    unfold genericCreateUsing at hab ⊢
+    split
+    · rename_i hsz
+      refine iff_of_true (Or.inl ⟨_, rfl, rfl⟩) ?_
+      right; left
+      rw [hcode] at hsz
+      exact hsz.2
+    · rename_i hsz
+      rw [hcode] at hsz
+      split
+      · rename_i hst
+        refine iff_of_true (Or.inl ⟨_, rfl, rfl⟩) ?_
+        right; right
+        simpa [hmsg] using hst
+      · rename_i hst
+        have hsz' : ¬ maxInitCodeSize .fusaka < size.toNat := fun h => hsz ⟨by decide, h⟩
+        rw [hc] at hab
+        simp only [hcode, hst, hsz', show Fork.fusaka ≥ .shapella by decide, true_and,
+          Bool.false_eq_true, ite_false] at hab
+        rcases launch_cases (e5 := e5) (value := value)
+          (code := memoryReadBytes e5.memory start.toNat size.toNat) (salt := salt)
+          (by rw [hs5]; exact hroom4) with ⟨e, he, ha⟩ | ⟨r, hr, hn⟩
+        · exfalso
+          have := hab e he
+          rw [ha] at this; cases this
+        · rw [hr]
+          simp only [iff_false_intro (not_halts_ok (fork := .fusaka) (r := r) (fun after h => by
+            rw [hn after h, he5, r4]; exact herr)), false_iff, not_or]
+          refine ⟨not_lt.mpr (by push_cast at hg5 ⊢; omega), fun h => hsz' h, by simpa [hmsg] using hst⟩
+
+theorem callExpr_halts {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
+    HaltsIff .fusaka op (callNeed kind) (callCond kind) := by
+  unfold HaltsIff
+  rw [addressOperand_call hk]
+  refine ⟨by cases op <;> simp only [callKind, reduceCtorEq] at hk <;> decide, ?_⟩
+  intro evm hpc hop aligned herr hfits hab
+  obtain ⟨hs, -⟩ := step_call hpc hop hk
+  rw [hs] at hab ⊢
+  obtain ⟨takes, leaves, hsw, ht, hl⟩ := hfits
+  have : takes = (if kind.sendsValue then 7 else 6) ∧ leaves = 1 := by
+    cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
+      simp [Op.stackWords] at hsw <;> simp [CallKind.sendsValue, hsw]
+  obtain ⟨rfl, rfl⟩ := this
+  exact callStep_halts aligned herr ht hl hab
+
+theorem createExpr_halts {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
+    HaltsIff .fusaka op (createNeed create2) createCond := by
+  unfold HaltsIff
+  rw [addressOperand_create hk]
+  refine ⟨by cases op <;> simp only [createKind, reduceCtorEq] at hk <;> decide, ?_⟩
+  intro evm hpc hop aligned herr hfits hab
+  obtain ⟨hs, -⟩ := step_create hpc hop hk
+  rw [hs] at hab ⊢
+  obtain ⟨takes, leaves, hsw, ht, hl⟩ := hfits
+  have : takes = (if create2 then 4 else 3) ∧ leaves = 1 := by
+    cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
+      simp [Op.stackWords] at hsw <;> simp [hsw]
+  obtain ⟨rfl, rfl⟩ := this
+  exact createStep_halts aligned herr ht hl hab
+
 end Calls
 
 open Calls in
@@ -977,7 +1535,33 @@ theorem callCost_means {op : Op} {e : Expr} (h : callCost op = some e) :
 theorem callCost_wellFormed {op : Op} {e : Expr} (h : callCost op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
   cases op <;> simp only [callCost, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
-    simp [Calls.callExpr, Calls.createExpr, Calls.callRanges, CallKind.sendsValue,
+    simp [Calls.callExpr, Calls.createExpr, Calls.callNeed, Calls.createNeed, Calls.callRanges, CallKind.sendsValue,
       Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+
+open Calls in
+/-- What a call or a creation needs to go on, and its own error condition, at Fusaka. -/
+def callHalt : Op → Option (Expr × Expr)
+  | .call => some (callNeed .call, callCond .call)
+  | .callcode => some (callNeed .callcode, callCond .callcode)
+  | .delegatecall => some (callNeed .delegatecall, callCond .delegatecall)
+  | .staticcall => some (callNeed .staticcall, callCond .staticcall)
+  | .create => some (createNeed false, createCond)
+  | .create2 => some (createNeed true, createCond)
+  | _ => none
+
+theorem callHalt_iff {op : Op} {need cond : Expr} (h : callHalt op = some (need, cond)) :
+    HaltsIff gasFork op need cond := by
+  cases op <;> simp only [callHalt, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
+    obtain ⟨rfl, rfl⟩ := h
+  all_goals first
+    | exact Calls.callExpr_halts rfl
+    | exact Calls.createExpr_halts rfl
+
+theorem callHalt_wellFormed {op : Op} {need cond : Expr} (h : callHalt op = some (need, cond)) :
+    need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by
+  cases op <;> simp only [callHalt, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
+    obtain ⟨rfl, rfl⟩ := h <;>
+    simp [Calls.callNeed, Calls.createNeed, Calls.callCond, Calls.createCond, Calls.callRanges,
+      CallKind.sendsValue, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
 
 end EvmComputer.Gas

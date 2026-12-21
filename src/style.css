@@ -258,6 +258,18 @@ dl div {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+.halts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.halts span + span::before {
+  content: 'or ';
+  color: var(--muted);
+  font-weight: 450;
+}
 .calculator {
   display: grid;
   grid-template-columns: max-content max-content;

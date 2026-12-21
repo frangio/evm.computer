@@ -50,6 +50,7 @@ def Fn.value (evm : Evm fork Nat) : Fn → Nat → Nat → Nat
   | .cold, a, _ => bit (addressOf a ∉ evm.substate.accessedAddresses)
   | .dead, a, _ => bit (!evm.state.isAccountAlive (addressOf a))
   | .delegated, a, _ => bit (isValidDelegation (codeAt evm (addressOf a)))
+  | .jumpdest, x, _ => bit (isValidJumpDest evm.validJumpDestinations x)
   | .coldSlot, a, k =>
     bit (keyOf k ∉ evm.substate.accessedStorageKeys.getD (addressOf a) ∅)
 
@@ -69,6 +70,9 @@ def Term.value (addr : Nat → Bool) (evm : Evm fork Nat) (used : Nat) : Term �
   | .this => evm.message.currentTarget.toNat
   | .msize => evm.memory.size
   | .used => used
+  | .static => bit evm.message.isStatic
+  | .gasleft => evm.gas
+  | .returndatasize => evm.returnData.size
   | .app f a => f.value evm (a.value addr evm used) 0
   | .app2 f a b => f.value evm (a.value addr evm used) (b.value addr evm used)
 
@@ -107,6 +111,33 @@ def CostsExactly (fork : Fork) (op : Op) (cost : Evm fork Nat → Nat → Int) :
 vacuous, and it pays the cost. -/
 def Means (fork : Fork) (op : Op) (e : Expr) : Prop :=
   op.since ≤ fork ∧ CostsExactly fork op fun evm used => e.eval (envOf (addressOperand op) evm used)
+
+/-! ## Error conditions -/
+
+/-- A step halts with an error: it fails with an error that halts the frame, not one that aborts
+the whole run, or it gives a frame that halted with an error other than REVERT. -/
+def Halts (result : Except EvmError (StepResult fork Nat)) : Prop :=
+  (∃ e, result = .error e ∧ e.aborts = false) ∨
+    ∃ after e, result = .ok (.next after) ∧ after.error = some e ∧ e ≠ .revert
+
+/-- The stack has the words that `op` takes, and room for the words it leaves. -/
+def StackFits (op : Op) (evm : Evm fork Nat) : Prop :=
+  ∃ takes leaves, op.stackWords (immediateByte evm.code evm.pc) = some (takes, leaves) ∧
+    takes ≤ evm.stack.val.length ∧ evm.stack.val.length - takes + leaves ≤ 1024
+
+/-- At `fork`, `op` halts with an error exactly when its gas left is below `need` or `cond`
+holds, in every frame that holds no error yet, whose memory is whole words, whose stack fits
+`op`, and whose step does not abort the whole run. `need` is the gas that the step charges before it can go on, and `cond`
+is the opcode's own error condition, 0 for an opcode that has none. -/
+def HaltsIff (fork : Fork) (op : Op) (need cond : Expr) : Prop :=
+  op.since ≤ fork ∧
+  ∀ (evm : Evm fork Nat) (hpc : evm.pc < evm.code.size),
+    Op.ofByte fork evm.code[evm.pc] = some op → evm.memory.size % 32 = 0 →
+      evm.error = none → StackFits op evm →
+      (∀ e, step fork evm = .error e → e.aborts = false) →
+      (Halts (step fork evm) ↔
+        ((evm.gas : Int) < need.eval (envOf (addressOperand op) evm 0) ∨
+          cond.eval (envOf (addressOperand op) evm 0) ≠ 0))
 
 /-- The fork whose gas costs the site shows: Fusaka, the last fork before Glamsterdam that changes
 the EVM. BPO1 to BPO5 change only blob parameters. -/

@@ -39,6 +39,7 @@ def fnOf (id : List Char) : Option Fn :=
   else if id = "cold".toList then some .cold
   else if id = "dead".toList then some .dead
   else if id = "delegated".toList then some .delegated
+  else if id = "jumpdest".toList then some .jumpdest
   else none
 
 variable (names : List String)
@@ -52,6 +53,9 @@ def term : Nat → List Char → Option (Term × List Char)
     if id = "this".toList then some (.this, s1)
     else if id = "msize".toList then some (.msize, s1)
     else if id = "used".toList then some (.used, s1)
+    else if id = "static".toList then some (.static, s1)
+    else if id = "gasleft".toList then some (.gasleft, s1)
+    else if id = "returndatasize".toList then some (.returndatasize, s1)
     else match fnOf id with
       | some f =>
         (eat "(".toList s1).bind fun s2 =>
@@ -110,6 +114,8 @@ def atom : Nat → List Char → Option (Expr × List Char)
       | none =>
         (eat ")".toList s1).bind fun s2 =>
         some (a, s2)
+    else if c = '¬' then
+      (atom n s).bind fun (a, s1) => some (.not a, s1)
     else if c.isAlpha then
       if (span (c :: s)).1 = "max".toList then
         (eat "(".toList (span (c :: s)).2).bind fun s2 =>
@@ -142,60 +148,76 @@ def ranges : Nat → List Char → Option (List (Expr × Expr) × List Char)
     | none => some ([(o, sz)], s3)
 
 /-- Reads a product `a × b × …`. -/
-def e3 : Nat → List Char → Option (Expr × List Char)
+def e4 : Nat → List Char → Option (Expr × List Char)
   | 0, _ => none
-  | n + 1, s => (atom n s).bind fun (a, s1) => t3 n a s1
+  | n + 1, s => (atom n s).bind fun (a, s1) => t4 n a s1
 
 /-- Reads the rest `× b × …` of a product whose first factors are `acc`. -/
-def t3 : Nat → Expr → List Char → Option (Expr × List Char)
+def t4 : Nat → Expr → List Char → Option (Expr × List Char)
   | 0, _, _ => none
   | n + 1, acc, s =>
     match eat " × ".toList s with
-    | some s1 => (atom n s1).bind fun (b, s2) => t3 n (.mul acc b) s2
+    | some s1 => (atom n s1).bind fun (b, s2) => t4 n (.mul acc b) s2
     | none => some (acc, s)
 
 /-- Reads a sum `a + b − …`. -/
-def e2 : Nat → List Char → Option (Expr × List Char)
+def e3 : Nat → List Char → Option (Expr × List Char)
   | 0, _ => none
-  | n + 1, s => (e3 n s).bind fun (a, s1) => t2 n a s1
+  | n + 1, s => (e4 n s).bind fun (a, s1) => t3 n a s1
 
 /-- Reads the rest `+ b − …` of a sum whose first terms are `acc`. -/
-def t2 : Nat → Expr → List Char → Option (Expr × List Char)
+def t3 : Nat → Expr → List Char → Option (Expr × List Char)
   | 0, _, _ => none
   | n + 1, acc, s =>
     match eat " + ".toList s with
-    | some s1 => (e3 n s1).bind fun (b, s2) => t2 n (.add acc b) s2
+    | some s1 => (e4 n s1).bind fun (b, s2) => t3 n (.add acc b) s2
     | none =>
       match eat " − ".toList s with
-      | some s1 => (e3 n s1).bind fun (b, s2) => t2 n (.sub acc b) s2
+      | some s1 => (e4 n s1).bind fun (b, s2) => t3 n (.sub acc b) s2
       | none => some (acc, s)
 
-/-- Reads a comparison `a = b`, `a ≠ b`, `a < b`, or a sum. -/
-def e1 : Nat → List Char → Option (Expr × List Char)
+/-- Reads a comparison `a = b`, `a ≠ b`, `a < b`, `a ≤ b`, or a sum. -/
+def e2 : Nat → List Char → Option (Expr × List Char)
   | 0, _ => none
   | n + 1, s =>
-    (e2 n s).bind fun (a, s1) =>
+    (e3 n s).bind fun (a, s1) =>
     match eat " = ".toList s1 with
-    | some s2 => (e2 n s2).bind fun (b, s3) => some (.eq a b, s3)
+    | some s2 => (e3 n s2).bind fun (b, s3) => some (.eq a b, s3)
     | none =>
       match eat " ≠ ".toList s1 with
-      | some s2 => (e2 n s2).bind fun (b, s3) => some (.ne a b, s3)
+      | some s2 => (e3 n s2).bind fun (b, s3) => some (.ne a b, s3)
       | none =>
         match eat " < ".toList s1 with
-        | some s2 => (e2 n s2).bind fun (b, s3) => some (.lt a b, s3)
-        | none => some (a, s1)
+        | some s2 => (e3 n s2).bind fun (b, s3) => some (.lt a b, s3)
+        | none =>
+          match eat " ≤ ".toList s1 with
+          | some s2 => (e3 n s2).bind fun (b, s3) => some (.le a b, s3)
+          | none => some (a, s1)
 
 /-- Reads a conjunction `a ∧ b ∧ …`. -/
+def e1 : Nat → List Char → Option (Expr × List Char)
+  | 0, _ => none
+  | n + 1, s => (e2 n s).bind fun (a, s1) => t1 n a s1
+
+/-- Reads the rest `∧ b ∧ …` of a conjunction whose first conjuncts are `acc`. -/
+def t1 : Nat → Expr → List Char → Option (Expr × List Char)
+  | 0, _, _ => none
+  | n + 1, acc, s =>
+    match eat " ∧ ".toList s with
+    | some s1 => (e2 n s1).bind fun (b, s2) => t1 n (.and acc b) s2
+    | none => some (acc, s)
+
+/-- Reads a disjunction `a ∨ b ∨ …`. -/
 def e0 : Nat → List Char → Option (Expr × List Char)
   | 0, _ => none
   | n + 1, s => (e1 n s).bind fun (a, s1) => t0 n a s1
 
-/-- Reads the rest `∧ b ∧ …` of a conjunction whose first conjuncts are `acc`. -/
+/-- Reads the rest `∨ b ∨ …` of a disjunction whose first disjuncts are `acc`. -/
 def t0 : Nat → Expr → List Char → Option (Expr × List Char)
   | 0, _, _ => none
   | n + 1, acc, s =>
-    match eat " ∧ ".toList s with
-    | some s1 => (e1 n s1).bind fun (b, s2) => t0 n (.and acc b) s2
+    match eat " ∨ ".toList s with
+    | some s1 => (e1 n s1).bind fun (b, s2) => t0 n (.or acc b) s2
     | none => some (acc, s)
 
 end
@@ -245,15 +267,18 @@ theorem isDigit_isAlphanum {c : Char} (h : c.isDigit = true) : c.isAlphanum = tr
   simp [Char.isAlphanum, h]
 
 /-- What may follow a product: not `×`, nor a letter or a digit. -/
-def S3 (s : List Char) : Prop := NoAl s ∧ eat [' ', '×', ' '] s = none
+def S4 (s : List Char) : Prop := NoAl s ∧ eat [' ', '×', ' '] s = none
 /-- What may follow a sum. -/
-def S2 (s : List Char) : Prop :=
-  S3 s ∧ eat [' ', '+', ' '] s = none ∧ eat [' ', '−', ' '] s = none
+def S3 (s : List Char) : Prop :=
+  S4 s ∧ eat [' ', '+', ' '] s = none ∧ eat [' ', '−', ' '] s = none
 /-- What may follow a comparison. -/
-def S1 (s : List Char) : Prop :=
-  S2 s ∧ eat [' ', '=', ' '] s = none ∧ eat [' ', '≠', ' '] s = none ∧ eat [' ', '<', ' '] s = none
+def S2 (s : List Char) : Prop :=
+  S3 s ∧ eat [' ', '=', ' '] s = none ∧ eat [' ', '≠', ' '] s = none ∧
+    eat [' ', '<', ' '] s = none ∧ eat [' ', '≤', ' '] s = none
 /-- What may follow a conjunction. -/
-def S0 (s : List Char) : Prop := S1 s ∧ eat [' ', '∧', ' '] s = none
+def S1 (s : List Char) : Prop := S2 s ∧ eat [' ', '∧', ' '] s = none
+/-- What may follow a disjunction. -/
+def S0 (s : List Char) : Prop := S1 s ∧ eat [' ', '∨', ' '] s = none
 
 /-- The text of `e` in an operand slot that needs binding strength `L`. -/
 def P (names : List String) (L : Nat) (e : Expr) : List Char := (paren L e (e.text names)).toList
@@ -268,21 +293,26 @@ theorem P_eq {names : List String} {e : Expr} {L L' : Nat} (h : e.prec < L ↔ e
 variable (names : List String)
 
 /-- `atom` reads `e` back. -/
-def RT4 (e : Expr) : Prop := ∀ rest, NoAl rest →
-  ∃ N, ∀ n ≥ N, atom names n (P names 4 e ++ rest) = some (e, rest)
-/-- `e3` reads `e` back as the first factors of a product. -/
-def TL3 (e : Expr) : Prop := ∀ rest r N0, NoAl rest → (∀ m ≥ N0, t3 names m e rest = some r) →
+def RT5 (e : Expr) : Prop := ∀ rest, NoAl rest →
+  ∃ N, ∀ n ≥ N, atom names n (P names 5 e ++ rest) = some (e, rest)
+/-- `e4` reads `e` back as the first factors of a product. -/
+def TL4 (e : Expr) : Prop := ∀ rest r N0, NoAl rest → (∀ m ≥ N0, t4 names m e rest = some r) →
+  ∃ N, ∀ n ≥ N, e4 names n (P names 4 e ++ rest) = some r
+def RT4 (e : Expr) : Prop := ∀ rest, S4 rest →
+  ∃ N, ∀ n ≥ N, e4 names n (P names 4 e ++ rest) = some (e, rest)
+/-- `e3` reads `e` back as the first terms of a sum. -/
+def TL3 (e : Expr) : Prop := ∀ rest r N0, S4 rest → (∀ m ≥ N0, t3 names m e rest = some r) →
   ∃ N, ∀ n ≥ N, e3 names n (P names 3 e ++ rest) = some r
 def RT3 (e : Expr) : Prop := ∀ rest, S3 rest →
   ∃ N, ∀ n ≥ N, e3 names n (P names 3 e ++ rest) = some (e, rest)
-/-- `e2` reads `e` back as the first terms of a sum. -/
-def TL2 (e : Expr) : Prop := ∀ rest r N0, S3 rest → (∀ m ≥ N0, t2 names m e rest = some r) →
-  ∃ N, ∀ n ≥ N, e2 names n (P names 2 e ++ rest) = some r
 def RT2 (e : Expr) : Prop := ∀ rest, S2 rest →
   ∃ N, ∀ n ≥ N, e2 names n (P names 2 e ++ rest) = some (e, rest)
+/-- `e1` reads `e` back as the first conjuncts of a conjunction. -/
+def TL1 (e : Expr) : Prop := ∀ rest r N0, S2 rest → (∀ m ≥ N0, t1 names m e rest = some r) →
+  ∃ N, ∀ n ≥ N, e1 names n (P names 1 e ++ rest) = some r
 def RT1 (e : Expr) : Prop := ∀ rest, S1 rest →
   ∃ N, ∀ n ≥ N, e1 names n (P names 1 e ++ rest) = some (e, rest)
-/-- `e0` reads `e` back as the first conjuncts of a conjunction. -/
+/-- `e0` reads `e` back as the first disjuncts of a disjunction. -/
 def TL0 (e : Expr) : Prop := ∀ rest r N0, S1 rest → (∀ m ≥ N0, t0 names m e rest = some r) →
   ∃ N, ∀ n ≥ N, e0 names n (P names 0 e ++ rest) = some r
 def RT0 (e : Expr) : Prop := ∀ rest, S0 rest →
@@ -293,20 +323,34 @@ variable {names}
 theorem succ_of_ge {n N : Nat} (h : n ≥ N + 1) : ∃ k, n = k + 1 ∧ k ≥ N :=
   ⟨n - 1, by omega, by omega⟩
 
+theorem rt4_of_tl4 {e : Expr} (h : TL4 names e) : RT4 names e := fun rest hr =>
+  h rest (e, rest) 1 hr.1 fun m hm => by
+    obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+    simp [t4, hr.2]
+
 theorem rt3_of_tl3 {e : Expr} (h : TL3 names e) : RT3 names e := fun rest hr =>
   h rest (e, rest) 1 hr.1 fun m hm => by
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
-    simp [t3, hr.2]
+    simp [t3, hr.2.1, hr.2.2]
 
-theorem rt2_of_tl2 {e : Expr} (h : TL2 names e) : RT2 names e := fun rest hr =>
+theorem rt1_of_tl1 {e : Expr} (h : TL1 names e) : RT1 names e := fun rest hr =>
   h rest (e, rest) 1 hr.1 fun m hm => by
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
-    simp [t2, hr.2.1, hr.2.2]
+    simp [t1, hr.2]
 
 theorem rt0_of_tl0 {e : Expr} (h : TL0 names e) : RT0 names e := fun rest hr =>
   h rest (e, rest) 1 hr.1 fun m hm => by
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
     simp [t0, hr.2]
+
+theorem tl4_of_rt5 {e : Expr} (hP : P names 4 e = P names 5 e) (h : RT5 names e) :
+    TL4 names e := by
+  intro rest r N0 hr hT
+  obtain ⟨N, hN⟩ := h rest hr
+  refine ⟨max N N0 + 1, fun n hn => ?_⟩
+  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
+  rw [hP]
+  simp [e4, hN k (by omega), hT k (by omega)]
 
 theorem tl3_of_rt4 {e : Expr} (hP : P names 3 e = P names 4 e) (h : RT4 names e) :
     TL3 names e := by
@@ -317,14 +361,14 @@ theorem tl3_of_rt4 {e : Expr} (hP : P names 3 e = P names 4 e) (h : RT4 names e)
   rw [hP]
   simp [e3, hN k (by omega), hT k (by omega)]
 
-theorem tl2_of_rt3 {e : Expr} (hP : P names 2 e = P names 3 e) (h : RT3 names e) :
-    TL2 names e := by
+theorem tl1_of_rt2 {e : Expr} (hP : P names 1 e = P names 2 e) (h : RT2 names e) :
+    TL1 names e := by
   intro rest r N0 hr hT
   obtain ⟨N, hN⟩ := h rest hr
   refine ⟨max N N0 + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
   rw [hP]
-  simp [e2, hN k (by omega), hT k (by omega)]
+  simp [e1, hN k (by omega), hT k (by omega)]
 
 theorem tl0_of_rt1 {e : Expr} (hP : P names 0 e = P names 1 e) (h : RT1 names e) :
     TL0 names e := by
@@ -335,195 +379,243 @@ theorem tl0_of_rt1 {e : Expr} (hP : P names 0 e = P names 1 e) (h : RT1 names e)
   rw [hP]
   simp [e0, hN k (by omega), hT k (by omega)]
 
-theorem rt1_of_rt2 {e : Expr} (hP : P names 1 e = P names 2 e) (h : RT2 names e) :
-    RT1 names e := by
+theorem rt2_of_rt3 {e : Expr} (hP : P names 2 e = P names 3 e) (h : RT3 names e) :
+    RT2 names e := by
   intro rest hr
   obtain ⟨N, hN⟩ := h rest hr.1
   refine ⟨N + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
   rw [hP]
-  simp [e1, hN k hk, hr.2.1, hr.2.2.1, hr.2.2.2]
+  simp [e2, hN k hk, hr.2.1, hr.2.2.1, hr.2.2.2.1, hr.2.2.2.2]
 
-theorem rt4_of_rt0 {e : Expr} (hp : e.prec < 4) (h : RT0 names e) : RT4 names e := by
+theorem rt5_of_rt0 {e : Expr} (hp : e.prec < 5) (h : RT0 names e) : RT5 names e := by
   intro rest hr
-  obtain ⟨N, hN⟩ := h (')' :: rest) (by simp [S0, S1, S2, S3, NoAl, eat])
+  obtain ⟨N, hN⟩ := h (')' :: rest) (by simp [S0, S1, S2, S3, S4, NoAl, eat])
   refine ⟨N + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
   have := hN k hk
   rw [P_zero] at this
-  have h4 : P names 4 e ++ rest = '(' :: ((e.text names).toList ++ ')' :: rest) := by
+  have h5 : P names 5 e ++ rest = '(' :: ((e.text names).toList ++ ')' :: rest) := by
     simp [P, paren, hp]
-  rw [h4]
+  rw [h5]
   simp [atom, this, eat]
 
 variable (names) in
 /-- Every way the parser reads back `e`, at each binding strength. -/
 structure Good (e : Expr) : Prop where
-  rt4 : RT4 names e
+  rt5 : RT5 names e
+  tl4 : TL4 names e
   tl3 : TL3 names e
-  tl2 : TL2 names e
-  rt1 : RT1 names e
+  rt2 : RT2 names e
+  tl1 : TL1 names e
   tl0 : TL0 names e
 
+theorem Good.rt4 {e : Expr} (h : Good names e) : RT4 names e := rt4_of_tl4 h.tl4
 theorem Good.rt3 {e : Expr} (h : Good names e) : RT3 names e := rt3_of_tl3 h.tl3
-theorem Good.rt2 {e : Expr} (h : Good names e) : RT2 names e := rt2_of_tl2 h.tl2
+theorem Good.rt1 {e : Expr} (h : Good names e) : RT1 names e := rt1_of_tl1 h.tl1
 theorem Good.rt0 {e : Expr} (h : Good names e) : RT0 names e := rt0_of_tl0 h.tl0
 
-theorem good_of_rt4 {e : Expr} (hp : e.prec = 4) (h : RT4 names e) : Good names e :=
-  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) h
-  have tl2 := tl2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3)
-  have rt1 := rt1_of_rt2 (P_eq (by simp [hp])) (rt2_of_tl2 tl2)
-  ⟨h, tl3, tl2, rt1, tl0_of_rt1 (P_eq (by simp [hp])) rt1⟩
+theorem good_of_rt5 {e : Expr} (hp : e.prec = 5) (h : RT5 names e) : Good names e :=
+  have tl4 := tl4_of_rt5 (P_eq (by simp [hp])) h
+  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) (rt4_of_tl4 tl4)
+  have rt2 := rt2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3)
+  have tl1 := tl1_of_rt2 (P_eq (by simp [hp])) rt2
+  ⟨h, tl4, tl3, rt2, tl1, tl0_of_rt1 (P_eq (by simp [hp])) (rt1_of_tl1 tl1)⟩
+
+theorem good_of_tl4 {e : Expr} (hp : e.prec = 4) (h : TL4 names e) : Good names e :=
+  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) (rt4_of_tl4 h)
+  have rt2 := rt2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3)
+  have tl1 := tl1_of_rt2 (P_eq (by simp [hp])) rt2
+  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) (rt1_of_tl1 tl1)
+  ⟨rt5_of_rt0 (by omega) (rt0_of_tl0 tl0), h, tl3, rt2, tl1, tl0⟩
 
 theorem good_of_tl3 {e : Expr} (hp : e.prec = 3) (h : TL3 names e) : Good names e :=
-  have tl2 := tl2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 h)
-  have rt1 := rt1_of_rt2 (P_eq (by simp [hp])) (rt2_of_tl2 tl2)
-  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) rt1
-  ⟨rt4_of_rt0 (by omega) (rt0_of_tl0 tl0), h, tl2, rt1, tl0⟩
+  have rt2 := rt2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 h)
+  have tl1 := tl1_of_rt2 (P_eq (by simp [hp])) rt2
+  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) (rt1_of_tl1 tl1)
+  have rt5 := rt5_of_rt0 (by omega) (rt0_of_tl0 tl0)
+  ⟨rt5, tl4_of_rt5 (P_eq (by simp [hp])) rt5, h, rt2, tl1, tl0⟩
 
-theorem good_of_tl2 {e : Expr} (hp : e.prec = 2) (h : TL2 names e) : Good names e :=
-  have rt1 := rt1_of_rt2 (P_eq (by simp [hp])) (rt2_of_tl2 h)
-  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) rt1
-  have rt4 := rt4_of_rt0 (by omega) (rt0_of_tl0 tl0)
-  ⟨rt4, tl3_of_rt4 (P_eq (by simp [hp])) rt4, h, rt1, tl0⟩
+theorem good_of_rt2 {e : Expr} (hp : e.prec = 2) (h : RT2 names e) : Good names e :=
+  have tl1 := tl1_of_rt2 (P_eq (by simp [hp])) h
+  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) (rt1_of_tl1 tl1)
+  have rt5 := rt5_of_rt0 (by omega) (rt0_of_tl0 tl0)
+  have tl4 := tl4_of_rt5 (P_eq (by simp [hp])) rt5
+  ⟨rt5, tl4, tl3_of_rt4 (P_eq (by simp [hp])) (rt4_of_tl4 tl4), h, tl1, tl0⟩
 
-theorem good_of_rt1 {e : Expr} (hp : e.prec = 1) (h : RT1 names e) : Good names e :=
-  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) h
-  have rt4 := rt4_of_rt0 (by omega) (rt0_of_tl0 tl0)
-  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) rt4
-  ⟨rt4, tl3, tl2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3), h, tl0⟩
+theorem good_of_tl1 {e : Expr} (hp : e.prec = 1) (h : TL1 names e) : Good names e :=
+  have tl0 := tl0_of_rt1 (P_eq (by simp [hp])) (rt1_of_tl1 h)
+  have rt5 := rt5_of_rt0 (by omega) (rt0_of_tl0 tl0)
+  have tl4 := tl4_of_rt5 (P_eq (by simp [hp])) rt5
+  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) (rt4_of_tl4 tl4)
+  ⟨rt5, tl4, tl3, rt2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3), h, tl0⟩
 
 theorem good_of_tl0 {e : Expr} (hp : e.prec = 0) (h : TL0 names e) : Good names e :=
-  have rt4 := rt4_of_rt0 (by omega) (rt0_of_tl0 h)
-  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) rt4
-  have tl2 := tl2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3)
-  ⟨rt4, tl3, tl2, rt1_of_rt2 (P_eq (by simp [hp])) (rt2_of_tl2 tl2), h⟩
+  have rt5 := rt5_of_rt0 (by omega) (rt0_of_tl0 h)
+  have tl4 := tl4_of_rt5 (P_eq (by simp [hp])) rt5
+  have tl3 := tl3_of_rt4 (P_eq (by simp [hp])) (rt4_of_tl4 tl4)
+  have rt2 := rt2_of_rt3 (P_eq (by simp [hp])) (rt3_of_tl3 tl3)
+  ⟨rt5, tl4, tl3, rt2, tl1_of_rt2 (P_eq (by simp [hp])) rt2, h⟩
 
 /-! ### Operators -/
 
-theorem tl3_mul {a b : Expr} (ha : TL3 names a) (hb : RT4 names b) : TL3 names (.mul a b) := by
+theorem tl4_mul {a b : Expr} (ha : TL4 names a) (hb : RT5 names b) : TL4 names (.mul a b) := by
   intro rest r N0 hr hT
   obtain ⟨Nb, hNb⟩ := hb rest hr
-  obtain ⟨N, hN⟩ := ha (' ' :: '×' :: ' ' :: (P names 4 b ++ rest)) r (max Nb N0 + 1)
+  obtain ⟨N, hN⟩ := ha (' ' :: '×' :: ' ' :: (P names 5 b ++ rest)) r (max Nb N0 + 1)
     (by simp [NoAl]) fun m hm => by
+      obtain ⟨k, rfl, hk⟩ := succ_of_ge hm
+      simp [t4, eat, hNb k (by omega), hT k (by omega)]
+  refine ⟨N, fun n hn => ?_⟩
+  have : P names 4 (.mul a b) ++ rest = P names 4 a ++ (' ' :: '×' :: ' ' :: (P names 5 b ++ rest)) := by
+    simp [P, paren, Expr.prec, Expr.text]
+  rw [this]
+  exact hN n hn
+
+theorem tl3_add {a b : Expr} (ha : TL3 names a) (hb : RT4 names b) : TL3 names (.add a b) := by
+  intro rest r N0 hr hT
+  obtain ⟨Nb, hNb⟩ := hb rest hr
+  obtain ⟨N, hN⟩ := ha (' ' :: '+' :: ' ' :: (P names 4 b ++ rest)) r (max Nb N0 + 1)
+    (by simp [S4, NoAl, eat]) fun m hm => by
       obtain ⟨k, rfl, hk⟩ := succ_of_ge hm
       simp [t3, eat, hNb k (by omega), hT k (by omega)]
   refine ⟨N, fun n hn => ?_⟩
-  have : P names 3 (.mul a b) ++ rest = P names 3 a ++ (' ' :: '×' :: ' ' :: (P names 4 b ++ rest)) := by
+  have : P names 3 (.add a b) ++ rest = P names 3 a ++ (' ' :: '+' :: ' ' :: (P names 4 b ++ rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   exact hN n hn
 
-theorem tl2_add {a b : Expr} (ha : TL2 names a) (hb : RT3 names b) : TL2 names (.add a b) := by
+theorem tl3_sub {a b : Expr} (ha : TL3 names a) (hb : RT4 names b) : TL3 names (.sub a b) := by
   intro rest r N0 hr hT
   obtain ⟨Nb, hNb⟩ := hb rest hr
-  obtain ⟨N, hN⟩ := ha (' ' :: '+' :: ' ' :: (P names 3 b ++ rest)) r (max Nb N0 + 1)
-    (by simp [S3, NoAl, eat]) fun m hm => by
+  obtain ⟨N, hN⟩ := ha (' ' :: '−' :: ' ' :: (P names 4 b ++ rest)) r (max Nb N0 + 1)
+    (by simp [S4, NoAl, eat]) fun m hm => by
       obtain ⟨k, rfl, hk⟩ := succ_of_ge hm
-      simp [t2, eat, hNb k (by omega), hT k (by omega)]
+      simp [t3, eat, hNb k (by omega), hT k (by omega)]
   refine ⟨N, fun n hn => ?_⟩
-  have : P names 2 (.add a b) ++ rest = P names 2 a ++ (' ' :: '+' :: ' ' :: (P names 3 b ++ rest)) := by
+  have : P names 3 (.sub a b) ++ rest = P names 3 a ++ (' ' :: '−' :: ' ' :: (P names 4 b ++ rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   exact hN n hn
 
-theorem tl2_sub {a b : Expr} (ha : TL2 names a) (hb : RT3 names b) : TL2 names (.sub a b) := by
+theorem tl1_and {a b : Expr} (ha : TL1 names a) (hb : RT2 names b) : TL1 names (.and a b) := by
   intro rest r N0 hr hT
   obtain ⟨Nb, hNb⟩ := hb rest hr
-  obtain ⟨N, hN⟩ := ha (' ' :: '−' :: ' ' :: (P names 3 b ++ rest)) r (max Nb N0 + 1)
-    (by simp [S3, NoAl, eat]) fun m hm => by
+  obtain ⟨N, hN⟩ := ha (' ' :: '∧' :: ' ' :: (P names 2 b ++ rest)) r (max Nb N0 + 1)
+    (by simp [S2, S3, S4, NoAl, eat]) fun m hm => by
       obtain ⟨k, rfl, hk⟩ := succ_of_ge hm
-      simp [t2, eat, hNb k (by omega), hT k (by omega)]
+      simp [t1, eat, hNb k (by omega), hT k (by omega)]
   refine ⟨N, fun n hn => ?_⟩
-  have : P names 2 (.sub a b) ++ rest = P names 2 a ++ (' ' :: '−' :: ' ' :: (P names 3 b ++ rest)) := by
+  have : P names 1 (.and a b) ++ rest = P names 1 a ++ (' ' :: '∧' :: ' ' :: (P names 2 b ++ rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   exact hN n hn
 
-theorem tl0_and {a b : Expr} (ha : TL0 names a) (hb : RT1 names b) : TL0 names (.and a b) := by
+theorem rt2_eq {a b : Expr} (ha : RT3 names a) (hb : RT3 names b) : RT2 names (.eq a b) := by
+  intro rest hr
+  obtain ⟨Na, hNa⟩ := ha (' ' :: '=' :: ' ' :: (P names 3 b ++ rest)) (by simp [S3, S4, NoAl, eat])
+  obtain ⟨Nb, hNb⟩ := hb rest hr.1
+  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
+  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
+  have : P names 2 (.eq a b) ++ rest = P names 3 a ++ (' ' :: '=' :: ' ' :: (P names 3 b ++ rest)) := by
+    simp [P, paren, Expr.prec, Expr.text]
+  rw [this]
+  simp [e2, eat, hNa k (by omega), hNb k (by omega)]
+
+theorem rt2_ne {a b : Expr} (ha : RT3 names a) (hb : RT3 names b) : RT2 names (.ne a b) := by
+  intro rest hr
+  obtain ⟨Na, hNa⟩ := ha (' ' :: '≠' :: ' ' :: (P names 3 b ++ rest)) (by simp [S3, S4, NoAl, eat])
+  obtain ⟨Nb, hNb⟩ := hb rest hr.1
+  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
+  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
+  have : P names 2 (.ne a b) ++ rest = P names 3 a ++ (' ' :: '≠' :: ' ' :: (P names 3 b ++ rest)) := by
+    simp [P, paren, Expr.prec, Expr.text]
+  rw [this]
+  simp [e2, eat, hNa k (by omega), hNb k (by omega)]
+
+theorem rt2_lt {a b : Expr} (ha : RT3 names a) (hb : RT3 names b) : RT2 names (.lt a b) := by
+  intro rest hr
+  obtain ⟨Na, hNa⟩ := ha (' ' :: '<' :: ' ' :: (P names 3 b ++ rest)) (by simp [S3, S4, NoAl, eat])
+  obtain ⟨Nb, hNb⟩ := hb rest hr.1
+  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
+  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
+  have : P names 2 (.lt a b) ++ rest = P names 3 a ++ (' ' :: '<' :: ' ' :: (P names 3 b ++ rest)) := by
+    simp [P, paren, Expr.prec, Expr.text]
+  rw [this]
+  simp [e2, eat, hNa k (by omega), hNb k (by omega)]
+
+theorem rt2_le {a b : Expr} (ha : RT3 names a) (hb : RT3 names b) : RT2 names (.le a b) := by
+  intro rest hr
+  obtain ⟨Na, hNa⟩ := ha (' ' :: '≤' :: ' ' :: (P names 3 b ++ rest)) (by simp [S3, S4, NoAl, eat])
+  obtain ⟨Nb, hNb⟩ := hb rest hr.1
+  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
+  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
+  have : P names 2 (.le a b) ++ rest = P names 3 a ++ (' ' :: '≤' :: ' ' :: (P names 3 b ++ rest)) := by
+    simp [P, paren, Expr.prec, Expr.text]
+  rw [this]
+  simp [e2, eat, hNa k (by omega), hNb k (by omega)]
+
+theorem tl0_or {a b : Expr} (ha : TL0 names a) (hb : RT1 names b) : TL0 names (.or a b) := by
   intro rest r N0 hr hT
   obtain ⟨Nb, hNb⟩ := hb rest hr
-  obtain ⟨N, hN⟩ := ha (' ' :: '∧' :: ' ' :: (P names 1 b ++ rest)) r (max Nb N0 + 1)
-    (by simp [S1, S2, S3, NoAl, eat]) fun m hm => by
+  obtain ⟨N, hN⟩ := ha (' ' :: '∨' :: ' ' :: (P names 1 b ++ rest)) r (max Nb N0 + 1)
+    (by simp [S1, S2, S3, S4, NoAl, eat]) fun m hm => by
       obtain ⟨k, rfl, hk⟩ := succ_of_ge hm
       simp [t0, eat, hNb k (by omega), hT k (by omega)]
   refine ⟨N, fun n hn => ?_⟩
-  have : P names 0 (.and a b) ++ rest = P names 0 a ++ (' ' :: '∧' :: ' ' :: (P names 1 b ++ rest)) := by
+  have : P names 0 (.or a b) ++ rest = P names 0 a ++ (' ' :: '∨' :: ' ' :: (P names 1 b ++ rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   exact hN n hn
 
-theorem rt1_eq {a b : Expr} (ha : RT2 names a) (hb : RT2 names b) : RT1 names (.eq a b) := by
+theorem rt5_not {a : Expr} (ha : RT5 names a) : RT5 names (.not a) := by
   intro rest hr
-  obtain ⟨Na, hNa⟩ := ha (' ' :: '=' :: ' ' :: (P names 2 b ++ rest)) (by simp [S2, S3, NoAl, eat])
-  obtain ⟨Nb, hNb⟩ := hb rest hr.1
-  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
+  obtain ⟨N, hN⟩ := ha rest hr
+  refine ⟨N + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 1 (.eq a b) ++ rest = P names 2 a ++ (' ' :: '=' :: ' ' :: (P names 2 b ++ rest)) := by
+  have : P names 5 (.not a) ++ rest = '¬' :: (P names 5 a ++ rest) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
-  simp [e1, eat, hNa k (by omega), hNb k (by omega)]
-
-theorem rt1_ne {a b : Expr} (ha : RT2 names a) (hb : RT2 names b) : RT1 names (.ne a b) := by
-  intro rest hr
-  obtain ⟨Na, hNa⟩ := ha (' ' :: '≠' :: ' ' :: (P names 2 b ++ rest)) (by simp [S2, S3, NoAl, eat])
-  obtain ⟨Nb, hNb⟩ := hb rest hr.1
-  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
-  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 1 (.ne a b) ++ rest = P names 2 a ++ (' ' :: '≠' :: ' ' :: (P names 2 b ++ rest)) := by
-    simp [P, paren, Expr.prec, Expr.text]
-  rw [this]
-  simp [e1, eat, hNa k (by omega), hNb k (by omega)]
-
-theorem rt1_lt {a b : Expr} (ha : RT2 names a) (hb : RT2 names b) : RT1 names (.lt a b) := by
-  intro rest hr
-  obtain ⟨Na, hNa⟩ := ha (' ' :: '<' :: ' ' :: (P names 2 b ++ rest)) (by simp [S2, S3, NoAl, eat])
-  obtain ⟨Nb, hNb⟩ := hb rest hr.1
-  refine ⟨max Na Nb + 1, fun n hn => ?_⟩
-  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 1 (.lt a b) ++ rest = P names 2 a ++ (' ' :: '<' :: ' ' :: (P names 2 b ++ rest)) := by
-    simp [P, paren, Expr.prec, Expr.text]
-  rw [this]
-  simp [e1, eat, hNa k (by omega), hNb k (by omega)]
+  simp [atom, hN k hk]
 
 /-! ### Forms that delimit themselves -/
 
 theorem s0_of {c : Char} {s : List Char} (h : c ≠ ' ') (hc : c.isAlphanum = false) :
     S0 (c :: s) := by
-  simp [S0, S1, S2, S3, NoAl, eat, hc, Ne.symm h]
+  simp [S0, S1, S2, S3, S4, NoAl, eat, hc, Ne.symm h]
 
-theorem rt4_divFloor {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
-    RT4 names (.divFloor a b) := by
+theorem rt5_divFloor {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
+    RT5 names (.divFloor a b) := by
   intro rest hr
   obtain ⟨Na, hNa⟩ := ha (' ' :: '/' :: ' ' :: ((b.text names).toList ++ '⌋' :: rest))
-    (by simp [S0, S1, S2, S3, NoAl, eat])
+    (by simp [S0, S1, S2, S3, S4, NoAl, eat])
   obtain ⟨Nb, hNb⟩ := hb ('⌋' :: rest) (s0_of (by decide) (by decide))
   simp only [P_zero] at hNa hNb
   refine ⟨max Na Nb + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.divFloor a b) ++ rest =
+  have : P names 5 (.divFloor a b) ++ rest =
       '⌊' :: ((a.text names).toList ++ ' ' :: '/' :: ' ' :: ((b.text names).toList ++ '⌋' :: rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   simp [atom, eat, hNa k (by omega), hNb k (by omega)]
 
-theorem rt4_divCeil {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
-    RT4 names (.divCeil a b) := by
+theorem rt5_divCeil {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
+    RT5 names (.divCeil a b) := by
   intro rest hr
   obtain ⟨Na, hNa⟩ := ha (' ' :: '/' :: ' ' :: ((b.text names).toList ++ '⌉' :: rest))
-    (by simp [S0, S1, S2, S3, NoAl, eat])
+    (by simp [S0, S1, S2, S3, S4, NoAl, eat])
   obtain ⟨Nb, hNb⟩ := hb ('⌉' :: rest) (s0_of (by decide) (by decide))
   simp only [P_zero] at hNa hNb
   refine ⟨max Na Nb + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.divCeil a b) ++ rest =
+  have : P names 5 (.divCeil a b) ++ rest =
       '⌈' :: ((a.text names).toList ++ ' ' :: '/' :: ' ' :: ((b.text names).toList ++ '⌉' :: rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   simp [atom, eat, hNa k (by omega), hNb k (by omega)]
 
-theorem rt4_max {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
-    RT4 names (.max a b) := by
+theorem rt5_max {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
+    RT5 names (.max a b) := by
   intro rest hr
   obtain ⟨Na, hNa⟩ := ha (',' :: ' ' :: ((b.text names).toList ++ ')' :: rest))
     (s0_of (by decide) (by decide))
@@ -531,23 +623,23 @@ theorem rt4_max {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
   simp only [P_zero] at hNa hNb
   refine ⟨max Na Nb + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.max a b) ++ rest =
+  have : P names 5 (.max a b) ++ rest =
       'm' :: 'a' :: 'x' :: '(' ::
         ((a.text names).toList ++ ',' :: ' ' :: ((b.text names).toList ++ ')' :: rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   simp [atom, span, eat, hNa k (by omega), hNb k (by omega)]
 
-theorem rt4_ite {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
-    RT4 names (.ite a b) := by
+theorem rt5_ite {a b : Expr} (ha : RT0 names a) (hb : RT0 names b) :
+    RT5 names (.ite a b) := by
   intro rest hr
   obtain ⟨Na, hNa⟩ := ha (' ' :: 'i' :: 'f' :: ' ' :: ((b.text names).toList ++ ')' :: rest))
-    (by simp [S0, S1, S2, S3, NoAl, eat])
+    (by simp [S0, S1, S2, S3, S4, NoAl, eat])
   obtain ⟨Nb, hNb⟩ := hb (')' :: rest) (s0_of (by decide) (by decide))
   simp only [P_zero] at hNa hNb
   refine ⟨max Na Nb + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.ite a b) ++ rest =
+  have : P names 5 (.ite a b) ++ rest =
       '(' :: ((a.text names).toList ++ ' ' :: 'i' :: 'f' :: ' ' ::
         ((b.text names).toList ++ ')' :: rest)) := by
     simp [P, paren, Expr.prec, Expr.text]
@@ -571,33 +663,35 @@ theorem e0_log256 (hl : "log256" ∉ names) (k : Nat) (s : List Char) :
     cases k with
     | zero => rfl
     | succ k => simp [atom, span, ht]
-  have h3 : ∀ k, e3 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
-    intro k; cases k <;> simp [e3, ha]
-  have h2 : ∀ k, e2 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
-    intro k; cases k <;> simp [e2, h3]
-  have h1 : ∀ k, e1 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
-    intro k; cases k <;> simp [e1, h2]
-  cases k <;> simp [e0, h1]
+  have h3 : ∀ k, e4 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e4, ha]
+  have h2 : ∀ k, e3 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e3, h3]
+  have h1 : ∀ k, e2 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e2, h2]
+  have h0 : ∀ k, e1 names k ('l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e1, h1]
+  cases k <;> simp [e0, h0]
 
-theorem rt4_log256 (hl : "log256" ∉ names) {a : Expr} (ha : RT0 names a) :
-    RT4 names (.log256 a) := by
+theorem rt5_log256 (hl : "log256" ∉ names) {a : Expr} (ha : RT0 names a) :
+    RT5 names (.log256 a) := by
   intro rest hr
   obtain ⟨Na, hNa⟩ := ha (')' :: '⌉' :: rest) (s0_of (by decide) (by decide))
   simp only [P_zero] at hNa
   refine ⟨Na + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.log256 a) ++ rest =
+  have : P names 5 (.log256 a) ++ rest =
       '⌈' :: 'l' :: 'o' :: 'g' :: '2' :: '5' :: '6' :: '(' ::
         ((a.text names).toList ++ ')' :: '⌉' :: rest) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
   simp [atom, eat, e0_log256 hl, hNa k hk]
 
-theorem rt4_num (n : Nat) : RT4 names (.num n) := by
+theorem rt5_num (n : Nat) : RT5 names (.num n) := by
   intro rest hr
   refine ⟨1, fun m hm => ?_⟩
   obtain ⟨k, rfl, -⟩ := succ_of_ge hm
-  have hP : P names 4 (.num n) = Nat.toDigits 10 n := by
+  have hP : P names 5 (.num n) = Nat.toDigits 10 n := by
     simp [P, paren, Expr.prec, Expr.text]
   have hd : ∀ c ∈ Nat.toDigits 10 n, c.isDigit = true := fun c hc =>
     Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
@@ -650,11 +744,16 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
     have h8 := hne "cold" (by simp [reserved])
     have h9 := hne "dead" (by simp [reserved])
     have h10 := hne "delegated" (by simp [reserved])
-    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
+    have h11 := hne "jumpdest" (by simp [reserved])
+    have h12 := hne "static" (by simp [reserved])
+    have h13 := hne "gasleft" (by simp [reserved])
+    have h14 := hne "returndatasize" (by simp [reserved])
+    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
     refine ⟨1, fun m hm => ?_⟩
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
     rw [htext]
-    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, String.ofList_toList,
+    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
+      String.ofList_toList,
       List.Nodup.idxOf_getElem hn.1 i hi, hi]
   | .this, _, rest, hr => ⟨1, fun m hm => by
       obtain ⟨k, rfl, -⟩ := succ_of_ge hm
@@ -671,13 +770,29 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
       have hsp := span_append (xs := "used".toList) (by simp) hr
       simp only [Term.text]
       simp_all [term]⟩
+  | .static, _, rest, hr => ⟨1, fun m hm => by
+      obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+      have hsp := span_append (xs := "static".toList) (by simp) hr
+      simp only [Term.text]
+      simp_all [term]⟩
+  | .gasleft, _, rest, hr => ⟨1, fun m hm => by
+      obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+      have hsp := span_append (xs := "gasleft".toList) (by simp) hr
+      simp only [Term.text]
+      simp_all [term]⟩
+  | .returndatasize, _, rest, hr => ⟨1, fun m hm => by
+      obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+      have hsp := span_append (xs := "returndatasize".toList) (by simp) hr
+      simp only [Term.text]
+      simp_all [term]⟩
   | .app f a, ⟨hf, ha⟩, rest, hr => by
     obtain ⟨N, hN⟩ := term_rt hn a ha (')' :: rest) (by simp [NoAl])
     have hsp : span (f.name.toList ++ '(' :: ((a.text names).toList ++ ')' :: rest)) =
         (f.name.toList, '(' :: ((a.text names).toList ++ ')' :: rest)) :=
       span_append (by cases f <;> simp [Fn.name]) (by simp [NoAl])
     have hw : f.name.toList ≠ "this".toList ∧ f.name.toList ≠ "msize".toList ∧
-        f.name.toList ≠ "used".toList := by
+        f.name.toList ≠ "used".toList ∧ f.name.toList ≠ "static".toList ∧
+        f.name.toList ≠ "gasleft".toList ∧ f.name.toList ≠ "returndatasize".toList := by
       cases f <;> simp [Fn.name]
     simp at hw
     refine ⟨N + 1, fun m hm => ?_⟩
@@ -698,11 +813,12 @@ theorem atom_alpha {c : Char} {s : List Char} {k : Nat} (hc : c.isAlpha = true)
     (h1 : (span (c :: s)).1 ≠ "max".toList) (h2 : (span (c :: s)).1 ≠ "mem".toList) :
     atom names (k + 1) (c :: s) = (term names k (c :: s)).bind fun p => some (.term p.1, p.2) := by
   have hd := isAlpha_isDigit hc
-  have e1 : c ≠ '⌊' := by rintro rfl; simp at hc
-  have e2 : c ≠ '⌈' := by rintro rfl; simp at hc
-  have e3 : c ≠ '(' := by rintro rfl; simp at hc
+  have e2 : c ≠ '⌊' := by rintro rfl; simp at hc
+  have e3 : c ≠ '⌈' := by rintro rfl; simp at hc
+  have e4 : c ≠ '(' := by rintro rfl; simp at hc
+  have e5 : c ≠ '¬' := by rintro rfl; simp at hc
   simp at h1 h2
-  simp [atom, hd, e1, e2, e3, hc, h1, h2]
+  simp [atom, hd, e2, e3, e4, e5, hc, h1, h2]
 
 theorem term_head (hn : NamesOk names) (t : Term) (ht : t.WellFormed names.length)
     (rest : List Char) (hr : NoAl rest) :
@@ -738,19 +854,37 @@ theorem term_head (hn : NamesOk names) (t : Term) (ht : t.WellFormed names.lengt
     simp only [Term.text]
     simp
     exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
+  | static =>
+    have hsp := span_append (xs := "static".toList) (by simp) hr
+    simp at hsp
+    simp only [Term.text]
+    simp
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
+  | gasleft =>
+    have hsp := span_append (xs := "gasleft".toList) (by simp) hr
+    simp at hsp
+    simp only [Term.text]
+    simp
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
+  | returndatasize =>
+    have hsp := span_append (xs := "returndatasize".toList) (by simp) hr
+    simp at hsp
+    simp only [Term.text]
+    simp
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
   | app f a =>
     cases f <;> (simp [Term.text, Fn.name]; exact ⟨_, _, ⟨rfl, rfl⟩, by simp [span]⟩)
   | app2 f a b =>
     cases f <;> (simp [Term.text, Fn.name]; exact ⟨_, _, ⟨rfl, rfl⟩, by simp [span]⟩)
 
-theorem rt4_term (hn : NamesOk names) (t : Term) (ht : t.WellFormed names.length) :
-    RT4 names (.term t) := by
+theorem rt5_term (hn : NamesOk names) (t : Term) (ht : t.WellFormed names.length) :
+    RT5 names (.term t) := by
   intro rest hr
   obtain ⟨c, s, hcs, hc, h1, h2⟩ := term_head hn t ht rest hr
   obtain ⟨N, hN⟩ := term_rt hn t ht rest hr
   refine ⟨N + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.term t) ++ rest = (t.text names).toList ++ rest := by
+  have : P names 5 (.term t) ++ rest = (t.text names).toList ++ rest := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this, hcs, atom_alpha hc h1 h2, ← hcs, hN k hk]
   rfl
@@ -785,13 +919,13 @@ theorem ranges_rt : ∀ rs : List (Expr × Expr), rs ≠ [] →
     rw [this]
     simp [ranges, eat, hNo k (by omega), hNs k (by omega), hNr k (by omega)]
 
-theorem rt4_mem {rs : List (Expr × Expr)} (hne : rs ≠ [])
-    (h : ∀ p ∈ rs, RT0 names p.1 ∧ RT0 names p.2) : RT4 names (.mem rs) := by
+theorem rt5_mem {rs : List (Expr × Expr)} (hne : rs ≠ [])
+    (h : ∀ p ∈ rs, RT0 names p.1 ∧ RT0 names p.2) : RT5 names (.mem rs) := by
   intro rest hr
   obtain ⟨N, hN⟩ := ranges_rt rs hne h rest
   refine ⟨N + 1, fun n hn => ?_⟩
   obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
-  have : P names 4 (.mem rs) ++ rest =
+  have : P names 5 (.mem rs) ++ rest =
       'm' :: 'e' :: 'm' :: '(' :: ((Expr.rangesText names rs).toList ++ ')' :: rest) := by
     simp [P, paren, Expr.prec, Expr.text]
   rw [this]
@@ -815,48 +949,57 @@ theorem good (hn : NamesOk names) :
   | N + 1, e, hs, hw => by
     have ih := good hn N
     cases e with
-    | num n => exact good_of_rt4 rfl (rt4_num n)
-    | term t => exact good_of_rt4 rfl (rt4_term hn t (by simpa [Expr.WellFormed] using hw))
+    | num n => exact good_of_rt5 rfl (rt5_num n)
+    | term t => exact good_of_rt5 rfl (rt5_term hn t (by simpa [Expr.WellFormed] using hw))
     | add a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_tl2 rfl (tl2_add (ih a (by omega) hw.1).tl2 (ih b (by omega) hw.2).rt3)
+      exact good_of_tl3 rfl (tl3_add (ih a (by omega) hw.1).tl3 (ih b (by omega) hw.2).rt4)
     | sub a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_tl2 rfl (tl2_sub (ih a (by omega) hw.1).tl2 (ih b (by omega) hw.2).rt3)
+      exact good_of_tl3 rfl (tl3_sub (ih a (by omega) hw.1).tl3 (ih b (by omega) hw.2).rt4)
     | mul a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_tl3 rfl (tl3_mul (ih a (by omega) hw.1).tl3 (ih b (by omega) hw.2).rt4)
+      exact good_of_tl4 rfl (tl4_mul (ih a (by omega) hw.1).tl4 (ih b (by omega) hw.2).rt5)
     | divFloor a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt4 rfl (rt4_divFloor (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)
+      exact good_of_rt5 rfl (rt5_divFloor (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)
     | divCeil a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt4 rfl (rt4_divCeil (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)
+      exact good_of_rt5 rfl (rt5_divCeil (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)
     | log256 a =>
       simp only [Expr.WellFormed] at hw; simp at hs
       have hl : "log256" ∉ names := fun h => (hn.2 _ h).2 (by simp [reserved])
-      exact good_of_rt4 rfl (rt4_log256 hl (ih a (by omega) hw).rt0)
+      exact good_of_rt5 rfl (rt5_log256 hl (ih a (by omega) hw).rt0)
     | max a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt4 rfl (rt4_max (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)
+      exact good_of_rt5 rfl (rt5_max (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)
     | ite a c =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt4 rfl (rt4_ite (ih a (by omega) hw.1).rt0 (ih c (by omega) hw.2).rt0)
+      exact good_of_rt5 rfl (rt5_ite (ih a (by omega) hw.1).rt0 (ih c (by omega) hw.2).rt0)
     | eq a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt1 rfl (rt1_eq (ih a (by omega) hw.1).rt2 (ih b (by omega) hw.2).rt2)
+      exact good_of_rt2 rfl (rt2_eq (ih a (by omega) hw.1).rt3 (ih b (by omega) hw.2).rt3)
     | ne a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt1 rfl (rt1_ne (ih a (by omega) hw.1).rt2 (ih b (by omega) hw.2).rt2)
+      exact good_of_rt2 rfl (rt2_ne (ih a (by omega) hw.1).rt3 (ih b (by omega) hw.2).rt3)
     | lt a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_rt1 rfl (rt1_lt (ih a (by omega) hw.1).rt2 (ih b (by omega) hw.2).rt2)
+      exact good_of_rt2 rfl (rt2_lt (ih a (by omega) hw.1).rt3 (ih b (by omega) hw.2).rt3)
     | and a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      exact good_of_tl0 rfl (tl0_and (ih a (by omega) hw.1).tl0 (ih b (by omega) hw.2).rt1)
+      exact good_of_tl1 rfl (tl1_and (ih a (by omega) hw.1).tl1 (ih b (by omega) hw.2).rt2)
+    | le a b =>
+      simp only [Expr.WellFormed] at hw; simp at hs
+      exact good_of_rt2 rfl (rt2_le (ih a (by omega) hw.1).rt3 (ih b (by omega) hw.2).rt3)
+    | or a b =>
+      simp only [Expr.WellFormed] at hw; simp at hs
+      exact good_of_tl0 rfl (tl0_or (ih a (by omega) hw.1).tl0 (ih b (by omega) hw.2).rt1)
+    | not a =>
+      simp only [Expr.WellFormed] at hw; simp at hs
+      exact good_of_rt5 rfl (rt5_not (ih a (by omega) hw).rt5)
     | mem rs =>
       simp only [Expr.WellFormed] at hw; simp at hs
-      refine good_of_rt4 rfl (rt4_mem hw.1 fun p hp => ?_)
+      refine good_of_rt5 rfl (rt5_mem hw.1 fun p hp => ?_)
       have hlt := List.sizeOf_lt_of_mem hp
       obtain ⟨o, s⟩ := p
       have hwp := rangesWF_mem hw.2 _ hp
@@ -870,7 +1013,7 @@ open Parse in
 enough. -/
 theorem Expr.parse_text {names : List String} (hn : NamesOk names) {e : Expr}
     (he : e.WellFormed names.length) : ∃ N, ∀ n ≥ N, Expr.parse names n (e.text names) = some e := by
-  obtain ⟨N, hN⟩ := (good hn (sizeOf e + 1) e (by omega) he).rt0 [] (by simp [S0, S1, S2, S3, NoAl, eat])
+  obtain ⟨N, hN⟩ := (good hn (sizeOf e + 1) e (by omega) he).rt0 [] (by simp [S0, S1, S2, S3, S4, NoAl, eat])
   refine ⟨N, fun n hn => ?_⟩
   have := hN n hn
   simp only [P_zero, List.append_nil] at this

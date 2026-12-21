@@ -32,6 +32,16 @@
             "description": "The text of the gas formula from lean/EvmComputer/Gas, such as 3, or ? when unknown.",
             "$ref": "#/definitions/text"
           },
+          "halts": {
+            "description": "The instruction halts with an error exactly when gasleft < need, or when the condition `when` holds (0 when it has none), given enough stack.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["need", "when"],
+            "properties": {
+              "need": { "$ref": "#/definitions/text" },
+              "when": { "$ref": "#/definitions/text" }
+            }
+          },
           "calculator": {
             "description": "The inputs of the gas formula, in the order its WebAssembly function takes them, possibly none. A fact is asked as yes or no. Absent when the formula is unknown.",
             "type": "object",

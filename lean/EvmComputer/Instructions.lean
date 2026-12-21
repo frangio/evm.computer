@@ -67,6 +67,9 @@ structure Entry where
   /-- The inputs of the gas formula, in the order its calculator function takes them, each as
   its text and whether it is a fact; none when the opcode has no formula. -/
   calculator : Option (List (String × Bool))
+  /-- The text of the gas the step needs to go on, and of the opcode's own error condition, or
+  none when not described yet. -/
+  halts : Option (String × String)
 
 /-- The inputs of a formula as the calculator asks them: each term's text, and whether it is a
 fact. -/
@@ -78,7 +81,8 @@ def entry (op : Op) : Entry :=
   let names := (inputs op).getD []
   { code := hex op.toByte, name := mnemonic op, fork := forkName op.since,
     inputs := inputs op, gas := ((gasCost op).map (·.text names)).getD "?",
-    calculator := (gasCost op).map (calculatorInputs op names) }
+    calculator := (gasCost op).map (calculatorInputs op names),
+    halts := (Gas.gasHalt op).map fun (need, cond) => (need.text names, cond.text names) }
 
 /-- The entries that the exporter writes, one per opcode. -/
 def entries : List Entry := all.map entry
@@ -114,16 +118,33 @@ def DescribesGas (e : Entry) (op : Op) : Prop :=
     ∃ g : Expr, g.WellFormed names.length ∧ g.text names = e.gas ∧ Gas.Means Gas.gasFork op g ∧
       e.calculator = some (calculatorInputs op names g)
 
+/-- What an entry's error fields mean: either not described yet, or the texts of a gas need and
+a condition such that the opcode halts with an error at `gasFork` exactly when its gas left is
+below the need or the condition holds. -/
+def DescribesHalts (e : Entry) (op : Op) : Prop :=
+  let names := (inputs op).getD []
+  e.halts = none ∨
+    ∃ need cond : Expr, need.WellFormed names.length ∧ cond.WellFormed names.length ∧
+      e.halts = some (need.text names, cond.text names) ∧ Gas.HaltsIff Gas.gasFork op need cond
+
 /-- What an entry means: EthLib's readers read its code and fork back as the opcode's byte and
 fork, its name is the opcode's mnemonic, its inputs name its operands, and its gas fields describe
 a formula that holds of the opcode. -/
 def Describes (e : Entry) (op : Op) : Prop :=
   hexBytes? e.code.toList = some ⟨#[op.toByte]⟩ ∧ e.name = mnemonic op ∧
-    Fork.ofName? e.fork.decapitalize = some op.since ∧ e.inputs = inputs op ∧ DescribesGas e op
+    Fork.ofName? e.fork.decapitalize = some op.since ∧ e.inputs = inputs op ∧ DescribesGas e op ∧
+    DescribesHalts e op
 
 /-- The entry of an opcode describes it. -/
 theorem describes_entry (op : Op) : Describes (entry op) op := by
-  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, ?_⟩
+  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, ?_, ?_⟩
+  rotate_left
+  · cases h : Gas.gasHalt op with
+    | none => exact .inl (by simp [entry, h])
+    | some p =>
+      obtain ⟨need, cond⟩ := p
+      exact .inr ⟨need, cond, (Gas.gasHalt_wellFormed h).1, (Gas.gasHalt_wellFormed h).2,
+        by simp [entry, h], Gas.gasHalt_iff h⟩
   cases h : gasCost op with
   | none => exact .inl ⟨by simp [entry, h], by simp [entry, h]⟩
   | some g =>

@@ -50,7 +50,10 @@ structure Alg (β : Type) where
   eq : Expr → Expr → β → β → β
   ne : Expr → Expr → β → β → β
   lt : β → β → β
+  le : β → β → β
   and : β → β → β
+  or : β → β → β
+  not : β → β
 
 /-- `mem` over the ranges `ranges` (the offset's value, and the size and its value), written with
 the other operations exactly as `Expr.memExpand` writes it. -/
@@ -80,6 +83,9 @@ def Expr.fold {β : Type} (A : Alg β) : Expr → β
   | .eq a b => A.eq a b (a.fold A) (b.fold A)
   | .ne a b => A.ne a b (a.fold A) (b.fold A)
   | .lt a b => A.lt (a.fold A) (b.fold A)
+  | .le a b => A.le (a.fold A) (b.fold A)
+  | .or a b => A.or (a.fold A) (b.fold A)
+  | .not a => A.not (a.fold A)
   | .and a b => A.and (a.fold A) (b.fold A)
   | .mem ranges => A.mem (Expr.foldRanges A ranges)
 
@@ -149,7 +155,9 @@ theorem Expr.induction_mem {P : Expr → Prop}
     (log256 : ∀ a, P a → P (.log256 a))
     (max : ∀ a b, P a → P b → P (.max a b)) (ite : ∀ a b, P a → P b → P (.ite a b))
     (eq : ∀ a b, P a → P b → P (.eq a b)) (ne : ∀ a b, P a → P b → P (.ne a b))
-    (lt : ∀ a b, P a → P b → P (.lt a b)) (and : ∀ a b, P a → P b → P (.and a b))
+    (lt : ∀ a b, P a → P b → P (.lt a b)) (le : ∀ a b, P a → P b → P (.le a b))
+    (and : ∀ a b, P a → P b → P (.and a b)) (or : ∀ a b, P a → P b → P (.or a b))
+    (not : ∀ a, P a → P (.not a))
     (mem : ∀ ranges, P (Expr.memExpand ranges) → P (.mem ranges)) (e : Expr) : P e := by
   induction e using Expr.rec
     (motive_2 := fun ranges => ∀ p ∈ ranges, P p.1 ∧ P p.2)
@@ -167,7 +175,10 @@ theorem Expr.induction_mem {P : Expr → Prop}
   | eq a b ha hb => exact eq a b ha hb
   | ne a b ha hb => exact ne a b ha hb
   | lt a b ha hb => exact lt a b ha hb
+  | le a b ha hb => exact le a b ha hb
   | and a b ha hb => exact and a b ha hb
+  | or a b ha hb => exact or a b ha hb
+  | not a ha => exact not a ha
   | mem ranges hr =>
     exact mem _ (Expr.memExpand_closed ranges num (term _) add sub mul divFloor divCeil max ite
       (fun a ha => ne a _ ha (num _)) hr)
@@ -251,6 +262,9 @@ def fitsAlg (addr : Nat → Bool) (env : Env) : Alg (Option Nat) where
     | some (x, y) => some (natOfBool (env x ≠ env y))
     | none => bind2 a b fun x y => some (natOfBool (x ≠ y))
   lt a b := bind2 a b fun x y => some (natOfBool (x < y))
+  le a b := bind2 a b fun x y => some (natOfBool (x ≤ y))
+  or a b := bind2 a b fun x y => some (natOfBool (x ≠ 0 ∨ y ≠ 0))
+  not a := a.bind fun x => some (natOfBool (x = 0))
   and a b := bind2 a b fun x y => some (natOfBool (x ≠ 0 ∧ y ≠ 0))
 
 /-- The bounded value of a cost, when `addr` says which operands are addresses: `some v` exactly
@@ -304,9 +318,13 @@ theorem Expr.fits_lt {addr : Nat → Bool} {env : Env} {e : Expr} {v : Nat}
     have : Nat.clog 256 x ≤ 8 :=
       Nat.clog_le_of_le_pow (le_of_lt (lt_trans (ha hx) (by norm_num)))
     exact lt_of_le_of_lt this (by norm_num)
+  | not a ha =>
+    simp only [Expr.fits, Expr.fold, fitsAlg, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨x, -, rfl⟩ := h
+    exact lt_of_le_of_lt (natOfBool_le _) (by norm_num)
   | add a b ha hb | sub a b ha hb | mul a b ha hb | divFloor a b ha hb | divCeil a b ha hb
-  | max a b ha hb | ite a b ha hb | lt a b ha hb
-  | and a b ha hb =>
+  | max a b ha hb | ite a b ha hb | lt a b ha hb | le a b ha hb
+  | and a b ha hb | or a b ha hb =>
     simp only [Expr.fits, Expr.fold, fitsAlg] at h ha hb
     obtain ⟨x, y, hx, hy, h⟩ := bind2_eq_some.1 h
     have hx := ha hx
@@ -361,9 +379,13 @@ theorem Expr.eval_of_fits {addr : Nat → Bool} {env : Env} {e : Expr} {v : Nat}
     simp only [Expr.fits, Expr.fold, fitsAlg, Option.bind_eq_some_iff, Option.some.injEq] at h ha
     obtain ⟨x, hx, rfl⟩ := h
     simp [Expr.eval, ha hx]
+  | not a ha =>
+    simp only [Expr.fits, Expr.fold, fitsAlg, Option.bind_eq_some_iff, Option.some.injEq] at h ha
+    obtain ⟨x, hx, rfl⟩ := h
+    by_cases h0 : x = 0 <;> simp [Expr.eval, ha hx, ofBool, natOfBool, h0]
   | add a b ha hb | sub a b ha hb | mul a b ha hb | divFloor a b ha hb | divCeil a b ha hb
-  | max a b ha hb | ite a b ha hb | lt a b ha hb
-  | and a b ha hb =>
+  | max a b ha hb | ite a b ha hb | lt a b ha hb | le a b ha hb
+  | and a b ha hb | or a b ha hb =>
     simp only [Expr.fits, Expr.fold, fitsAlg] at h ha hb
     obtain ⟨x, y, hx, hy, h⟩ := bind2_eq_some.1 h
     simp only [Expr.eval, ha hx, hb hy]
@@ -430,6 +452,11 @@ def iteTail : Program :=
 def eqTail : Program := [.eqI64, .extendUI32]
 def neTail : Program := [.neI64, .extendUI32]
 def ltTail : Program := [.ltUI64, .extendUI32]
+def leTail : Program := [.leUI64, .extendUI32]
+/-- `(x | y) ≠ 0`. -/
+def orTail : Program := [.orI64, .constI64 0, .neI64, .extendUI32]
+/-- `x = 0`. -/
+def notTail : Program := [.eqzI64, .extendUI32]
 def andTail : Program :=
   saveXY n ++ [.localGet n, .constI64 0, .neI64, .localGet (n + 1), .constI64 0, .neI64, .and,
     .extendUI32]
@@ -464,6 +491,9 @@ def compileAlg (addr : Nat → Bool) (ix : Input → Nat) : Alg Program where
   eq ea eb a b := cmpCode addr ix false ea eb a b
   ne ea eb a b := cmpCode addr ix true ea eb a b
   lt a b := a ++ b ++ ltTail
+  le a b := a ++ b ++ leTail
+  or a b := a ++ b ++ orTail
+  not a := a ++ notTail
   and a b := a ++ b ++ andTail n
 
 end Code
@@ -816,6 +846,28 @@ theorem tail_lt : TailOk n ltTail (fun a b => some (natOfBool (a < b))) := by
   rw [SmallStep.extendUnsigned32To64_eq, extend_ite]
   simp only [ofNat_lt_iff ha hb]
 
+theorem tail_le : TailOk n leTail (fun a b => some (natOfBool (a ≤ b))) := by
+  intro α F hn a b x y s ha hb
+  refine ⟨x, y, fun k => ⟨_, .cons (Step.leUI64 rfl) (.cons Step.extendUI32 (fin ?_))⟩⟩
+  rw [SmallStep.extendUnsigned32To64_eq, extend_ite]
+  simp only [ofNat_le_iff ha hb]
+
+theorem tail_or : TailOk n orTail (fun a b => some (natOfBool (a ≠ 0 ∨ b ≠ 0))) := by
+  intro α F hn a b x y s ha hb
+  refine ⟨x, y, fun k => ⟨_, .cons Step.orI64 (.cons Step.constI64 (.cons (Step.neI64 rfl)
+    (.cons Step.extendUI32 (fin ?_))))⟩⟩
+  rw [SmallStep.extendUnsigned32To64_eq, extend_ite]
+  have hz : UInt64.ofNat a ||| UInt64.ofNat b = 0 ↔ a = 0 ∧ b = 0 := by
+    rw [← UInt64.toNat_inj, UInt64.toNat_or, toNat_of_limit ha, toNat_of_limit hb]
+    exact Nat.or_eq_zero_iff
+  by_cases h : a = 0 ∧ b = 0
+  · simp [h]
+  · have : ¬ (UInt64.ofNat a ||| UInt64.ofNat b = 0) := fun h' => h (hz.1 h')
+    have h' : a ≠ 0 ∨ b ≠ 0 := by omega
+    simp only [ne_eq, this, not_false_eq_true]
+    simp only [ne_eq] at h'
+    simp [h']
+
 theorem tail_and : TailOk n (andTail n) (fun a b => some (natOfBool (a ≠ 0 ∧ b ≠ 0))) := by
   intro α F hn a b x y s ha hb
   refine ⟨_, _, (reaches_saveXY hn).trans fun k => ⟨_, .cons (step_getX hn)
@@ -970,6 +1022,21 @@ theorem good_log256 {a : Expr} (ha : Good addr ix n env a) : Good addr ix n env 
     obtain ⟨x2, y2, rt⟩ := tail_log256 F hn va x1 y1 s (Expr.fits_lt hfa)
     exact ⟨x2, y2, ra.trans rt⟩
 
+theorem good_not {a : Expr} (ha : Good addr ix n env a) : Good addr ix n env (.not a) := by
+  intro α F hn hav x y s
+  have oa := ha α F hn (fun t ht => hav t (by simpa [Expr.atoms] using ht)) x y s
+  show Outcome F x y s (compileCode addr ix n a ++ notTail) s
+    ((a.fits addr env).bind fun x => some (natOfBool (x = 0)))
+  cases hfa : a.fits addr env with
+  | none => rw [hfa] at oa; exact Traps.append oa _
+  | some va =>
+    rw [hfa] at oa
+    obtain ⟨x1, y1, ra⟩ := oa
+    refine ⟨x1, y1, ra.trans fun k => ⟨_, .cons (Step.eqzI64 rfl) (.cons Step.extendUI32
+      (fin ?_))⟩⟩
+    rw [SmallStep.extendUnsigned32To64_eq, extend_ite]
+    simp only [ofNat_eq_zero_iff (Expr.fits_lt hfa)]
+
 theorem atoms_mem_of_memExpand {ranges : List (Expr × Expr)} {i : Input}
     (h : i ∈ (Expr.memExpand ranges).atoms addr) : i ∈ (Expr.mem ranges).atoms addr := by
   have hr : ∀ p ∈ ranges, (∀ i ∈ p.1.atoms addr, i ∈ (Expr.mem ranges).atoms addr) ∧
@@ -1050,6 +1117,13 @@ theorem good (e : Expr) : Good addr ix n env e := by
   | and a b ha hb =>
     exact good_bin (by simp only [Expr.atoms]) rfl
       (by simp [compileCode, Expr.fold, compileAlg]) tail_and ha hb
+  | le a b ha hb =>
+    exact good_bin (by simp only [Expr.atoms]) rfl
+      (by simp [compileCode, Expr.fold, compileAlg]) tail_le ha hb
+  | or a b ha hb =>
+    exact good_bin (by simp only [Expr.atoms]) rfl
+      (by simp [compileCode, Expr.fold, compileAlg]) tail_or ha hb
+  | not a ha => exact good_not ha
 
 end
 
