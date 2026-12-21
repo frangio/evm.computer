@@ -62,6 +62,8 @@ structure Entry where
   /-- The names of the operands, top first, or none when their number depends on an
   immediate byte. -/
   inputs : Option (List String)
+  /-- The texts of the words it leaves, top first, or none when `inputs` is none. -/
+  outputs : Option (List String)
   /-- The text of the gas formula, or `?` when the opcode has none yet. -/
   gas : String
   /-- The inputs of the gas formula, in the order its calculator function takes them, each as
@@ -80,7 +82,8 @@ def calculatorInputs (op : Op) (names : List String) (g : Expr) : List (String �
 def entry (op : Op) : Entry :=
   let names := (inputs op).getD []
   { code := hex op.toByte, name := mnemonic op, fork := forkName op.since,
-    inputs := inputs op, gas := ((gasCost op).map (·.text names)).getD "?",
+    inputs := inputs op, outputs := outputs op,
+    gas := ((gasCost op).map (·.text names)).getD "?",
     calculator := (gasCost op).map (calculatorInputs op names),
     halts := (Gas.gasHalt op).map fun (need, cond) => (need.text names, cond.text names) }
 
@@ -128,16 +131,16 @@ def DescribesHalts (e : Entry) (op : Op) : Prop :=
       e.halts = some (need.text names, cond.text names) ∧ Gas.HaltsIff Gas.gasFork op need cond
 
 /-- What an entry means: EthLib's readers read its code and fork back as the opcode's byte and
-fork, its name is the opcode's mnemonic, its inputs name its operands, and its gas fields describe
-a formula that holds of the opcode. -/
+fork, its name is the opcode's mnemonic, its inputs and outputs are the opcode's, and its gas
+fields describe a formula that holds of the opcode. -/
 def Describes (e : Entry) (op : Op) : Prop :=
   hexBytes? e.code.toList = some ⟨#[op.toByte]⟩ ∧ e.name = mnemonic op ∧
-    Fork.ofName? e.fork.decapitalize = some op.since ∧ e.inputs = inputs op ∧ DescribesGas e op ∧
-    DescribesHalts e op
+    Fork.ofName? e.fork.decapitalize = some op.since ∧ e.inputs = inputs op ∧
+    e.outputs = outputs op ∧ DescribesGas e op ∧ DescribesHalts e op
 
 /-- The entry of an opcode describes it. -/
 theorem describes_entry (op : Op) : Describes (entry op) op := by
-  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, ?_, ?_⟩
+  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, rfl, ?_, ?_⟩
   rotate_left
   · cases h : Gas.gasHalt op with
     | none => exact .inl (by simp [entry, h])

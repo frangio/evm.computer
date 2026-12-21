@@ -20,7 +20,8 @@
           "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
           "fork": { "$ref": "#/definitions/text" },
           "stack": {
-            "type": "object",
+            "description": "The words taken and left, or null when they depend on an immediate byte.",
+            "type": ["object", "null"],
             "additionalProperties": false,
             "required": ["before", "after"],
             "properties": {

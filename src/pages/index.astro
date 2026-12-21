@@ -80,7 +80,27 @@ const gasWasm = instructions.gas?.wat
               <div>
                 <dt>Stack</dt>
                 <dd class="stack">
-                  [{op.stack.before.join(', ')}] → [{op.stack.after.join(', ')}]
+                  {!op.stack ? (
+                    <span class="none">Depends on the immediate byte</span>
+                  ) : op.stack.before.length + op.stack.after.length === 0 ? (
+                    <span class="none">No stack effect</span>
+                  ) : (
+                    <span class="cells">
+                      <span></span>
+                      <span class="top">top</span>
+                      {[['pops', op.stack.before], ['pushes', op.stack.after]]
+                        .filter(([, words]) => words.length > 0)
+                        .map(([label, words]) => (
+                          <>
+                            <span class="label">{label}</span>
+                            <span class="words">
+                              {words.map((word) => <span>{word}</span>)}
+                              <span class="rest" title="The rest of the stack">…</span>
+                            </span>
+                          </>
+                        ))}
+                    </span>
+                  )}
                 </dd>
               </div>
               <div>

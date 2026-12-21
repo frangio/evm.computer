@@ -7,9 +7,8 @@ the static site to `dist/`. Run `npm run preview` to serve that build.
 ## Pipeline input
 
 The site builds its catalog from `data/instructions.json`, which `npm run data` generates
-(see below). That file has each instruction's code, name, fork, operand names and gas; the
-stack shows the operand names, and `…` for the outputs until the export generates them. `data/opcodes.json`
-is the earlier demo content and is no longer read. The build checks structure and identity, not EVM semantics.
+(see below). That file has each instruction's code, name, fork, the words it takes and leaves,
+and gas. `data/opcodes.json` is the earlier demo content and is no longer read. The build checks structure and identity, not EVM semantics.
 The producer can validate against [the v1 JSON Schema](data/opcodes.schema.json)
 without installing Astro. The build also rejects duplicate codes and names.
 
@@ -36,7 +35,9 @@ without installing Astro. The build also rejects duplicate codes and names.
 - Use plain text for all labels and expressions. `fork` names the introducing upgrade.
 - `stack.before` and `stack.after` describe the affected stack slice, top first. Omit the
   unchanged tail. Use `[]` for an empty slice and one string per symbolic value. For
-  SWAP1, use `["a", "b"]` and `["b", "a"]`. The page supplies brackets and arrows.
+  SWAP1, use `["a", "b"]` and `["b", "a"]`. Use `null` for `stack` when the words depend
+  on an immediate byte, as for DUPN. The page shows the slices as rows of cells labeled
+  pops and pushes, and leaves out an empty row.
 - `gas` is the text of a gas formula from `lean/EvmComputer/Gas/`, shown as is, such as `3`
   or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
 - `calculator.inputs` lists the formula's inputs in the order its WebAssembly function takes
@@ -51,8 +52,10 @@ Palette values live in `src/theme.css`.
 
 `lean/` is a Lean package that reads the instructions from [EthLib](https://github.com/ethereum/EthLib),
 pinned to one commit in `lean/lakefile.lean`. `npm run data` checks its proofs and writes
-`data/instructions.json`: the code, mnemonic and introducing fork of each instruction, and the
-EthLib commit. It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
+`data/instructions.json`: the code, mnemonic and introducing fork of each instruction, the names
+of the words it takes and texts for the words it leaves, and the EthLib commit. The texts, such as
+`a + b` for ADD, are labels like the names; `lean/EvmComputer/Operands.lean` proves only that each
+list is as long as EthLib says. It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
 EthLib's dependencies.
 
 `lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when

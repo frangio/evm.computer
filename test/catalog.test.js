@@ -29,15 +29,17 @@ test('accepts sparse, unordered catalogs', () => {
   assert.deepEqual(readCatalog({ version: 1, opcodes: [invalid, stop, exp] }), [stop, exp, invalid])
 })
 
-test('builds a valid catalog from the EthLib export, with placeholders', () => {
+test('builds a valid catalog from the EthLib export', () => {
   const instructions = [
-    { code: '0A', name: 'EXP', fork: 'Frontier', inputs: ['base', 'exponent'], gas: '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉' },
-    { code: 'E6', name: 'DUPN', fork: 'Glamsterdam', inputs: null, gas: '?' },
+    { code: '0A', name: 'EXP', fork: 'Frontier', inputs: ['base', 'exponent'], outputs: ['base ** exponent'], gas: '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉' },
+    { code: '52', name: 'MSTORE', fork: 'Frontier', inputs: ['offset', 'value'], outputs: [], gas: '?' },
+    { code: 'E6', name: 'DUPN', fork: 'Glamsterdam', inputs: null, outputs: null, gas: '?' },
   ]
-  const [exp, dupn] = readCatalog(fromInstructions({ instructions }))
-  assert.deepEqual(exp.stack, { before: ['base', 'exponent'], after: ['…'] })
+  const [exp, mstore, dupn] = readCatalog(fromInstructions({ instructions }))
+  assert.deepEqual(exp.stack, { before: ['base', 'exponent'], after: ['base ** exponent'] })
   assert.equal(exp.gas, '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉')
-  assert.deepEqual(dupn.stack.before, ['…'])
+  assert.deepEqual(mstore.stack, { before: ['offset', 'value'], after: [] })
+  assert.equal(dupn.stack, null)
 })
 
 test('rejects ambiguous byte and link identities', () => {

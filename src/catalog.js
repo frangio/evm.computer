@@ -3,18 +3,18 @@ import schema from '../data/opcodes.schema.json' with { type: 'json' }
 
 const validate = new Ajv().compile(schema)
 
-// Builds the v1 catalog from `lean/`'s export. The stack shows the operand names, and `…` where
-// the export has nothing yet: the outputs, and the operands of DUPN, SWAPN and EXCHANGE.
+// Builds the v1 catalog from `lean/`'s export. The stack is null for DUPN, SWAPN and EXCHANGE,
+// whose operands depend on their immediate byte.
 // Each gas formula gets a calculator: the WebAssembly function named after the opcode, in the
 // export's module, takes the formula's inputs in order. A formula with no inputs shows its value.
 export function fromInstructions({ instructions }) {
   return {
     version: 1,
-    opcodes: instructions.map(({ code, name, fork, inputs, gas, calculator, halts }) => ({
+    opcodes: instructions.map(({ code, name, fork, inputs, outputs, gas, calculator, halts }) => ({
       code,
       name,
       fork,
-      stack: { before: inputs ?? ['…'], after: ['…'] },
+      stack: inputs && outputs ? { before: inputs, after: outputs } : null,
       gas,
       ...(calculator ? { calculator } : {}),
       ...(halts ? { halts } : {}),

@@ -4,11 +4,12 @@ import EvmComputer.Gas.Expr
 /-!
 # Operands
 
-The names of the words that each opcode takes from the stack, top first.
+The names of the words that each opcode takes from the stack, and texts for the words it leaves,
+top first.
 
-The names are ours, as the mnemonics are. `inputs_length` ties their number to EthLib's
-`Op.stackWords`, and `inputs_wellFormed` says they are distinct and hold no space, which the text
-of a gas cost needs to name each operand once.
+The names are ours, as the mnemonics are. `inputs_length` and `outputs_length` tie their numbers
+to EthLib's `Op.stackWords`, and `inputs_wellFormed` says the inputs are distinct and hold no
+space, which the text of a gas cost needs to name each operand once.
 -/
 
 namespace EvmComputer
@@ -58,11 +59,71 @@ def inputs : Op → Option (List String)
   | .dupn | .swapn | .exchange => none
   | _ => some []
 
+/-- `letter i` is the name `letters` gives the word at depth `i`. -/
+def letter (i : Nat) : String := String.singleton (Char.ofNat ('a'.toNat + i))
+
+/-- The words that an opcode leaves on the stack, top first, as text over its operands' names.
+
+The texts are labels for the reader, as the operand names are: `a + b` stands for the sum that ADD
+pushes, which wraps modulo 2²⁵⁶, and nothing proves what a text says. Only their number is proved,
+by `outputs_length`. None when `inputs` is none. -/
+def outputs : Op → Option (List String)
+  | .add => some ["a + b"]
+  | .mul => some ["a × b"]
+  | .sub => some ["a − b"]
+  | .div | .sdiv => some ["a / b"]
+  | .mod | .smod => some ["a % b"]
+  | .addmod => some ["(a + b) % N"]
+  | .mulmod => some ["(a × b) % N"]
+  | .exp => some ["base ** exponent"]
+  | .signextend | .byte => some ["y"]
+  | .lt | .slt => some ["a < b"]
+  | .gt | .sgt => some ["a > b"]
+  | .eq => some ["a = b"]
+  | .iszero => some ["a = 0"]
+  | .and => some ["a & b"]
+  | .or => some ["a | b"]
+  | .xor => some ["a ^ b"]
+  | .not => some ["~a"]
+  | .shl => some ["value << shift"]
+  | .shr | .sar => some ["value >> shift"]
+  | .clz => some ["count"]
+  | .keccak256 | .extcodehash | .blockhash | .blobhash => some ["hash"]
+  | .address | .origin | .caller | .coinbase | .create | .create2 => some ["address"]
+  | .balance | .selfbalance => some ["balance"]
+  | .callvalue | .mload | .sload | .tload | .push _ => some ["value"]
+  | .calldataload => some ["data"]
+  | .calldatasize | .codesize | .extcodesize | .returndatasize | .msize => some ["size"]
+  | .gasprice => some ["price"]
+  | .timestamp => some ["timestamp"]
+  | .number => some ["blockNumber"]
+  | .prevrandao => some ["prevRandao"]
+  | .gaslimit => some ["gasLimit"]
+  | .chainid => some ["chainId"]
+  | .basefee => some ["baseFee"]
+  | .blobbasefee => some ["blobBaseFee"]
+  | .slotnum => some ["slotNumber"]
+  | .pc => some ["counter"]
+  | .gas => some ["gas"]
+  | .call | .callcode | .delegatecall | .staticcall => some ["success"]
+  -- DUP(n + 1) puts a copy of the deepest operand on top of all of them.
+  | .dup n => some (letter n.val :: letters (n.val + 1))
+  -- SWAP(n + 1) exchanges the top operand with the deepest.
+  | .swap n => some (letter (n.val + 1) :: (letters (n.val + 1)).drop 1 ++ [letter 0])
+  | .dupn | .swapn | .exchange => none
+  | _ => some []
+
 /-- An opcode has one name for each word that EthLib's tables say it takes. -/
 theorem inputs_length {op : Op} {names : List String} (h : inputs op = some names) (imm : UInt8) :
     ∃ leaves, op.stackWords imm = some (names.length, leaves) := by
   cases op <;> simp only [inputs, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
     simp [Op.stackWords, letters] <;> omega
+
+/-- An opcode has one text for each word that EthLib's tables say it leaves. -/
+theorem outputs_length {op : Op} {texts : List String} (h : outputs op = some texts) (imm : UInt8) :
+    ∃ takes, op.stackWords imm = some (takes, texts.length) := by
+  cases op <;> simp only [outputs, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
+    simp [Op.stackWords, letters]
 
 /-- The names of an opcode's operands are distinct, and none holds a space. -/
 theorem inputs_wellFormed {op : Op} {names : List String} (h : inputs op = some names) :

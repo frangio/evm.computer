@@ -254,6 +254,47 @@ dl div {
 .stack {
   font-weight: 500;
 }
+/* Pops and pushes as rows of cells, top of the stack first. The label column has a fixed width
+   so the cells start in the same place whether one row shows or two. */
+.cells {
+  display: grid;
+  grid-template-columns: 7ch minmax(0, 1fr);
+  gap: 6px 10px;
+  align-items: baseline;
+  font-size: 14px;
+  /* Raise the top marker above the row so the first row lines up with the Stack label. */
+  margin-top: -20px;
+}
+.cells .top {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1;
+}
+.cells .label {
+  color: var(--muted);
+  font-weight: 450;
+}
+.words {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0 0 1px 1px;
+}
+.words span {
+  border: 1px solid var(--rule);
+  margin: 0 0 -1px -1px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.words .rest {
+  border-style: dashed;
+  color: var(--muted);
+  font-weight: 450;
+}
+.stack .none {
+  color: var(--muted);
+  font-weight: 450;
+}
 .gas {
   font-weight: 500;
   overflow-wrap: anywhere;
@@ -354,6 +395,14 @@ dl div {
   }
   .stack {
     font-size: 14px;
+  }
+  /* Beside the label the cells would get a third of a phone's width, so put them under it. */
+  dl div:has(.cells) {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .cells {
+    margin-top: 0;
   }
   dl div {
     grid-template-columns: 11ch 1fr;
