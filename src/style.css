@@ -224,29 +224,20 @@ article {
 }
 h2 {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 1.4ch;
   font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1.15;
 }
-h2 small {
-  color: var(--accent);
-  font-size: 15px;
-  letter-spacing: 0;
-  font-weight: 500;
-}
-.title {
+h2 b {
   color: var(--muted);
-  margin-top: 0.25em;
-  font-size: 16px;
-}
-.description {
-  line-height: 1.7;
-  margin: 1.6em 0;
+  font-weight: 400;
 }
 dl {
   border-top: 1px solid var(--rule);
+  margin-top: 1.6em;
   font-size: 15px;
   padding-top: 1.1em;
 }
@@ -264,8 +255,56 @@ dl div {
   font-weight: 500;
 }
 .gas {
-  color: var(--gas);
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.calculator {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  gap: 8px 12px;
+}
+.calculator label {
+  display: contents;
+  color: var(--muted);
+}
+.calculator label.fact {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.calculator input:not([type]) {
+  width: 14ch;
+  padding: 0.2em 0.5em;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.calculator input:focus-visible {
+  border-color: var(--focus-border);
+  outline: 3px solid var(--focus-outline);
+}
+.calculator input[aria-invalid='true'] {
+  border-color: light-dark(oklch(0.6 0.18 25), oklch(0.7 0.15 25));
+}
+.calculator input[type='checkbox'] {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.calculator output {
+  grid-column: 1 / -1;
+  font-weight: 500;
+}
+.unavailable {
+  color: var(--muted);
 }
 @media (max-width: 900px) {
   body {

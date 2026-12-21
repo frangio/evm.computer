@@ -1,0 +1,115 @@
+import EthLib.Execution.Evm.Interpreter
+import EthLib.Execution.Evm.OpTables
+import EthLib.Base.Except
+import EthLib.Execution.Proofs.Evm.Machine.Stack
+import EvmComputer.Gas.Expr
+
+/-!
+# What a gas cost means
+
+`Means fork op e` says that EthLib's interpreter makes `op` pay exactly `e` at `fork`: every step
+that runs `op` and goes on takes the value of `e` from the gas left, with each term read from the
+frame before the step.
+
+The meter is `Nat`, EthLib's meter of every fork up to BPO5, so the gas left is a number.
+
+A call or a creation runs a child first. Its step goes on from the frame that ends the child, and
+`used` is then the gas that the child was given minus the gas it gave back. Any other step uses no
+child, so `used` is 0 there.
+-/
+
+namespace EvmComputer.Gas
+
+open EthLib.Base (Fork U256 Address toAddressMasked)
+open EthLib.Execution.Evm
+
+variable {fork : Fork}
+
+/-- The address that a term's value names: its low 160 bits, as BALANCE reads an address. -/
+def addressOf (n : Nat) : Address := toAddressMasked (BitVec.ofNat 256 n)
+
+/-- The storage key that a term's value names. -/
+def keyOf (n : Nat) : EthLib.Base.Bytes32 := U256.toBeBytes (BitVec.ofNat 256 n)
+
+/-- 1 when a fact holds, and 0 otherwise. -/
+def bit (b : Bool) : Nat := if b then 1 else 0
+
+/-- The code of an account, or empty when the state cannot give it. -/
+def codeAt (evm : Evm fork Nat) (a : Address) : ByteArray :=
+  match evm.state.getAccountCode a with
+  | .ok code => code
+  | .error _ => .empty
+
+/-- The value of a function of terms in a frame. -/
+def Fn.value (evm : Evm fork Nat) : Fn → Nat → Nat → Nat
+  | .balance, a, _ => (evm.state.getAccount (addressOf a)).balance.toNat
+  | .original, k, _ => (evm.state.getStorageOriginal evm.message.currentTarget (keyOf k)).toNat
+  | .current, k, _ => (evm.state.getStorage evm.message.currentTarget (keyOf k)).toNat
+  | .delegate, a, _ =>
+    ((delegatedAddress (codeAt evm (addressOf a))).map (·.toNat)).getD 0
+  | .cold, a, _ => bit (addressOf a ∉ evm.substate.accessedAddresses)
+  | .dead, a, _ => bit (!evm.state.isAccountAlive (addressOf a))
+  | .delegated, a, _ => bit (isValidDelegation (codeAt evm (addressOf a)))
+  | .coldSlot, a, k =>
+    bit (keyOf k ∉ evm.substate.accessedStorageKeys.getD (addressOf a) ∅)
+
+/-- Which operands of an opcode are addresses: EthLib reads them by their low 160 bits. -/
+def addressOperand : Op → Nat → Bool
+  | .balance | .extcodesize | .extcodehash | .extcodecopy | .selfdestruct => (· == 0)
+  | .call | .callcode | .delegatecall | .staticcall => (· == 1)
+  | _ => fun _ => false
+
+/-- The value of a term in the frame before a step, where the step's child used `used` gas and
+`addr` says which operands are addresses. An address operand is the account it names: the low 160
+bits of its word, as EthLib reads it. -/
+def Term.value (addr : Nat → Bool) (evm : Evm fork Nat) (used : Nat) : Term → Nat
+  | .operand i =>
+    let w := (evm.stack.val.getD i 0).toNat
+    if addr i then w % 2 ^ 160 else w
+  | .this => evm.message.currentTarget.toNat
+  | .msize => evm.memory.size
+  | .used => used
+  | .app f a => f.value evm (a.value addr evm used) 0
+  | .app2 f a b => f.value evm (a.value addr evm used) (b.value addr evm used)
+
+/-- The values of the terms in the frame before a step. -/
+def envOf (addr : Nat → Bool) (evm : Evm fork Nat) (used : Nat) : Env := Term.value addr evm used
+
+/-- The gas that the message of a step burned without running it: the gas of a creation whose
+address collides, as EthLib's `stepWithCharges` reports it, and 0 for every other step. -/
+def burned : Option StepCharge → Nat
+  | some (.collision _ gas) => gas
+  | _ => 0
+
+/-- At `fork`, `op` pays exactly `cost` of the frame before the step and the gas its child used,
+in every frame whose memory is whole words, as in every frame EthLib runs:
+
+* a step that runs `op` and gives the next frame, without halting on an error other than
+  REVERT, takes `cost evm used` from the gas left, where `used` is the gas a colliding creation
+  burned, and 0 for every other step;
+* a step that runs `op` and starts a child goes on from the frame that ends the child with
+  `cost evm used` less gas than `evm` had, where `used` is the gas the child was given minus the
+  gas it has left.
+
+A step that halts on an error takes all the gas, whatever the cost, so the claim leaves it out. -/
+def CostsExactly (fork : Fork) (op : Op) (cost : Evm fork Nat → Nat → Int) : Prop :=
+  (∀ (evm after : Evm fork Nat) (hpc : evm.pc < evm.code.size),
+    Op.ofByte fork evm.code[evm.pc] = some op → evm.memory.size % 32 = 0 →
+      step fork evm = .ok (.next after) → (after.error = none ∨ after.error = some .revert) →
+      (after.gas : Int) = evm.gas - cost evm (burned (stepWithCharges fork evm).2)) ∧
+  (∀ (evm caller : Evm fork Nat) (message : Message fork) resume (hpc : evm.pc < evm.code.size),
+    Op.ofByte fork evm.code[evm.pc] = some op → evm.memory.size % 32 = 0 →
+      step fork evm = .ok (.child caller message resume) →
+      ∀ child after, child.gas ≤ message.gas → resume child = .ok after →
+        (after.gas : Int) = evm.gas - cost evm (message.gas - child.gas))
+
+/-- What a gas cost says about `op` at `fork`: the opcode exists at the fork, so the claim is not
+vacuous, and it pays the cost. -/
+def Means (fork : Fork) (op : Op) (e : Expr) : Prop :=
+  op.since ≤ fork ∧ CostsExactly fork op fun evm used => e.eval (envOf (addressOperand op) evm used)
+
+/-- The fork whose gas costs the site shows: Fusaka, the last fork before Glamsterdam that changes
+the EVM. BPO1 to BPO5 change only blob parameters. -/
+def gasFork : Fork := .fusaka
+
+end EvmComputer.Gas

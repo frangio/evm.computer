@@ -14,13 +14,10 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["code", "name", "title", "description", "category", "fork", "stack", "gas"],
+        "required": ["code", "name", "fork", "stack", "gas"],
         "properties": {
           "code": { "type": "string", "pattern": "^[0-9A-F]{2}$" },
           "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
-          "title": { "$ref": "#/definitions/text" },
-          "description": { "$ref": "#/definitions/text" },
-          "category": { "$ref": "#/definitions/text" },
           "fork": { "$ref": "#/definitions/text" },
           "stack": {
             "type": "object",
@@ -32,18 +29,28 @@
             }
           },
           "gas": {
-            "oneOf": [
-              { "const": "all" },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["base", "variable"],
-                "properties": {
-                  "base": { "type": "integer", "minimum": 0 },
-                  "variable": { "type": "boolean" }
+            "description": "The text of the gas formula from lean/EvmComputer/Gas, such as 3, or ? when unknown.",
+            "$ref": "#/definitions/text"
+          },
+          "calculator": {
+            "description": "The inputs of the gas formula, in the order its WebAssembly function takes them, possibly none. A fact is asked as yes or no. Absent when the formula is unknown.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["inputs"],
+            "properties": {
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "fact"],
+                  "properties": {
+                    "name": { "$ref": "#/definitions/text" },
+                    "fact": { "type": "boolean" }
+                  }
                 }
               }
-            ]
+            }
           }
         }
       }

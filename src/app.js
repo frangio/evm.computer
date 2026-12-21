@@ -108,7 +108,7 @@ function followHash() {
 }
 window.onhashchange = followHash
 document.onkeydown = (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('.calculator')) return
   if (event.key === '/') {
     event.preventDefault()
     search.select()
@@ -128,3 +128,43 @@ document.onkeydown = (event) => {
   }
 }
 followHash()
+
+// The gas calculator runs the WebAssembly that `lean/` compiles from each gas formula and proves
+// equal to it. Each function takes its inputs as 64-bit integers, in the order of the form's
+// fields, with 1 or 0 for a fact; it traps when a value leaves [0, 2⁶³), which the form shows.
+const LIMIT = 2n ** 63n
+const wasm = document.getElementById('gas-wasm')
+if (wasm) {
+  const bytes = Uint8Array.from(atob(wasm.textContent.trim()), (c) => c.charCodeAt(0))
+  WebAssembly.instantiate(bytes).then(({ instance }) => {
+    for (const form of document.querySelectorAll('.calculator')) {
+      const run = instance.exports[form.dataset.function]
+      const output = form.querySelector('output')
+      const update = () => {
+        const args = []
+        for (const input of form.querySelectorAll('input')) {
+          if (input.type === 'checkbox') {
+            args.push(input.checked ? 1n : 0n)
+            continue
+          }
+          const text = input.value.trim()
+          const value = /^\d+$/.test(text) ? BigInt(text) : null
+          input.ariaInvalid = String(value === null || value >= LIMIT)
+          if (value === null || value >= LIMIT) {
+            output.textContent = value === null ? 'Enter whole numbers' : 'Inputs must be below 2⁶³'
+            return
+          }
+          args.push(value)
+        }
+        try {
+          output.textContent = `${run(...args)} gas`
+        } catch {
+          output.textContent = 'Too large to compute'
+        }
+      }
+      form.oninput = update
+      form.onsubmit = (event) => event.preventDefault()
+      update()
+    }
+  })
+}

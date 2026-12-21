@@ -1,11 +1,16 @@
 ---
 import '../style.css'
 import '../theme.css'
-import data from '../../data/opcodes.json'
-import { readCatalog, sidebarGroups } from '../catalog.js'
+import instructions from '../../data/instructions.json'
+import { fromInstructions, readCatalog, sidebarGroups } from '../catalog.js'
+import wabt from 'wabt'
 
-const opcodes = readCatalog(data)
+const opcodes = readCatalog(fromInstructions(instructions))
 const initial = opcodes.find((op) => op.name === 'SUB') ?? opcodes[0]
+// The gas calculator's WebAssembly, from the WAT text that `lean/` proves.
+const gasWasm = instructions.gas?.wat
+  ? Buffer.from((await wabt()).parseWat('gas.wat', instructions.gas.wat).toBinary({}).buffer).toString('base64')
+  : null
 ---
 
 <!doctype html>
@@ -67,12 +72,10 @@ const initial = opcodes.find((op) => op.name === 'SUB') ?? opcodes[0]
       <section aria-live="polite">
         {opcodes.map((op) => (
           <article id={`details-${op.name}`} hidden={op !== initial}>
-            <h2 style={`font-size:min(36px,${125 / op.name.length}cqw)`}>
+            <h2 style={`font-size:min(36px,${125 / (op.name.length + 3.4)}cqw)`}>
               {op.name}
-              <small>0x{op.code}</small>
+              <b>{op.code}</b>
             </h2>
-            <p class="title">{op.title}</p>
-            <p class="description">{op.description}</p>
             <dl>
               <div>
                 <dt>Stack</dt>
@@ -81,13 +84,34 @@ const initial = opcodes.find((op) => op.name === 'SUB') ?? opcodes[0]
                 </dd>
               </div>
               <div>
-                <dt>Category</dt>
-                <dd>{op.category}</dd>
-              </div>
-              <div>
                 <dt>Gas cost</dt>
                 <dd class="gas">
-                  {op.gas === 'all' ? 'All' : `${op.gas.base}${op.gas.variable ? '+' : ''}`}
+                  {op.gas}
+                </dd>
+              </div>
+              <div>
+                <dt>Calculate</dt>
+                <dd>
+                  {op.calculator ? (
+                    <form class="calculator" data-function={op.name}>
+                      {op.calculator.inputs.map(({ name, fact }) =>
+                        fact ? (
+                          <label class="fact">
+                            <input type="checkbox" />
+                            {name}
+                          </label>
+                        ) : (
+                          <label>
+                            {name}
+                            <input inputmode="numeric" value="0" autocomplete="off" spellcheck="false" />
+                          </label>
+                        ),
+                      )}
+                      <output>…</output>
+                    </form>
+                  ) : (
+                    <span class="unavailable">Not available until the gas formula is known</span>
+                  )}
                 </dd>
               </div>
               <div>
@@ -99,6 +123,7 @@ const initial = opcodes.find((op) => op.name === 'SUB') ?? opcodes[0]
         ))}
       </section>
     </main>
+    {gasWasm && <script type="application/octet-stream" id="gas-wasm" set:text={gasWasm} />}
     <script src="../app.js"></script>
   </body>
 </html>

@@ -6,8 +6,10 @@ the static site to `dist/`. Run `npm run preview` to serve that build.
 
 ## Pipeline input
 
-Replace `data/opcodes.json` with one UTF-8 JSON document before building. The current
-catalog is demo content. The build checks structure and identity, not EVM semantics.
+The site builds its catalog from `data/instructions.json`, which `npm run data` generates
+(see below). That file has each instruction's code, name, fork, operand names and gas; the
+stack shows the operand names, and `…` for the outputs until the export generates them. `data/opcodes.json`
+is the earlier demo content and is no longer read. The build checks structure and identity, not EVM semantics.
 The producer can validate against [the v1 JSON Schema](data/opcodes.schema.json)
 without installing Astro. The build also rejects duplicate codes and names.
 
@@ -18,12 +20,9 @@ without installing Astro. The build also rejects duplicate codes and names.
     {
       "code": "03",
       "name": "SUB",
-      "title": "Subtraction",
-      "description": "Subtracts the second value on the stack from the top value and pushes the result.",
-      "category": "Arithmetic",
       "fork": "Frontier",
       "stack": { "before": ["a", "b"], "after": ["a − b"] },
-      "gas": { "base": 3, "variable": false }
+      "gas": "3"
     }
   ]
 }
@@ -38,13 +37,45 @@ without installing Astro. The build also rejects duplicate codes and names.
 - `stack.before` and `stack.after` describe the affected stack slice, top first. Omit the
   unchanged tail. Use `[]` for an empty slice and one string per symbolic value. For
   SWAP1, use `["a", "b"]` and `["b", "a"]`. The page supplies brackets and arrows.
-- `gas.base` is a nonnegative integer. Set `variable` to `true` for additional runtime
-  costs (e.g. `{"base": 0, "variable": true}` displays `0+`). Use the string `"all"`
-  when the instruction consumes all remaining gas. This is a summary, not a gas formula.
+- `gas` is the text of a gas formula from `lean/EvmComputer/Gas/`, shown as is, such as `3`
+  or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
+- `calculator.inputs` lists the formula's inputs in the order its WebAssembly function takes
+  them, each with its text and whether it is a yes/no fact. The function, named after the
+  instruction, is in the WAT module at `gas.wat` of `data/instructions.json`.
 
 Astro renders the list and details in `src/pages/index.astro`. The browser script handles
 navigation and filtering. CSS follows the system color scheme and defaults to light.
 Palette values live in `src/theme.css`.
+
+## Instruction data from EthLib
+
+`lean/` is a Lean package that reads the instructions from [EthLib](https://github.com/ethereum/EthLib),
+pinned to one commit in `lean/lakefile.lean`. `npm run data` checks its proofs and writes
+`data/instructions.json`: the code, mnemonic and introducing fork of each instruction, and the
+EthLib commit. It needs [elan](https://github.com/leanprover/elan); the first run downloads
+EthLib's dependencies.
+
+`lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when
+EthLib's own readers read the entry's code and fork back as the opcode's byte and fork, its name
+is the opcode's mnemonic, and its gas is the text of a formula that EthLib's interpreter pays at
+Fusaka, the last fork before Glamsterdam. It proves that every entry describes an opcode, that
+exactly one entry describes each EthLib opcode, and that names are distinct. Each name is the
+uppercase name of the opcode's constructor in EthLib, with the number for PUSH, DUP, SWAP and LOG.
+
+Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
+`⌈log256⌉`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as
+`cold(address)` or `used`, the gas a call's child used. `Gas/Meaning.lean` says what a formula
+claims about EthLib's interpreter, and `Gas/Costs/` proves each opcode's formula, group by group.
+`Gas/Parse.lean` proves that printing is injective, so each text has one meaning.
+
+The calculator runs WebAssembly that `Gas/Wasm.lean` compiles from each formula. Its correctness
+is proved against [Talos](https://github.com/cajal-technologies/talos)'s semantics of
+WebAssembly: a function returns the formula's value or traps when a value leaves [0, 2⁶³). The
+exporter checks that Talos's decoder reads the shipped WAT text back as the proved module. An
+address is never an input: a comparison of two addresses is one yes/no input.
+
+Only the JSON printing is unproved. To move to a newer EthLib, change the commit in the
+lakefile, run `lake update` in `lean/`, and rerun `npm run data`.
 
 ## Lime formula
 

@@ -33,5 +33,4 @@
   --accent: light-dark(var(--lime-800), var(--lime-300));
   --selection: light-dark(var(--lime-200), var(--lime-900));
   --selection-text: light-dark(var(--lime-900), var(--lime-100));
-  --gas: light-dark(oklch(0.535156 0.115625 0), oklch(0.863281 0.078125 0));
 }
