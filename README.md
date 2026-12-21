@@ -43,7 +43,8 @@ without installing Astro. The build also rejects duplicate codes and names.
   when the instruction consumes all remaining gas. This is a summary, not a gas formula.
 
 Astro renders the list and details in `src/pages/index.astro`. The browser script handles
-navigation, filtering and theme switching. Palette values live in `src/theme.css`.
+navigation and filtering. CSS follows the system color scheme and defaults to light.
+Palette values live in `src/theme.css`.
 
 ## Lime formula
 

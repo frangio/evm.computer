@@ -6,17 +6,6 @@ let matches = rows
 const initial = nav.querySelector('[aria-current]')
 let selected = initial
 
-function theme(dark) {
-  document.documentElement.classList.toggle('dark', dark)
-  $('#theme').ariaPressed = String(dark)
-}
-theme(localStorage.theme === 'dark')
-$('#theme').onclick = () => {
-  const dark = !document.documentElement.classList.contains('dark')
-  localStorage.theme = dark ? 'dark' : 'light'
-  theme(dark)
-}
-
 function select(link) {
   const toggle = link.closest('.family')?.querySelector('button')
   if (toggle) toggle.ariaExpanded = 'true'

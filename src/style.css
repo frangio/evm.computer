@@ -9,10 +9,7 @@
   padding: 0;
 }
 :root {
-  color-scheme: light;
-}
-:root.dark {
-  color-scheme: dark;
+  color-scheme: light dark;
 }
 body {
   width: min(88%, 1000px);
@@ -27,16 +24,11 @@ body {
   display: flex;
   flex-direction: column;
 }
-header {
-  display: flex;
-  align-items: center;
-  gap: 1.5em;
-}
 h1 {
   display: flex;
   align-items: center;
-  flex: 1;
-  gap: 0.7em;
+  /* One Paper Mono space at the heading's letter spacing. */
+  gap: 0.425em;
   font-size: clamp(22px, 2.4vw, 32px);
   font-weight: 620;
   letter-spacing: -0.03em;
@@ -45,7 +37,7 @@ h1 {
 }
 h1 span {
   height: 0.09em;
-  background: color-mix(in oklch, var(--ink) 85%, var(--paper));
+  background: currentColor;
   flex: 1;
   transform: translateY(0.08em);
 }
@@ -68,15 +60,12 @@ aside {
   flex-direction: column;
   min-height: 0;
 }
-label,
-#theme {
+label {
   display: flex;
   align-items: center;
   height: 40px;
   flex: none;
   color: var(--muted);
-}
-label {
   gap: 10px;
 }
 svg {
@@ -221,15 +210,6 @@ nav a[aria-current] b {
   color: inherit;
   font-weight: 500;
 }
-#theme {
-  color: var(--muted);
-  width: 2.5em;
-  justify-content: center;
-}
-[aria-pressed='true'] .off,
-[aria-pressed='false'] .on {
-  display: none;
-}
 section {
   min-width: 0;
   overflow: auto;
@@ -295,9 +275,6 @@ dl div {
 @media (max-width: 740px) {
   body {
     height: auto;
-  }
-  header {
-    gap: 0.65em;
   }
   h1 {
     padding: 1em 0;

@@ -22,7 +22,7 @@
   --lime-950: oklch(0.193017 0.042850 106.667);
 
   --ink: light-dark(oklch(0.255 0.007 98), oklch(0.964844 0 0));
-  --muted: light-dark(oklch(0.523438 0.008 75), oklch(0.789063 0.008 75));
+  --muted: light-dark(var(--lime-800), var(--lime-200));
   --rule: light-dark(oklch(0.917969 0.008 75), oklch(0.34 0.008 75));
   --paper: light-dark(var(--lime-30), var(--lime-950));
   --surface: light-dark(white, var(--lime-925));
