@@ -1,0 +1,57 @@
+name: Lean
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      # Mathlib's build (about 7 GB) comes from `lake exe cache get` and stays out of
+      # this cache, which holds what nothing else prebuilds: EthLib, Talos, and our code.
+      - name: Restore Lake build
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            lean/.lake
+            !lean/.lake/packages/mathlib/.lake
+          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}-
+
+      - name: Check proofs
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          auto-config: false
+          build: true
+          use-mathlib-cache: true
+          use-github-cache: false
+
+      - name: Save Lake build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            lean/.lake
+            !lean/.lake/packages/mathlib/.lake
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Generate data
+        working-directory: lean
+        run: lake exe instructions ../data/instructions.json
+
+      - name: Check data is up to date
+        run: |
+          git diff --exit-code data/instructions.json || {
+            echo "::error file=data/instructions.json::data/instructions.json is out of date. Run npm run data and commit the result."
+            exit 1
+          }
