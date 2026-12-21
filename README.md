@@ -67,7 +67,7 @@ uppercase name of the opcode's constructor in EthLib, with the number for PUSH, 
 
 Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
 `⌈log256⌉`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as
-`cold(address)` or `used`, the gas a call's child used. `Gas/Meaning.lean` says what a formula
+`cold(address)` or `childgas`, the gas a call's child used. `Gas/Meaning.lean` says what a formula
 claims about EthLib's interpreter, and `Gas/Costs/` proves each opcode's formula, group by group.
 `Gas/Parse.lean` proves that printing is injective, so each text has one meaning.
 

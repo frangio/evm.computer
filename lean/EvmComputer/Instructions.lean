@@ -72,6 +72,9 @@ structure Entry where
   /-- The text of the gas the step needs to go on, and of the opcode's own error condition, or
   none when not described yet. -/
   halts : Option (String × String)
+  /-- The least gas of a step that goes on, and the greatest or none when some step takes at
+  least 2^64, not counting a child's gas; none when not known yet. -/
+  gasRange : Option (Nat × Option Nat)
 
 /-- The inputs of a formula as the calculator asks them: each term's text, and whether it is a
 fact. -/
@@ -85,7 +88,8 @@ def entry (op : Op) : Entry :=
     inputs := inputs op, outputs := outputs op,
     gas := ((gasCost op).map (·.text names)).getD "?",
     calculator := (gasCost op).map (calculatorInputs op names),
-    halts := (Gas.gasHalt op).map fun (need, cond) => (need.text names, cond.text names) }
+    halts := (Gas.gasHalt op).map fun (need, cond) => (need.text names, cond.text names),
+    gasRange := Gas.gasRange op }
 
 /-- The entries that the exporter writes, one per opcode. -/
 def entries : List Entry := all.map entry
@@ -130,29 +134,39 @@ def DescribesHalts (e : Entry) (op : Op) : Prop :=
     ∃ need cond : Expr, need.WellFormed names.length ∧ cond.WellFormed names.length ∧
       e.halts = some (need.text names, cond.text names) ∧ Gas.HaltsIff Gas.gasFork op need cond
 
+/-- What an entry's gas range means: either not known yet, or the least and greatest gas that
+steps of the opcode take at `gasFork`, not counting a child's, each taken by some step. -/
+def DescribesRange (e : Entry) (op : Op) : Prop :=
+  e.gasRange = none ∨ ∃ lo hi, e.gasRange = some (lo, hi) ∧ Gas.GasRange Gas.gasFork op lo hi
+
 /-- What an entry means: EthLib's readers read its code and fork back as the opcode's byte and
 fork, its name is the opcode's mnemonic, its inputs and outputs are the opcode's, and its gas
-fields describe a formula that holds of the opcode. -/
+fields describe a formula that holds of the opcode, as do its error fields and gas range. -/
 def Describes (e : Entry) (op : Op) : Prop :=
   hexBytes? e.code.toList = some ⟨#[op.toByte]⟩ ∧ e.name = mnemonic op ∧
     Fork.ofName? e.fork.decapitalize = some op.since ∧ e.inputs = inputs op ∧
-    e.outputs = outputs op ∧ DescribesGas e op ∧ DescribesHalts e op
+    e.outputs = outputs op ∧ DescribesGas e op ∧ DescribesHalts e op ∧ DescribesRange e op
 
 /-- The entry of an opcode describes it. -/
 theorem describes_entry (op : Op) : Describes (entry op) op := by
-  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, rfl, ?_, ?_⟩
-  rotate_left
-  · cases h : Gas.gasHalt op with
+  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, rfl, ?gas, ?halts, ?range⟩
+  case range =>
+    cases h : Gas.gasRange op with
+    | none => exact .inl (by simp [entry, h])
+    | some p => exact .inr ⟨p.1, p.2, by simp [entry, h], Gas.gasRange_spec (by simp [h])⟩
+  case halts =>
+    cases h : Gas.gasHalt op with
     | none => exact .inl (by simp [entry, h])
     | some p =>
       obtain ⟨need, cond⟩ := p
       exact .inr ⟨need, cond, (Gas.gasHalt_wellFormed h).1, (Gas.gasHalt_wellFormed h).2,
         by simp [entry, h], Gas.gasHalt_iff h⟩
-  cases h : gasCost op with
-  | none => exact .inl ⟨by simp [entry, h], by simp [entry, h]⟩
-  | some g =>
-    exact .inr ⟨g, Gas.gasCost_wellFormed h, by simp [entry, h], Gas.gasCost_means h,
-      by simp [entry, h]⟩
+  case gas =>
+    cases h : gasCost op with
+    | none => exact .inl ⟨by simp [entry, h], by simp [entry, h]⟩
+    | some g =>
+      exact .inr ⟨g, Gas.gasCost_wellFormed h, by simp [entry, h], Gas.gasCost_means h,
+        by simp [entry, h]⟩
 
 /-- The gas text of an opcode names one formula, so it has one meaning. -/
 theorem gas_names_one_formula {op : Op} {g h : Expr}

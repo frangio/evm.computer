@@ -2,6 +2,10 @@ import EvmComputer.Gas.Costs.Fixed
 import EvmComputer.Gas.Costs.Memory
 import EvmComputer.Gas.Costs.State
 import EvmComputer.Gas.Costs.Calls
+import EvmComputer.Gas.Costs.FixedRange
+import EvmComputer.Gas.Costs.MemoryRange
+import EvmComputer.Gas.Costs.StateRange
+import EvmComputer.Gas.Costs.CallsRange
 
 /-!
 # Gas
@@ -75,5 +79,20 @@ theorem gasHalt_wellFormed {op : Op} {need cond : Expr} (h : gasHalt op = some (
   · exact memoryHalt_wellFormed h
   · exact stateHalt_wellFormed h
   · exact callHalt_wellFormed h
+
+/-- The least and greatest gas of an opcode, from the first group that has them. -/
+def gasRange (op : Op) : Option (Nat × Option Nat) :=
+  (fixedRange op).orElse fun _ => (memoryRange op).orElse fun _ =>
+    (stateRange op).orElse fun _ => callRange op
+
+/-- Each opcode's least and greatest gas hold of EthLib's interpreter at `gasFork`. -/
+theorem gasRange_spec {op : Op} {lo : Nat} {hi : Option Nat} (h : gasRange op = some (lo, hi)) :
+    GasRange gasFork op lo hi := by
+  simp only [gasRange] at h
+  cases h1 : fixedRange op <;> cases h2 : memoryRange op <;> cases h3 : stateRange op <;>
+    simp_all [Option.orElse]
+  all_goals first
+    | exact fixedRange_gasRange h1 | exact memoryRange_gasRange h2
+    | exact stateRange_gasRange h3 | exact callRange_gasRange h
 
 end EvmComputer.Gas

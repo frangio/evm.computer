@@ -18,7 +18,9 @@ def Entry.toJson (e : Entry) : Json :=
     ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
     ("gas", e.gas), ("calculator", Lean.toJson calculator),
     ("halts", Lean.toJson (e.halts.map fun (need, cond) =>
-      Json.mkObj [("need", need), ("when", cond)]))]
+      Json.mkObj [("need", need), ("when", cond)])),
+    ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
+      Json.mkObj [("min", lo), ("max", Lean.toJson hi)]))]
 
 /-- The EthLib commit that Lake pinned, from the manifest beside the lakefile. -/
 def ethlibCommit : IO String := do

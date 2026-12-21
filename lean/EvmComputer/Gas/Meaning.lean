@@ -14,8 +14,8 @@ frame before the step.
 The meter is `Nat`, EthLib's meter of every fork up to BPO5, so the gas left is a number.
 
 A call or a creation runs a child first. Its step goes on from the frame that ends the child, and
-`used` is then the gas that the child was given minus the gas it gave back. Any other step uses no
-child, so `used` is 0 there.
+`childgas` is then the gas that the child was given minus the gas it gave back. Any other step uses no
+child, so `childgas` is 0 there.
 -/
 
 namespace EvmComputer.Gas
@@ -138,6 +138,33 @@ def HaltsIff (fork : Fork) (op : Op) (need cond : Expr) : Prop :=
       (Halts (step fork evm) ↔
         ((evm.gas : Int) < need.eval (envOf (addressOperand op) evm 0) ∨
           cond.eval (envOf (addressOperand op) evm 0) ≠ 0))
+
+/-! ## Least and greatest gas -/
+
+/-- A step of `op` from `evm` goes on and takes `c` gas, not counting what its child used: the
+frame holds no error and has whole-word memory, and either the step gives the next frame without
+halting on an error, with `c` its gas less what a colliding creation burned, or it starts a child
+and goes on from the frame that ends it with `c` less gas, not counting the child's. -/
+def Charges (fork : Fork) (op : Op) (evm : Evm fork Nat) (c : Int) : Prop :=
+  ∃ hpc : evm.pc < evm.code.size, Op.ofByte fork evm.code[evm.pc] = some op ∧
+    evm.memory.size % 32 = 0 ∧ evm.error = none ∧
+    ((∃ after, step fork evm = .ok (.next after) ∧
+        (after.error = none ∨ after.error = some .revert) ∧
+        c = (evm.gas : Int) - after.gas - burned (stepWithCharges fork evm).2) ∨
+      ∃ caller message resume child after,
+        step fork evm = .ok (.child caller message resume) ∧ child.gas ≤ message.gas ∧
+          resume child = .ok after ∧
+          c = (evm.gas : Int) - after.gas - (message.gas - child.gas))
+
+/-- At `fork`, every step of `op` that goes on takes at least `lo` gas, not counting its child's,
+and some step takes exactly `lo`. With `some hi`, every step takes at most `hi` and some step takes
+exactly `hi`. With `none`, some step takes at least 2^64 gas, more than any transaction carries:
+a word bounds every operand, so the greatest charge is finite, but it is of no use to show. -/
+def GasRange (fork : Fork) (op : Op) (lo : Nat) (hi : Option Nat) : Prop :=
+  (∀ evm c, Charges fork op evm c → lo ≤ c) ∧ (∃ evm, Charges fork op evm lo) ∧
+    match hi with
+    | some hi => (∀ evm c, Charges fork op evm c → c ≤ hi) ∧ ∃ evm, Charges fork op evm hi
+    | none => ∃ evm c, Charges fork op evm c ∧ 2 ^ 64 ≤ c
 
 /-- The fork whose gas costs the site shows: Fusaka, the last fork before Glamsterdam that changes
 the EVM. BPO1 to BPO5 change only blob parameters. -/

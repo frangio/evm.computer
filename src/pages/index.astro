@@ -109,13 +109,20 @@ const gasWasm = instructions.gas?.wat
                   {op.gas}
                 </dd>
               </div>
-              {op.halts && (
+              {op.gasRange && String(op.gasRange.max) !== op.gas && (
+                <div>
+                  <dt>Gas range</dt>
+                  <dd>
+                    {op.gasRange.min === op.gasRange.max
+                      ? op.gasRange.min
+                      : `${op.gasRange.min} – ${op.gasRange.max ?? 'unbounded'}`}
+                  </dd>
+                </div>
+              )}
+              {op.halts && op.halts.when !== '0' && (
                 <div>
                   <dt>Halts when</dt>
-                  <dd class="halts">
-                    <span>gasleft &lt; {op.halts.need === op.gas ? 'gas cost' : op.halts.need}</span>
-                    {op.halts.when !== '0' && <span>{op.halts.when}</span>}
-                  </dd>
+                  <dd class="halts">{op.halts.when}</dd>
                 </div>
               )}
               <div>

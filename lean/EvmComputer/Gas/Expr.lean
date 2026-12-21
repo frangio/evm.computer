@@ -9,12 +9,12 @@ from Talos, so its printer, its parser and its compiler to WebAssembly see only 
 ```text
 e ::= c | t | e + e | e − e | e × e | ⌊e / e⌋ | ⌈e / e⌉ | ⌈log256(e)⌉ | max(e, e)
     | (e if e) | e = e | e ≠ e | e < e | e ≤ e | e ∧ e | e ∨ e | ¬e | mem(e, e; …)
-t ::= name | this | msize | used | static | gasleft | returndatasize | f(t) | cold(t, t)
+t ::= name | this | msize | childgas | static | gasleft | returndatasize | f(t) | cold(t, t)
 ```
 
 A term `t` is what a cost reads from the frame before the step: an operand by its name, the
-running contract, the memory size, the gas a child used, whether the frame is static, the gas
-left, the size of the return data, or a function of terms such as
+running contract, the memory size, the gas a child used (`childgas`), whether the frame is
+static, the gas left, the size of the return data, or a function of terms such as
 `cold(address)`. Conditions are expressions too: a comparison or a fact is 1 when it holds and 0
 when it does not, and `(e if c)` is `e` when `c` is not 0, and 0 otherwise. Everything is an
 integer, so `a − b` is subtraction, not truncated subtraction.
@@ -78,8 +78,8 @@ inductive Term where
   | this
   /-- The memory size in bytes. -/
   | msize
-  /-- The gas that the child of a call or a creation used: what it was given minus what it gave
-  back. -/
+  /-- `childgas`: the gas that the child of a call or a creation used, what it was given minus
+  what it gave back. -/
   | used
   /-- Whether the frame is static: it must not change the state. A fact. -/
   | static
@@ -259,7 +259,7 @@ def IsName (s : String) : Prop :=
 
 /-- Words of the language, which no operand may be named. -/
 def reserved : List String :=
-  ["this", "msize", "used", "max", "mem", "if", "log256", "balance", "original", "current",
+  ["this", "msize", "childgas", "max", "mem", "if", "log256", "balance", "original", "current",
     "delegate", "cold", "dead", "delegated", "jumpdest", "static", "gasleft", "returndatasize"]
 
 /-- Operand names that the printer can use: distinct names that are not words of the language. -/
@@ -271,7 +271,7 @@ def Term.text (names : List String) : Term → String
   | .operand i => names.getD i "?"
   | .this => "this"
   | .msize => "msize"
-  | .used => "used"
+  | .used => "childgas"
   | .static => "static"
   | .gasleft => "gasleft"
   | .returndatasize => "returndatasize"

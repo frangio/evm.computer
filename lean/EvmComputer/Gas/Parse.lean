@@ -52,7 +52,7 @@ def term : Nat → List Char → Option (Term × List Char)
     let s1 := (span s).2
     if id = "this".toList then some (.this, s1)
     else if id = "msize".toList then some (.msize, s1)
-    else if id = "used".toList then some (.used, s1)
+    else if id = "childgas".toList then some (.used, s1)
     else if id = "static".toList then some (.static, s1)
     else if id = "gasleft".toList then some (.gasleft, s1)
     else if id = "returndatasize".toList then some (.returndatasize, s1)
@@ -736,7 +736,7 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
     have htext : (Term.operand i).text names = names[i] := by simp [Term.text, hi]
     have h1 := hne "this" (by simp [reserved])
     have h2 := hne "msize" (by simp [reserved])
-    have h3 := hne "used" (by simp [reserved])
+    have h3 := hne "childgas" (by simp [reserved])
     have h4 := hne "balance" (by simp [reserved])
     have h5 := hne "original" (by simp [reserved])
     have h6 := hne "current" (by simp [reserved])
@@ -767,7 +767,7 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
       simp_all [term]⟩
   | .used, _, rest, hr => ⟨1, fun m hm => by
       obtain ⟨k, rfl, -⟩ := succ_of_ge hm
-      have hsp := span_append (xs := "used".toList) (by simp) hr
+      have hsp := span_append (xs := "childgas".toList) (by simp) hr
       simp only [Term.text]
       simp_all [term]⟩
   | .static, _, rest, hr => ⟨1, fun m hm => by
@@ -791,7 +791,7 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
         (f.name.toList, '(' :: ((a.text names).toList ++ ')' :: rest)) :=
       span_append (by cases f <;> simp [Fn.name]) (by simp [NoAl])
     have hw : f.name.toList ≠ "this".toList ∧ f.name.toList ≠ "msize".toList ∧
-        f.name.toList ≠ "used".toList ∧ f.name.toList ≠ "static".toList ∧
+        f.name.toList ≠ "childgas".toList ∧ f.name.toList ≠ "static".toList ∧
         f.name.toList ≠ "gasleft".toList ∧ f.name.toList ≠ "returndatasize".toList := by
       cases f <;> simp [Fn.name]
     simp at hw
@@ -849,7 +849,7 @@ theorem term_head (hn : NamesOk names) (t : Term) (ht : t.WellFormed names.lengt
     simp
     exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
   | used =>
-    have hsp := span_append (xs := "used".toList) (by simp) hr
+    have hsp := span_append (xs := "childgas".toList) (by simp) hr
     simp at hsp
     simp only [Term.text]
     simp

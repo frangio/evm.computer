@@ -43,6 +43,16 @@
               "when": { "$ref": "#/definitions/text" }
             }
           },
+          "gasRange": {
+            "description": "The least and greatest gas a step that goes on takes, not counting a child's gas. max is null when some step takes at least 2^64. Absent when not known yet.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["min", "max"],
+            "properties": {
+              "min": { "type": "integer", "minimum": 0 },
+              "max": { "type": ["integer", "null"], "minimum": 0 }
+            }
+          },
           "calculator": {
             "description": "The inputs of the gas formula, in the order its WebAssembly function takes them, possibly none. A fact is asked as yes or no. Absent when the formula is unknown.",
             "type": "object",
