@@ -52,7 +52,7 @@ Palette values live in `src/theme.css`.
 `lean/` is a Lean package that reads the instructions from [EthLib](https://github.com/ethereum/EthLib),
 pinned to one commit in `lean/lakefile.lean`. `npm run data` checks its proofs and writes
 `data/instructions.json`: the code, mnemonic and introducing fork of each instruction, and the
-EthLib commit. It needs [elan](https://github.com/leanprover/elan); the first run downloads
+EthLib commit. It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
 EthLib's dependencies.
 
 `lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when

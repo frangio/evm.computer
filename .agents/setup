@@ -2,32 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-step() { echo "==> $1"; SECONDS=0; }
-done_step() { echo "    took ${SECONDS}s"; }
-
-step "npm ci"
 npm ci --no-audit --no-fund
-done_step
 
-step "elan"
+# elan provides lake. The Lean toolchain and the Mathlib cache download on first use
+# (see lean/AGENTS.md).
 if ! [ -x "$HOME/.elan/bin/elan" ]; then
   curl -sSfL --compressed https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
     | sh -s -- -y --default-toolchain none --no-modify-path
 fi
-export PATH="$HOME/.elan/bin:$PATH"
-# Amp keeps PATH entries added to profiles in the project snapshot.
 grep -qF '.elan/bin' "$HOME/.bash_profile" 2>/dev/null \
   || echo 'export PATH="$HOME/.elan/bin:$PATH"' >> "$HOME/.bash_profile"
-done_step
-
-cd lean
-
-step "Lean toolchain and dependencies"
-# Reads lean-toolchain, installs that toolchain, and clones the packages in lake-manifest.json.
-lake env true
-done_step
-
-step "Mathlib cache"
-# Downloads prebuilt Mathlib .olean files instead of compiling Mathlib from source.
-lake exe cache get
-done_step

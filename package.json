@@ -7,7 +7,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "node --test",
-    "data": "cd lean && lake build && lake exe instructions ../data/instructions.json"
+    "data": "cd lean && lake exe cache get && lake build && lake exe instructions ../data/instructions.json"
   },
   "dependencies": {
     "ajv": "^8.17.1",
