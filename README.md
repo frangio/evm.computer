@@ -8,7 +8,7 @@ the static site to `dist/`. Run `npm run preview` to serve that build.
 
 The site builds its catalog from `data/instructions.json`, which `npm run data` generates
 (see below). That file has each instruction's code, name, fork, the words it takes and leaves,
-and gas. `data/opcodes.json` is the earlier demo content and is no longer read. The build checks structure and identity, not EVM semantics.
+and gas. The build checks structure and identity, not EVM semantics.
 The producer can validate against [the v1 JSON Schema](data/opcodes.schema.json)
 without installing Astro. The build also rejects duplicate codes and names.
 
