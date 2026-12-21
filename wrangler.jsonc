@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "evm-computer",
+  "compatibility_date": "2026-12-21",
+  "assets": {
+    "directory": "./dist"
+  },
+  "routes": [{ "pattern": "evm.computer", "custom_domain": true }]
+}
