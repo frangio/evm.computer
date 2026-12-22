@@ -1,4 +1,6 @@
-import EvmComputer.Behavior.Instructions
+module
+
+public import EvmComputer.Behavior.Instructions
 import EthLib.Execution.Proofs.State.Tracker
 
 /-!
@@ -7,6 +9,8 @@ import EthLib.Execution.Proofs.State.Tracker
 SSTORE changes only its price and its refund. SELFDESTRUCT behaves the same at two forks on the same
 side of Dencun, and PREVRANDAO at two on the same side of Paris.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

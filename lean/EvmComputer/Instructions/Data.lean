@@ -1,10 +1,12 @@
-import Lean.Elab.BuiltinNotation
-import EthLib.Execution.Evm.Op
-import EthLib.Base.Hex
-import EvmComputer.Operands.Data
-import EvmComputer.Gas.Table
-import EvmComputer.Precompiles.Data
-import EvmComputer.Behavior.Data
+module
+
+meta import Lean.Elab.BuiltinNotation
+public import EthLib.Execution.Evm.Op
+public import EthLib.Base.Hex
+public import EvmComputer.Operands.Data
+public import EvmComputer.Gas.Table
+public import EvmComputer.Precompiles.Data
+public import EvmComputer.Behavior.Data
 
 /-!
 # Instruction data
@@ -14,6 +16,8 @@ opcode's mnemonic, hex code, introducing fork, operands, gas formula, error cond
 calculator inputs, and history; and the precompiles that the site shows, from EthLib's table. A
 history is the forks that changed the gas formula, the error condition, the refund or the behavior.
 -/
+
+@[expose] public section
 
 namespace EvmComputer
 

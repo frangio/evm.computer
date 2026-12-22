@@ -1,5 +1,7 @@
-import EvmComputer.Gas.Costs.State
-import EvmComputer.Gas.Range
+module
+
+public import EvmComputer.Gas.Costs.State
+public import EvmComputer.Gas.Range
 
 /-!
 # Least and greatest gas of the costs that read accounts and storage
@@ -18,6 +20,8 @@ account or slot, and at most its cold price with every surcharge that can hold:
 The witness frames are frames of `frame` with a state and a substate of our own; the kernel runs
 their steps, which `decide +kernel` checks, so their steps succeed and abort nothing.
 -/
+
+public section
 
 namespace EvmComputer.Gas
 

@@ -1,5 +1,7 @@
-import EthLib.Execution.Evm.OpTables
-import EvmComputer.Gas.Syntax
+module
+
+public import EthLib.Execution.Evm.OpTables
+public import EvmComputer.Gas.Syntax
 
 /-!
 # Gas tables
@@ -10,6 +12,8 @@ range at `gasFork`.
 A table of one group gives the formula that the group's opcodes have at a fork, and does not check
 that the fork has the opcode. `gasCost` and `gasHalt` do, and give none for a fork that lacks it.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 
@@ -82,10 +86,10 @@ def fixedRange (op : Op) : Option (Nat × Option Nat) :=
 /-! ## Memory costs -/
 
 /-- The `i`th operand. -/
-private abbrev memOpd (i : Nat) : Expr := .term (.operand i)
+abbrev memOpd (i : Nat) : Expr := .term (.operand i)
 
 /-- `base + perWord × ⌈size / 32⌉`. -/
-private abbrev perWord (base per : Nat) (size : Expr) : Expr :=
+abbrev perWord (base per : Nat) (size : Expr) : Expr :=
   .add (.num base) (.mul (.num per) (.divCeil size (.num 32)))
 
 /-- The cost of an opcode that grows memory, the same at every fork, or none for another opcode. -/

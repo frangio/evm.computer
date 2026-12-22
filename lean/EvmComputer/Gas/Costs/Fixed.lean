@@ -1,5 +1,7 @@
-import EvmComputer.Gas.Steps
-import EvmComputer.Operands
+module
+
+public import EvmComputer.Gas.Steps
+public import EvmComputer.Operands
 
 /-!
 # Fixed costs
@@ -11,6 +13,8 @@ interpreter charges exactly that.
 TSTORE in a static frame pays its price and fails; `Means` speaks only of steps that go on, so its
 cost is the price too.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

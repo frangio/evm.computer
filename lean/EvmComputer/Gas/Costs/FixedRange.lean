@@ -1,5 +1,7 @@
-import EvmComputer.Gas.Costs.Fixed
-import EvmComputer.Gas.Range
+module
+
+public import EvmComputer.Gas.Costs.Fixed
+public import EvmComputer.Gas.Range
 
 /-!
 # Least and greatest gas of the fixed costs
@@ -8,6 +10,8 @@ Each opcode of `fixedCost` that pays one price takes exactly that price, at leas
 EXP takes its base price for an exponent of 0, and its base price and 32 times its price per byte
 for the greatest exponent, `2^256 − 1`.
 -/
+
+public section
 
 namespace EvmComputer.Gas
 

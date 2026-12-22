@@ -1,9 +1,11 @@
-import EthLib.Execution.Evm.Precompiles.Table
+module
+
+public import EthLib.Execution.Evm.Precompiles.Table
 import EthLib.Execution.Proofs.Evm.Precompiles.Table
 import EthLib.Base.Proofs.Bytes
-import EvmComputer.Precompiles.Data
-import EvmComputer.Gas.Expr
-import EvmComputer.Gas.Table
+public import EvmComputer.Precompiles.Data
+public import EvmComputer.Gas.Expr
+public import EvmComputer.Gas.Table
 
 /-!
 # Precompiles
@@ -18,6 +20,8 @@ part of the call data it is. `PriceIs` says that at a fork EthLib's price of eve
 the formula's value on the numbers that `read` takes from it, and `gasCost_priceIs` proves it of
 each formula at every fork that has the precompile.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Precompiles
 

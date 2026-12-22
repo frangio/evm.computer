@@ -1,9 +1,11 @@
-import EthLib.Execution.Evm.Interpreter
-import EthLib.Execution.Evm.OpTables
-import EthLib.Base.Except
-import EthLib.Execution.Proofs.Evm.Machine.Stack
-import EvmComputer.Gas.Expr
-import EvmComputer.Gas.Table
+module
+
+public import EthLib.Execution.Evm.Interpreter
+public import EthLib.Execution.Evm.OpTables
+public import EthLib.Base.Except
+public import EthLib.Execution.Proofs.Evm.Machine.Stack
+public import EvmComputer.Gas.Expr
+public import EvmComputer.Gas.Table
 
 /-!
 # What a gas cost means
@@ -18,6 +20,8 @@ A call or a creation runs a child first. Its step goes on from the frame that en
 `childgas` is then the gas that the child was given minus the gas it gave back. Any other step uses no
 child, so `childgas` is 0 there.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

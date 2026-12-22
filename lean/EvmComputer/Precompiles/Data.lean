@@ -1,5 +1,7 @@
-import EthLib.Base.Fork
-import EvmComputer.Gas.Syntax
+module
+
+public import EthLib.Base.Fork
+public import EvmComputer.Gas.Syntax
 
 /-!
 # Precompile data
@@ -15,6 +17,8 @@ the readers that take the numbers from the call data, and proves each formula.
 
 The names are the EIPs' names of the precompiles, as EthLib gives none.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Precompiles
 

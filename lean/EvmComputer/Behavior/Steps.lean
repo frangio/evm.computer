@@ -1,5 +1,7 @@
-import EvmComputer.Behavior.Meaning
-import EvmComputer.Gas.Steps
+module
+
+public import EvmComputer.Behavior.Meaning
+public import EvmComputer.Gas.Steps
 
 /-!
 # Steps from agreeing frames
@@ -8,6 +10,8 @@ The parts that instructions are made of keep frames in agreement, and `ResultAgr
 through `bind`. So an instruction with no other fork rule than its price behaves the same at two
 forks.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

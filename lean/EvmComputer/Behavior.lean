@@ -1,7 +1,9 @@
-import EvmComputer.Behavior.Changes
-import EvmComputer.Behavior.Data
-import EvmComputer.Behavior.Precompiles
-import EvmComputer.Behavior.Refund
+module
+
+public import EvmComputer.Behavior.Changes
+public import EvmComputer.Behavior.Data
+public import EvmComputer.Behavior.Precompiles
+public import EvmComputer.Behavior.Refund
 
 /-!
 # Behavior
@@ -14,6 +16,8 @@ Glamsterdam: between two forks with none of them in between, nothing changes (`s
 
 `EvmComputer.Behavior.Meaning` says what is compared.
 -/
+
+public section
 
 namespace EvmComputer.Behavior
 

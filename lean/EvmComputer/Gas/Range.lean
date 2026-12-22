@@ -1,4 +1,6 @@
-import EvmComputer.Gas.Steps
+module
+
+public import EvmComputer.Gas.Steps
 
 /-!
 # Least and greatest gas
@@ -16,6 +18,8 @@ into its `GasRange`:
   and greatest values;
 * `frame`, a concrete frame with one opcode byte of code, a given stack and gas.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

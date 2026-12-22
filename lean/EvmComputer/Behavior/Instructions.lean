@@ -1,4 +1,6 @@
-import EvmComputer.Behavior.Steps
+module
+
+public import EvmComputer.Behavior.Steps
 
 /-!
 # Instructions that behave the same at every fork before Glamsterdam
@@ -6,6 +8,8 @@ import EvmComputer.Behavior.Steps
 Each instruction but PREVRANDAO, SSTORE, SELFDESTRUCT, the calls and the creations does the same at
 each fork that has it, apart from its price (`sameStep_plain`).
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

@@ -1,6 +1,8 @@
-import EvmComputer.Operands.Data
-import EthLib.Execution.Evm.OpTables
-import EvmComputer.Gas.Syntax
+module
+
+public import EvmComputer.Operands.Data
+public import EthLib.Execution.Evm.OpTables
+public import EvmComputer.Gas.Syntax
 
 /-!
 # Operands
@@ -8,6 +10,8 @@ import EvmComputer.Gas.Syntax
 Proofs that `inputs` and `outputs` match EthLib's `Op.stackWords` in length, and that every
 opcode's operand names are distinct valid identifiers suitable for gas formula text.
 -/
+
+public section
 
 namespace EvmComputer
 
@@ -22,7 +26,7 @@ theorem inputs_length {op : Op} {names : List String} (h : inputs op = some name
   cases op <;> cases h
   all_goals first
     | exact ⟨_, rfl⟩
-    | simp [Op.stackWords, letters_length]
+    | (simp [Op.stackWords, letters_length]; try omega)
 
 /-- An opcode has one text for each word that EthLib's tables say it leaves. -/
 theorem outputs_length {op : Op} {texts : List String} (h : outputs op = some texts) (imm : UInt8) :
@@ -30,7 +34,7 @@ theorem outputs_length {op : Op} {texts : List String} (h : outputs op = some te
   cases op <;> cases h
   all_goals first
     | exact ⟨_, rfl⟩
-    | simp [Op.stackWords, letters_length]
+    | (simp [Op.stackWords, letters_length]; try omega)
 
 /-- Whether a name is an ASCII letter followed by ASCII letters and digits, as `Gas.IsName` asks. -/
 def isName (s : String) : Bool :=
@@ -70,7 +74,7 @@ theorem inputs_namesOk {op : Op} {names : List String} (h : inputs op = some nam
     Gas.NamesOk names := by
   have ok_letters17 : Gas.NamesOk (letters 17) :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
-  have ok_log4 : Gas.NamesOk (["offset", "size"] ++ (List.range 4).map fun i => s!"topic{i}") :=
+  have ok_log4 : Gas.NamesOk (["offset", "size"] ++ ["topic0", "topic1", "topic2", "topic3"]) :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
   have ok_abN : Gas.NamesOk ["a", "b", "N"] :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
@@ -119,7 +123,7 @@ theorem inputs_namesOk {op : Op} {names : List String} (h : inputs op = some nam
   all_goals first
     | assumption
     | (rename_i n; exact namesOk_sublist ((range_sublist (by omega)).map _) ok_letters17)
-    | (rename_i n; exact namesOk_sublist (List.Sublist.append_left ((range_sublist (by omega)).map _) _) ok_log4)
+    | (rename_i n; exact namesOk_sublist (List.Sublist.append_left (List.take_sublist _ _) _) ok_log4)
 
 /-- The names of an opcode's operands are distinct, and none holds a space. -/
 theorem inputs_wellFormed {op : Op} {names : List String} (h : inputs op = some names) :

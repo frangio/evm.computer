@@ -1,5 +1,7 @@
-import EthLib.Execution.Evm.Interpreter
-import EthLib.Execution.Evm.Call.MessageCall
+module
+
+public import EthLib.Execution.Evm.Interpreter
+public import EthLib.Execution.Evm.Call.MessageCall
 
 /-!
 # What an unchanged behavior means
@@ -36,6 +38,8 @@ Three things are not compared:
 * The blob schedule of a block, which sets what BLOBBASEFEE gives. It is configuration of the chain,
   so frames that agree have the same.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

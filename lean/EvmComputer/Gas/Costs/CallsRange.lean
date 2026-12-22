@@ -1,5 +1,7 @@
-import EvmComputer.Gas.Costs.Calls
-import EvmComputer.Gas.Range
+module
+
+public import EvmComputer.Gas.Costs.Calls
+public import EvmComputer.Gas.Range
 
 /-!
 # Least and greatest gas of the calls and the creations
@@ -12,6 +14,8 @@ operands name, so some step takes 2^64 gas or more, and the greatest is `none`.
 The witnesses run at the greatest depth, where the step runs no message: the call or the creation
 is skipped, so its step gives the next frame and cannot abort on the state.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

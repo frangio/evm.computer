@@ -1,4 +1,6 @@
-import EvmComputer.Behavior.State
+module
+
+public import EvmComputer.Behavior.State
 
 /-!
 # Calls and creations
@@ -7,6 +9,8 @@ The steps of a call behave the same at two forks on the same side of Pectra, whi
 follow a delegation. The steps of a creation behave the same at every fork before Glamsterdam: what
 the forks change runs before and after its init code, and `sameCreation` compares that.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

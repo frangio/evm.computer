@@ -1,4 +1,6 @@
-import EthLib.Execution.Evm.Op
+module
+
+public import EthLib.Execution.Evm.Op
 
 /-!
 # Behavior data
@@ -6,6 +8,8 @@ import EthLib.Execution.Evm.Op
 The forks that change what an opcode does apart from its gas, and those that change the refund that
 it adds. `EvmComputer.Behavior` proves that these are all of them before Glamsterdam.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

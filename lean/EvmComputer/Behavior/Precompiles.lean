@@ -1,5 +1,7 @@
-import EvmComputer.Behavior.Meaning
-import EvmComputer.Precompiles
+module
+
+public import EvmComputer.Behavior.Meaning
+public import EvmComputer.Precompiles
 
 /-!
 # Precompiles
@@ -7,6 +9,8 @@ import EvmComputer.Precompiles
 Every precompile gives the same output at each fork that has it, given enough gas, but for MODEXP,
 which rejects long inputs from Fusaka.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 
@@ -53,7 +57,7 @@ theorem modexp_fusaka : ¬SamePrecompile .pectra .fusaka 0x05 := by
   have h := h (max enough (Modexp.requiredGas .pectra longBase (Modexp.parseLengths longBase)))
     (Nat.le_max_left _ _)
   have check : Modexp.checkLengthsAt .fusaka (Modexp.parseLengths longBase) =
-      .error (.lengthTooLarge .base 1025) := by decide +kernel
+      .error (.lengthTooLarge .base 1025) := rfl
   have before : Modexp.checkLengthsAt .pectra (Modexp.parseLengths longBase) = .ok () := rfl
   unfold run at h
   simp only [show isPrecompile .pectra 0x05 = true from rfl,

@@ -1,5 +1,7 @@
-import EvmComputer.Behavior.Calls
-import EvmComputer.Gas.Range
+module
+
+public import EvmComputer.Behavior.Calls
+public import EvmComputer.Gas.Range
 
 /-!
 # The changes are real
@@ -7,6 +9,8 @@ import EvmComputer.Gas.Range
 For each fork that `behaviorForks` or `refundForks` lists, a frame on which the step at the fork and
 the step at the fork before it differ. The kernel runs both steps.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

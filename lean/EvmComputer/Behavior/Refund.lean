@@ -1,4 +1,6 @@
-import EvmComputer.Behavior.Calls
+module
+
+public import EvmComputer.Behavior.Calls
 
 /-!
 # Refunds
@@ -7,6 +9,8 @@ Steps that agree with their refunds add the same refund (`sameRefund_of_sameStep
 PREVRANDAO and SELFDESTRUCT from London add none, so their refund is the same also at the forks
 that change what they do.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Behavior
 

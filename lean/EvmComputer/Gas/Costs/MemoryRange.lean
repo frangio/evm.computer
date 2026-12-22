@@ -1,5 +1,7 @@
-import EvmComputer.Gas.Costs.Memory
-import EvmComputer.Gas.Range
+module
+
+public import EvmComputer.Gas.Costs.Memory
+public import EvmComputer.Gas.Range
 
 /-!
 # Least and greatest gas of the opcodes that grow memory
@@ -10,6 +12,8 @@ and memory already holds its range, for MLOAD, MSTORE and MSTORE8 32 bytes of me
 It has no useful greatest gas: a range at offset `2^70` grows memory to `2^65` words, which costs
 more than `2^64`.
 -/
+
+public section
 
 namespace EvmComputer.Gas
 

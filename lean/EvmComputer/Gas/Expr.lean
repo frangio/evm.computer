@@ -1,11 +1,15 @@
-import EvmComputer.Gas.Syntax
-import Mathlib.Data.Nat.Log
+module
+
+public import EvmComputer.Gas.Syntax
+public import Mathlib.Data.Nat.Log
 
 /-!
 # Evaluation of the gas language
 
 Integer evaluation of `Expr` in an environment `Env` of term values.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

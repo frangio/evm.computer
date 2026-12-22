@@ -1,4 +1,6 @@
-import EvmComputer.Gas.Syntax
+module
+
+public import EvmComputer.Gas.Syntax
 
 /-!
 # The text of a cost has one meaning
@@ -12,6 +14,8 @@ characters of the text, with the precedence of `Expr.prec` and `paren`, that rea
 well-formed cost from its text (`Expr.parse_text`). The parser takes fuel, a bound on the depth of
 its recursion, and reads back a cost from its text with any fuel that is large enough.
 -/
+
+public section
 
 namespace EvmComputer.Gas
 

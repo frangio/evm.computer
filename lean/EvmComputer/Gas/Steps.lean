@@ -1,4 +1,6 @@
-import EvmComputer.Gas.Meaning
+module
+
+public import EvmComputer.Gas.Meaning
 
 /-!
 # Lemmas about steps
@@ -7,6 +9,8 @@ The parts that instructions are made of, and how much gas each takes, for the pr
 opcode pays its cost. Every proof of an instruction that runs no child ends with
 `means_of_instruction`.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 
@@ -88,17 +92,20 @@ theorem means_of_instruction {op : Op} {e : Expr} (since : op.since ≤ fork)
 
 /-! ## Parts of instructions -/
 
+omit [GasMeter Meter] in
 theorem popWord_gas {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) : after.gas = evm.gas := by
   obtain ⟨⟨_, _⟩, -, h⟩ := bind_ok_iff.mp h
   cases h; rfl
 
+omit [GasMeter Meter] in
 theorem popWord_stack {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) : evm.stack.val = x :: after.stack.val := by
   obtain ⟨⟨_, _⟩, h1, h⟩ := bind_ok_iff.mp h
   cases h
   exact Stack.pop_eq_ok_iff.mp h1
 
+omit [GasMeter Meter] in
 theorem pushWord_gas {evm after : Evm fork Meter} {x : U256}
     (h : pushWord evm x = .ok after) : after.gas = evm.gas := by
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h

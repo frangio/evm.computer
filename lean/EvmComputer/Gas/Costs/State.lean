@@ -1,5 +1,7 @@
-import EvmComputer.Gas.Steps
-import EvmComputer.Operands
+module
+
+public import EvmComputer.Gas.Steps
+public import EvmComputer.Operands
 import EthLib.Base.Proofs.Address
 
 /-!
@@ -13,6 +15,8 @@ SSTORE and SELFDESTRUCT pay their cost on each step that does not halt exception
 all the gas. EXTCODECOPY adds the price of the words it copies and the growth of memory, which
 matches EthLib's for a memory of whole words, as in every frame EthLib runs.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

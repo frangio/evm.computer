@@ -1,4 +1,6 @@
-import EthLib.Execution.Evm.Op
+module
+
+public import EthLib.Execution.Evm.Op
 
 /-!
 # Operand labels
@@ -6,6 +8,8 @@ import EthLib.Execution.Evm.Op
 The names of the words that each opcode takes from the stack, and texts for the words it leaves,
 top first.
 -/
+
+@[expose] public section
 
 namespace EvmComputer
 
@@ -44,7 +48,7 @@ def inputs : Op → Option (List String)
   | .extcodecopy => some ["address", "destOffset", "offset", "size"]
   | .dup n => some (letters (n.val + 1))
   | .swap n => some (letters (n.val + 2))
-  | .log n => some (["offset", "size"] ++ (List.range n.val).map fun i => s!"topic{i}")
+  | .log n => some (["offset", "size"] ++ ["topic0", "topic1", "topic2", "topic3"].take n.val)
   | .create => some ["value", "offset", "size"]
   | .create2 => some ["value", "offset", "size", "salt"]
   | .call | .callcode =>

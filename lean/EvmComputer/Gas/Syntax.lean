@@ -1,3 +1,5 @@
+module
+
 /-!
 # The gas language syntax
 
@@ -24,6 +26,8 @@ mem(o, s; ...) = C(max(⌊msize / 32⌋, (⌈(o + s) / 32⌉ if s ≠ 0), ...)) 
 
 which `Expr.memExpand` writes out in the other constructors.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

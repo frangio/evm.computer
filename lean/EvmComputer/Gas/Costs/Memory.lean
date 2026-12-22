@@ -1,6 +1,8 @@
-import EvmComputer.Gas.Steps
-import EvmComputer.Operands
-import Batteries.Data.List.Basic
+module
+
+public import EvmComputer.Gas.Steps
+public import EvmComputer.Operands
+public import Batteries.Data.List.Basic
 
 /-!
 # Costs of the opcodes that grow memory
@@ -20,6 +22,8 @@ EthLib runs (`runFrame` keeps it), and which `Means` assumes. `mem_eval_ceil` sh
 `⌈msize / 32⌉` in place of `⌊msize / 32⌋` is EthLib's growth for every memory size.
 -/
 
+@[expose] public section
+
 namespace EvmComputer.Gas
 
 open EthLib.Base (Fork U256 bind_ok_iff)
@@ -29,13 +33,6 @@ open EthLib.Execution.Evm.GasCosts
 variable {fork : Fork}
 
 /-! ## The costs -/
-
-/-- The `i`th operand. -/
-private abbrev opd (i : Nat) : Expr := .term (.operand i)
-
-/-- `base + perWord × ⌈size / 32⌉`. -/
-private abbrev perWord (base per : Nat) (size : Expr) : Expr :=
-  .add (.num base) (.mul (.num per) (.divCeil size (.num 32)))
 
 private theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 private theorem eval_add {env : Env} {a b : Expr} :
@@ -222,7 +219,7 @@ theorem gas_mem {evm : Evm fork Nat} {gas : Nat} {ranges' : List (U256 × U256)}
   rfl
 
 theorem operand_eval {evm : Evm fork Nat} {i : Nat} {x : U256} (h : evm.stack.val.getD i 0 = x) :
-    (opd i).eval (envOf (fun _ => false) evm 0) = x.toNat := by
+    (memOpd i).eval (envOf (fun _ => false) evm 0) = x.toNat := by
   rw [← h]; rfl
 
 theorem divCeil_eval (env : Env) {a : Expr} {n : Nat} (h : a.eval env = n) :
@@ -235,7 +232,7 @@ theorem divCeil_eval (env : Env) {a : Expr} {n : Nat} (h : a.eval env = n) :
 /-! ## The instructions -/
 
 theorem mstore_takes : TakesByAligned (mstoreStep (fork := fork) (Meter := Nat))
-    fun evm => (Expr.add (.num OPCODE_MSTORE_BASE) (.mem [(opd 0, .num 32)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (.num OPCODE_MSTORE_BASE) (.mem [(memOpd 0, .num 32)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨value, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -247,7 +244,7 @@ theorem mstore_takes : TakesByAligned (mstoreStep (fork := fork) (Meter := Nat))
   exact gas_add_mem hmod hc rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)
 
 theorem mstore8_takes : TakesByAligned (mstore8Step (fork := fork) (Meter := Nat))
-    fun evm => (Expr.add (.num OPCODE_MSTORE8_BASE) (.mem [(opd 0, .num 1)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (.num OPCODE_MSTORE8_BASE) (.mem [(memOpd 0, .num 1)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨value, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -259,7 +256,7 @@ theorem mstore8_takes : TakesByAligned (mstore8Step (fork := fork) (Meter := Nat
   exact gas_add_mem hmod hc rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)
 
 theorem mload_takes : TakesByAligned (mloadStep (fork := fork) (Meter := Nat))
-    fun evm => (Expr.add (.num OPCODE_MLOAD_BASE) (.mem [(opd 0, .num 32)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (.num OPCODE_MLOAD_BASE) (.mem [(memOpd 0, .num 32)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
@@ -272,8 +269,8 @@ theorem mload_takes : TakesByAligned (mloadStep (fork := fork) (Meter := Nat))
   exact gas_add_mem hmod hc rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)
 
 theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter := Nat))
-    fun evm => (Expr.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (opd 1))
-      (.mem [(opd 0, opd 1)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (memOpd 1))
+      (.mem [(memOpd 0, memOpd 1)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨size, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -284,7 +281,7 @@ theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter :=
   rw [popWord_memory h2, popWord_memory h1, popWord_gas h2, popWord_gas h1] at hc
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
-  have hsize : (opd 1).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2])
+  have hsize : (memOpd 1).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2])
   rw [show (advance e4).gas = e4.gas from rfl, pushWord_gas h4]
   refine gas_add_mem hmod hc ?_
     (.cons ⟨operand_eval (by simp [hs1]), hsize⟩ .nil)
@@ -293,8 +290,8 @@ theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter :=
 
 theorem copyToMemory_takes {base : Nat} {source : Evm fork Nat → ByteArray} :
     TakesByAligned (fun evm => copyToMemory (fork := fork) (Meter := Nat) base (source evm) evm)
-    fun evm => (Expr.add (perWord base OPCODE_COPY_PER_WORD (opd 2))
-      (.mem [(opd 0, opd 2)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (perWord base OPCODE_COPY_PER_WORD (memOpd 2))
+      (.mem [(memOpd 0, memOpd 2)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨offset, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -307,15 +304,15 @@ theorem copyToMemory_takes {base : Nat} {source : Evm fork Nat → ByteArray} :
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
   have hs3 := popWord_stack h3
-  have hsize : (opd 2).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2, hs3])
+  have hsize : (memOpd 2).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2, hs3])
   refine gas_add_mem hmod hc ?_
     (.cons ⟨operand_eval (by simp [hs1]), hsize⟩ .nil)
   rw [eval_add, eval_num, eval_mul, eval_num, divCeil_eval _ hsize]
   simp only [Int.natCast_add, Int.natCast_mul]
 
 theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Nat))
-    fun evm => (Expr.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (opd 2))
-      (.mem [(opd 1, opd 2), (opd 0, opd 2)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (memOpd 2))
+      (.mem [(memOpd 1, memOpd 2), (memOpd 0, memOpd 2)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨dest, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨src, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -328,7 +325,7 @@ theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Nat))
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
   have hs3 := popWord_stack h3
-  have hlen : (opd 2).eval (envOf (fun _ => false) evm 0) = len.toNat := operand_eval (by simp [hs1, hs2, hs3])
+  have hlen : (memOpd 2).eval (envOf (fun _ => false) evm 0) = len.toNat := operand_eval (by simp [hs1, hs2, hs3])
   refine gas_add_mem hmod hc ?_
     (.cons ⟨operand_eval (by simp [hs1, hs2]), hlen⟩
       (.cons ⟨operand_eval (by simp [hs1]), hlen⟩ .nil))
@@ -336,8 +333,8 @@ theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Nat))
   simp only [Int.natCast_add, Int.natCast_mul]
 
 theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork) (Meter := Nat))
-    fun evm => (Expr.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (opd 2))
-      (.mem [(opd 0, opd 2)])).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (memOpd 2))
+      (.mem [(memOpd 0, memOpd 2)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨offset, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -354,7 +351,7 @@ theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork)
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
   have hs3 := popWord_stack h3
-  have hsize : (opd 2).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2, hs3])
+  have hsize : (memOpd 2).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2, hs3])
   refine gas_add_mem hmod hc ?_
     (.cons ⟨operand_eval (by simp [hs1]), hsize⟩ .nil)
   rw [eval_add, eval_num, eval_mul, eval_num, divCeil_eval _ hsize]
@@ -362,7 +359,7 @@ theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork)
 
 theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := Nat) n)
     fun evm => (Expr.add (.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
-      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (opd 1))) (.mem [(opd 0, opd 1)])).eval
+      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (memOpd 1))) (.mem [(memOpd 0, memOpd 1)])).eval
         (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
@@ -379,7 +376,7 @@ theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := N
   rw [hm3, popWord_memory h2, popWord_memory h1, hg3, popWord_gas h2, popWord_gas h1] at hc
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
-  have hsize : (opd 1).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2])
+  have hsize : (memOpd 1).eval (envOf (fun _ => false) evm 0) = size.toNat := operand_eval (by simp [hs1, hs2])
   refine gas_add_mem hmod hc ?_
     (.cons ⟨operand_eval (by simp [hs1]), hsize⟩ .nil)
   have hsize' : ((envOf (fun _ => false) evm 0 (.operand 1) : Nat) : Int) = size.toNat := hsize
@@ -390,7 +387,7 @@ theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := N
   omega
 
 theorem haltWithOutput_takes : TakesByAligned (haltWithOutput (fork := fork) (Meter := Nat))
-    fun evm => (Expr.mem [(opd 0, opd 1)]).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.mem [(memOpd 0, memOpd 1)]).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨size, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -404,7 +401,7 @@ theorem haltWithOutput_takes : TakesByAligned (haltWithOutput (fork := fork) (Me
     (.cons ⟨operand_eval (by simp [hs1]), operand_eval (by simp [hs1, hs2])⟩ .nil)
 
 theorem revert_takes : TakesByAligned (revertStep (fork := fork) (Meter := Nat))
-    fun evm => (Expr.mem [(opd 0, opd 1)]).eval (envOf (fun _ => false) evm 0) := by
+    fun evm => (Expr.mem [(memOpd 0, memOpd 1)]).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   cases h
@@ -470,7 +467,7 @@ theorem stack_three {evm : Evm fork Nat} (h : 3 ≤ evm.stack.val.length) :
   exact ⟨a, b, c, rest, rfl⟩
 
 theorem mstore_fails : FailsIff (mstoreStep (fork := fork) (Meter := Nat)) 2
-    (.add (.num OPCODE_MSTORE_BASE) (.mem [(opd 0, .num 32)])) (.num 0) := by
+    (.add (.num OPCODE_MSTORE_BASE) (.mem [(memOpd 0, .num 32)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
   rw [eval_add_mem (ranges' := [(a, 32)]) hmod rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)]
@@ -482,7 +479,7 @@ theorem mstore_fails : FailsIff (mstoreStep (fork := fork) (Meter := Nat)) 2
   split_ifs <;> simp <;> omega
 
 theorem mstore8_fails : FailsIff (mstore8Step (fork := fork) (Meter := Nat)) 2
-    (.add (.num OPCODE_MSTORE8_BASE) (.mem [(opd 0, .num 1)])) (.num 0) := by
+    (.add (.num OPCODE_MSTORE8_BASE) (.mem [(memOpd 0, .num 1)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
   rw [eval_add_mem (ranges' := [(a, 1)]) hmod rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)]
@@ -494,7 +491,7 @@ theorem mstore8_fails : FailsIff (mstore8Step (fork := fork) (Meter := Nat)) 2
   split_ifs <;> simp <;> omega
 
 theorem mload_fails : FailsIff (mloadStep (fork := fork) (Meter := Nat)) 1
-    (.add (.num OPCODE_MLOAD_BASE) (.mem [(opd 0, .num 32)])) (.num 0) := by
+    (.add (.num OPCODE_MLOAD_BASE) (.mem [(memOpd 0, .num 32)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, rest, hs⟩ : ∃ a rest, evm.stack.val = a :: rest := by
     rcases hs : evm.stack.val with _ | ⟨a, rest⟩ <;> simp [hs] at hlen
@@ -510,11 +507,11 @@ theorem mload_fails : FailsIff (mloadStep (fork := fork) (Meter := Nat)) 1
   split_ifs <;> simp [this] <;> omega
 
 theorem keccak256_fails : FailsIff (keccak256Step (fork := fork) (Meter := Nat)) 2
-    (.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (opd 1)) (.mem [(opd 0, opd 1)]))
+    (.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (memOpd 1)) (.mem [(memOpd 0, memOpd 1)]))
     (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
-  have hb : (opd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
+  have hb : (memOpd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
   rw [eval_add_mem (ranges' := [(a, b)]) hmod (perWord_eval _ hb)
     (.cons ⟨operand_eval (by simp [hs]), hb⟩ .nil)]
   rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
@@ -529,10 +526,10 @@ theorem keccak256_fails : FailsIff (keccak256Step (fork := fork) (Meter := Nat))
 
 theorem copyToMemory_fails {base : Nat} {source : Evm fork Nat → ByteArray} :
     FailsIff (fun evm => copyToMemory (fork := fork) (Meter := Nat) base (source evm) evm) 3
-    (.add (perWord base OPCODE_COPY_PER_WORD (opd 2)) (.mem [(opd 0, opd 2)])) (.num 0) := by
+    (.add (perWord base OPCODE_COPY_PER_WORD (memOpd 2)) (.mem [(memOpd 0, memOpd 2)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
-  have hc : (opd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
+  have hc : (memOpd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
   rw [eval_add_mem (ranges' := [(a, c)]) hmod (perWord_eval _ hc)
     (.cons ⟨operand_eval (by simp [hs]), hc⟩ .nil)]
   generalize source evm = src
@@ -544,11 +541,11 @@ theorem copyToMemory_fails {base : Nat} {source : Evm fork Nat → ByteArray} :
   split_ifs <;> simp <;> omega
 
 theorem mcopy_fails : FailsIff (mcopyStep (fork := fork) (Meter := Nat)) 3
-    (.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (opd 2))
-      (.mem [(opd 1, opd 2), (opd 0, opd 2)])) (.num 0) := by
+    (.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (memOpd 2))
+      (.mem [(memOpd 1, memOpd 2), (memOpd 0, memOpd 2)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
-  have hc : (opd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
+  have hc : (memOpd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
   rw [eval_add_mem (ranges' := [(b, c), (a, c)]) hmod (perWord_eval _ hc)
     (.cons ⟨operand_eval (by simp [hs]), hc⟩ (.cons ⟨operand_eval (by simp [hs]), hc⟩ .nil))]
   rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
@@ -559,15 +556,15 @@ theorem mcopy_fails : FailsIff (mcopyStep (fork := fork) (Meter := Nat)) 3
   split_ifs <;> simp <;> omega
 
 theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Meter := Nat)) 3
-    (.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (opd 2))
-      (.mem [(opd 0, opd 2)])) (.lt (.term .returndatasize) (.add (opd 1) (opd 2))) := by
+    (.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (memOpd 2))
+      (.mem [(memOpd 0, memOpd 2)])) (.lt (.term .returndatasize) (.add (memOpd 1) (memOpd 2))) := by
   intro evm hmod hlen
   obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
-  have hc : (opd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
-  have hb : (opd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
+  have hc : (memOpd 2).eval (envOf (fun _ => false) evm 0) = c.toNat := operand_eval (by simp [hs])
+  have hb : (memOpd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
   rw [eval_add_mem (ranges' := [(a, c)]) hmod (perWord_eval _ hc)
     (.cons ⟨operand_eval (by simp [hs]), hc⟩ .nil)]
-  have hcond : (Expr.lt (.term .returndatasize) (.add (opd 1) (opd 2))).eval
+  have hcond : (Expr.lt (.term .returndatasize) (.add (memOpd 1) (memOpd 2))).eval
       (envOf (fun _ => false) evm 0) = ofBool (decide ((evm.returnData.size : Int) < b.toNat + c.toNat)) := by
     rw [eval_lt, eval_add, hb, hc]; rfl
   rw [hcond]
@@ -580,7 +577,7 @@ theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Mete
   by_cases hr : rd.size < b.toNat + c.toNat <;> split_ifs <;> simp [hr] <;> omega
 
 theorem haltWithOutput_fails : FailsIff (haltWithOutput (fork := fork) (Meter := Nat)) 2
-    (.mem [(opd 0, opd 1)]) (.num 0) := by
+    (.mem [(memOpd 0, memOpd 1)]) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
   rw [mem_eval (ranges' := [(a, b)]) _
@@ -593,7 +590,7 @@ theorem haltWithOutput_fails : FailsIff (haltWithOutput (fork := fork) (Meter :=
   split_ifs <;> simp <;> omega
 
 theorem revert_fails : FailsIff (revertStep (fork := fork) (Meter := Nat)) 2
-    (.mem [(opd 0, opd 1)]) (.num 0) := by
+    (.mem [(memOpd 0, memOpd 1)]) (.num 0) := by
   intro evm hmod hlen
   rw [← haltWithOutput_fails evm hmod hlen]
   simp only [revertStep, bind, Except.bind]
@@ -623,12 +620,12 @@ theorem popTopics_ok (n : Nat) : ∀ (evm : Evm fork Nat), n ≤ evm.stack.val.l
 
 theorem log_fails {n : Nat} : FailsIff (logStep (fork := fork) (Meter := Nat) n) (n + 2)
     (.add (.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
-      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (opd 1))) (.mem [(opd 0, opd 1)])) (.term .static) := by
+      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (memOpd 1))) (.mem [(memOpd 0, memOpd 1)])) (.term .static) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two (by omega : 2 ≤ evm.stack.val.length)
-  have hb : (opd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
+  have hb : (memOpd 1).eval (envOf (fun _ => false) evm 0) = b.toNat := operand_eval (by simp [hs])
   have hbase : (Expr.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
-      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (opd 1))).eval (envOf (fun _ => false) evm 0) =
+      (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (memOpd 1))).eval (envOf (fun _ => false) evm 0) =
       (logCost n b : Nat) := by
     have hb' : ((envOf (fun _ => false) evm 0 (.operand 1) : Nat) : Int) = b.toNat := hb
     simp only [eval_add, eval_mul, eval_num, logCost, Int.natCast_add, Int.natCast_mul]

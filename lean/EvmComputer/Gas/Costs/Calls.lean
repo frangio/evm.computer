@@ -1,7 +1,9 @@
-import EvmComputer.Gas.Steps
-import EvmComputer.Operands
+module
+
+public import EvmComputer.Gas.Steps
+public import EvmComputer.Operands
 import EthLib.Base.Proofs.Address
-import EvmComputer.Gas.Costs.Memory
+public import EvmComputer.Gas.Costs.Memory
 
 /-!
 # Costs of the calls and the creations
@@ -19,6 +21,8 @@ cold after the address joined the accessed set: an account that delegates to its
 access for its delegate. So the price of a cold delegate asks that the delegate is not the address
 that the `address` operand names.
 -/
+
+@[expose] public section
 
 namespace EvmComputer.Gas
 

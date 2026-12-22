@@ -1,11 +1,13 @@
-import EvmComputer.Gas.Costs.Fixed
-import EvmComputer.Gas.Costs.Memory
-import EvmComputer.Gas.Costs.State
-import EvmComputer.Gas.Costs.Calls
-import EvmComputer.Gas.Costs.FixedRange
-import EvmComputer.Gas.Costs.MemoryRange
-import EvmComputer.Gas.Costs.StateRange
-import EvmComputer.Gas.Costs.CallsRange
+module
+
+public import EvmComputer.Gas.Costs.Fixed
+public import EvmComputer.Gas.Costs.Memory
+public import EvmComputer.Gas.Costs.State
+public import EvmComputer.Gas.Costs.Calls
+public import EvmComputer.Gas.Costs.FixedRange
+public import EvmComputer.Gas.Costs.MemoryRange
+public import EvmComputer.Gas.Costs.StateRange
+public import EvmComputer.Gas.Costs.CallsRange
 
 /-!
 # Gas
@@ -14,6 +16,8 @@ The gas formula of each opcode at each fork before Glamsterdam, from the four gr
 proofs that EthLib's interpreter pays it (`gasCost_means`) and that it names only the opcode's operands
 (`gasCost_wellFormed`). An opcode with no formula yet has none.
 -/
+
+public section
 
 namespace EvmComputer.Gas
 
