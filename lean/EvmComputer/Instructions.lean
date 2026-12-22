@@ -2,6 +2,7 @@ import Lean.Elab.BuiltinNotation
 import EthLib.Execution.Evm.Op
 import EthLib.Execution.Proofs.Evm.Op
 import EthLib.Base.Hex
+import EvmComputer.Instructions.Data
 import EvmComputer.Gas
 import EvmComputer.Gas.Parse
 import EvmComputer.Gas.Wasm
@@ -28,84 +29,52 @@ open EthLib.Base (Fork byteHexDigits hexBytes?)
 open EthLib.Execution.Evm (Op)
 open Gas (Expr gasCost)
 
-/-- Every opcode, in the order of its byte: each byte that EthLib decodes. -/
-def all : List Op := (List.range 256).filterMap fun b => Op.decode (UInt8.ofNat b)
-
-/-- The uppercase mnemonic of an opcode, such as `PUSH1`.
-
-It is the name of the constructor, read when this file compiles, followed by the number that the mnemonic gives to a family:
-PUSH0 to PUSH32, DUP1 to DUP16, SWAP1 to SWAP16 and LOG0 to LOG4. -/
-def mnemonic (op : Op) : String :=
-  -- The names of `Op`'s constructors in uppercase, in order, so `Op.«return»` gives `RETURN`.
-  let names : List String := by_elab do
-    let .inductInfo info ← Lean.getConstInfo ``Op | throwError "Op is not an inductive type"
-    return Lean.toExpr (info.ctors.map (·.getString!.toUpper))
-  let base := names.getD op.ctorIdx ""
-  match op with
-  | .push n => s!"{base}{n.val}"
-  | .dup n => s!"{base}{n.val + 1}"
-  | .swap n => s!"{base}{n.val + 1}"
-  | .log n => s!"{base}{n.val}"
-  | _ => base
-
-/-- A byte as two uppercase hex digits, such as `5F`: EthLib's digits, in uppercase. -/
-def hex (b : UInt8) : String := String.ofList ((byteHexDigits b).map Char.toUpper)
-
-/-- A fork as the site shows it: EthLib's name of the fork, capitalized, such as `Shapella`. -/
-def forkName (f : Fork) : String := f.name.capitalize
-
-/-- One instruction as the site shows it, with each field as the JSON writes it. -/
-structure Entry where
-  code : String
-  name : String
-  fork : String
-  /-- The names of the operands, top first, or none when their number depends on an
-  immediate byte. -/
-  inputs : Option (List String)
-  /-- The texts of the words it leaves, top first, or none when `inputs` is none. -/
-  outputs : Option (List String)
-  /-- The text of the gas formula, or `?` when the opcode has none yet. -/
-  gas : String
-  /-- The inputs of the gas formula, in the order its calculator function takes them, each as
-  its text and whether it is a fact; none when the opcode has no formula. -/
-  calculator : Option (List (String × Bool))
-  /-- The text of the gas the step needs to go on, and of the opcode's own error condition, or
-  none when not described yet. -/
-  halts : Option (String × String)
-  /-- The least gas of a step that goes on, and the greatest or none when some step takes at
-  least 2^64, not counting a child's gas; none when not known yet. -/
-  gasRange : Option (Nat × Option Nat)
-
-/-- The inputs of a formula as the calculator asks them: each term's text, and whether it is a
-fact. -/
-def calculatorInputs (op : Op) (names : List String) (g : Expr) : List (String × Bool) :=
-  (g.inputs (Gas.addressOperand op)).map fun i => (i.text names, i.isFact)
-
-/-- The entry of an opcode: EthLib's byte and fork, the mnemonic, and the gas formula. -/
-def entry (op : Op) : Entry :=
-  let names := (inputs op).getD []
-  { code := hex op.toByte, name := mnemonic op, fork := forkName op.since,
-    inputs := inputs op, outputs := outputs op,
-    gas := ((gasCost op).map (·.text names)).getD "?",
-    calculator := (gasCost op).map (calculatorInputs op names),
-    halts := (Gas.gasHalt op).map fun (need, cond) => (need.text names, cond.text names),
-    gasRange := Gas.gasRange op }
-
-/-- The entries that the exporter writes, one per opcode. -/
-def entries : List Entry := all.map entry
-
 /-- EthLib's hex reader reads the code of a byte back as that byte,
 and the code has only digits and uppercase letters. -/
 theorem hex_spec (b : UInt8) :
     hexBytes? (hex b).toList = some ⟨#[b]⟩ ∧ (hex b).toList.all (fun c => c.isDigit || c.isUpper) := by
-  -- Check each of the 256 bytes.
-  have all : ∀ n : Fin 256, hexBytes? (hex (UInt8.ofNat n)).toList = some ⟨#[UInt8.ofNat n]⟩ ∧
-      (hex (UInt8.ofNat n)).toList.all (fun c => c.isDigit || c.isUpper) := by
+  have digit_ok : ∀ n : Fin 16,
+      EthLib.Base.hexValue? (EthLib.Base.hexDigitChar n).toUpper = some (UInt8.ofNat n.val) ∧
+      ((EthLib.Base.hexDigitChar n).toUpper.isDigit || (EthLib.Base.hexDigitChar n).toUpper.isUpper) = true := by
     decide +kernel
-  simpa using all ⟨b.toNat, b.toNat_lt⟩
+  let hi : Fin 16 := ⟨b.toNat / 16, by have := b.toNat_lt; omega⟩
+  let lo : Fin 16 := ⟨b.toNat % 16, by omega⟩
+  have hlist : (hex b).toList =
+      [(EthLib.Base.hexDigitChar hi).toUpper, (EthLib.Base.hexDigitChar lo).toUpper] := by
+    simp [hex, byteHexDigits, hi, lo]
+  rw [hlist]
+  have ⟨hhi_v, hhi_c⟩ := digit_ok hi
+  have ⟨hlo_v, hlo_c⟩ := digit_ok lo
+  refine ⟨?_, by simp only [List.all_cons, List.all_nil, Bool.and_true, hhi_c, hlo_c]⟩
+  simp only [hexBytes?, EthLib.Base.hexBytesFrom?, hhi_v, hlo_v]
+  change some (ByteArray.empty.push (16 * UInt8.ofNat hi.val + UInt8.ofNat lo.val)) = some ⟨#[b]⟩
+  have hb : 16 * UInt8.ofNat hi.val + UInt8.ofNat lo.val = b := by
+    apply UInt8.toNat_inj.mp
+    change (16 * (b.toNat / 16 % 256) % 256 + b.toNat % 16 % 256) % 256 = b.toNat
+    have := b.toNat_lt
+    omega
+  rw [hb]
+  rfl
+
+private theorem decapitalize_capitalize {s : String}
+    (h : ((s.toList.head?.map fun c => c.toUpper.toLower == c).getD true) = true) :
+    s.capitalize.decapitalize = s := by
+  apply String.toList_inj.mp
+  cases hs : s.toList with
+  | nil =>
+    simp only [String.capitalize, String.decapitalize, String.Pos.Raw.set, String.Pos.Raw.get,
+      String.toList_ofList, hs, String.Pos.Raw.utf8SetAux]
+  | cons c cs =>
+    simp only [hs, List.head?_cons, Option.map_some, Option.getD_some, beq_iff_eq] at h
+    simp only [String.capitalize, String.decapitalize, String.Pos.Raw.set, String.Pos.Raw.get,
+      String.toList_ofList, hs, String.Pos.Raw.utf8GetAux, String.Pos.Raw.utf8SetAux,
+      ↓reduceIte, h]
 
 /-- EthLib's lookup of a fork by its name reads the shown name back, once uncapitalized. -/
 theorem forkName_spec (f : Fork) : Fork.ofName? (forkName f).decapitalize = some f := by
+  have hdecap : (forkName f).decapitalize = f.name :=
+    decapitalize_capitalize (by cases f <;> decide +kernel)
+  rw [hdecap]
   cases f <;> decide +kernel
 
 /-- The list is exhaustive: it holds every opcode. -/
@@ -113,8 +82,33 @@ theorem mem_all (op : Op) : op ∈ all :=
   List.mem_filterMap.mpr ⟨op.toByte.toNat, List.mem_range.mpr op.toByte.toNat_lt,
     by simp [Op.decode_toByte]⟩
 
+private theorem nodup_filterMap {α β : Type} {f : α → Option β} {l : List α}
+    (hl : l.Nodup) (hinj : ∀ a₁ a₂ b, a₁ ∈ l → a₂ ∈ l → f a₁ = some b → f a₂ = some b → a₁ = a₂) :
+    (l.filterMap f).Nodup := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    have ⟨hna, hnl⟩ := List.nodup_cons.mp hl
+    cases hf : f a with
+    | none =>
+      simp only [List.filterMap_cons_none hf]
+      exact ih hnl (fun a₁ a₂ b h1 h2 => hinj a₁ a₂ b (.tail _ h1) (.tail _ h2))
+    | some b =>
+      simp only [List.filterMap_cons_some hf, List.nodup_cons]
+      refine ⟨fun hb => ?_, ih hnl (fun a₁ a₂ b' h1 h2 => hinj a₁ a₂ b' (.tail _ h1) (.tail _ h2))⟩
+      obtain ⟨a', ha', hfa'⟩ := List.mem_filterMap.mp hb
+      exact hna (hinj a a' b (.head _) (.tail _ ha') hf hfa' ▸ ha')
+
 /-- The list holds each opcode once. -/
-theorem all_nodup : all.Nodup := by decide +kernel
+theorem all_nodup : all.Nodup := by
+  refine nodup_filterMap List.nodup_range fun a₁ a₂ op h1 h2 hd1 hd2 => ?_
+  have h1' : a₁ < 256 := List.mem_range.mp h1
+  have h2' : a₂ < 256 := List.mem_range.mp h2
+  have heq : UInt8.ofNat a₁ = UInt8.ofNat a₂ :=
+    (Op.toByte_of_decode hd1).symm.trans (Op.toByte_of_decode hd2)
+  have hnat := congrArg UInt8.toNat heq
+  change a₁ % 256 = a₂ % 256 at hnat
+  omega
 
 /-- What an entry's gas fields mean: either the opcode has no formula yet, shown as `?`, or the
 gas is the text of a formula that EthLib's interpreter pays at `gasFork`, and the calculator asks
@@ -205,16 +199,74 @@ theorem entries_nodup : entries.Nodup :=
   List.Pairwise.map entry
     (fun x y ne eq => ne ((describes_entry x).unique (eq ▸ describes_entry y))) all_nodup
 
+private inductive MnemonicTree where
+  | leaf (v : Option Op)
+  | node (l r : MnemonicTree)
+
+private def MnemonicTree.get : MnemonicTree → Nat → Option Op
+  | .leaf v, _ => v
+  | .node l r, k => if k % 2 == 0 then l.get (k / 2) else r.get (k / 2)
+
+private def mnemonicHash (s : String) : Nat :=
+  s.toByteArray.data.toList.foldl (fun acc b => (acc * 31 + b.toNat) % 1048576) 0
+
+private def buildMnemonicTree (mkLeaf : Lean.Expr → Lean.Expr) (mkNone : Lean.Expr)
+    (mkSome : Lean.Expr → Lean.Expr) : Nat → List (Nat × Lean.Expr) → Lean.MetaM Lean.Expr
+  | _, [] => return mkLeaf mkNone
+  | _, [(_, e)] => return mkLeaf (mkSome e)
+  | 0, _ => throwError "hash collision in mnemonic_injective"
+  | fuel + 1, xs => do
+    let ls := xs.filterMap fun (h, e) => if h % 2 == 0 then some (h / 2, e) else none
+    let rs := xs.filterMap fun (h, e) => if h % 2 == 1 then some (h / 2, e) else none
+    return Lean.mkApp2 (Lean.mkConst ``MnemonicTree.node)
+      (← buildMnemonicTree mkLeaf mkNone mkSome fuel ls)
+      (← buildMnemonicTree mkLeaf mkNone mkSome fuel rs)
+
+private theorem mnemonic_injective : Function.Injective mnemonic := by
+  let tree : MnemonicTree := by_elab do
+    let .inductInfo info ← Lean.getConstInfo ``Op | throwError "Op is not an inductive type"
+    let mut items : List (Nat × Lean.Expr) := []
+    let hash (s : String) : Nat :=
+      s.toByteArray.data.toList.foldl (fun acc b => (acc * 31 + b.toNat) % 1048576) 0
+    let mkFin (n i : Nat) : Lean.MetaM Lean.Expr :=
+      Lean.Meta.mkAppM ``Fin.ofNat #[Lean.mkNatLit n, Lean.mkNatLit i]
+    for ctor in info.ctors do
+      let base := ctor.getString!.toUpper
+      if ctor == ``Op.push then
+        for i in List.range 33 do
+          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 33 i)
+          items := (hash s!"{base}{i}", e) :: items
+      else if ctor == ``Op.dup then
+        for i in List.range 16 do
+          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 16 i)
+          items := (hash s!"{base}{i + 1}", e) :: items
+      else if ctor == ``Op.swap then
+        for i in List.range 16 do
+          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 16 i)
+          items := (hash s!"{base}{i + 1}", e) :: items
+      else if ctor == ``Op.log then
+        for i in List.range 5 do
+          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 5 i)
+          items := (hash s!"{base}{i}", e) :: items
+      else
+        items := (hash base, Lean.mkConst ctor) :: items
+    let opTy := Lean.mkConst ``Op
+    let mkLeaf (e : Lean.Expr) := Lean.mkApp (Lean.mkConst ``MnemonicTree.leaf) e
+    let mkNone := Lean.mkApp (Lean.mkConst ``Option.none [.zero]) opTy
+    let mkSome (e : Lean.Expr) := Lean.mkApp2 (Lean.mkConst ``Option.some [.zero]) opTy e
+    buildMnemonicTree mkLeaf mkNone mkSome 20 items
+  have inv : ∀ op : Op, tree.get (mnemonicHash (mnemonic op)) = some op := by
+    intro op
+    cases op <;> first | (rename_i n; revert n; decide +kernel) | decide +kernel
+  intro a b h
+  exact Option.some.inj (by rw [← inv a, h, inv b])
+
 /-- No two entries share a name. -/
 theorem names_nodup : (entries.map Entry.name).Nodup := by
   rw [entries, List.map_map]
-  decide +kernel
+  exact List.Pairwise.map mnemonic (fun _ _ ne eq => ne (mnemonic_injective eq)) all_nodup
 
 /-! ## The calculator -/
-
-/-- The formulas that the calculator's module compiles, each named by its opcode's mnemonic. -/
-def gasFormulas : List (String × (Nat → Bool) × Expr) :=
-  all.filterMap fun op => (gasCost op).map (mnemonic op, Gas.addressOperand op, ·)
 
 /-- The calculator's module exports one function per formula, under its opcode's mnemonic. -/
 theorem gasFormulas_names_nodup : (gasFormulas.map (·.1)).Nodup := by
@@ -229,7 +281,7 @@ theorem gasFormulas_names_nodup : (gasFormulas.map (·.1)).Nodup := by
     induction l with
     | nil => simp
     | cons a l ih =>
-      cases h : gasCost a <;> simp [List.filterMap_cons, h, ih, List.Sublist.cons]
+      cases h : gasCost a <;> simp [h, ih, List.Sublist.cons]
   exact names.sublist (sub all)
 
 /-- An opcode's calculator function: the function that the module exports under the opcode's

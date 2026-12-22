@@ -19,11 +19,6 @@ namespace EvmComputer.Gas
 
 open EthLib.Execution.Evm (Op)
 
-/-- The gas formula of an opcode, from the first group that has one. -/
-def gasCost (op : Op) : Option Expr :=
-  (fixedCost op).orElse fun _ => (memoryCost op).orElse fun _ =>
-    (stateCost op).orElse fun _ => callCost op
-
 /-- An opcode's formula comes from one of the groups. -/
 theorem gasCost_cases {op : Op} {e : Expr} (h : gasCost op = some e) :
     fixedCost op = some e ∨ memoryCost op = some e ∨ stateCost op = some e ∨
@@ -49,12 +44,6 @@ theorem gasCost_wellFormed {op : Op} {e : Expr} (h : gasCost op = some e) :
   · exact stateCost_wellFormed h
   · exact callCost_wellFormed h
 
-/-- The gas an opcode needs to go on, and its own error condition, from the first group that has
-them. -/
-def gasHalt (op : Op) : Option (Expr × Expr) :=
-  (fixedHalt op).orElse fun _ => (memoryHalt op).orElse fun _ =>
-    (stateHalt op).orElse fun _ => callHalt op
-
 theorem gasHalt_cases {op : Op} {p : Expr × Expr} (h : gasHalt op = some p) :
     fixedHalt op = some p ∨ memoryHalt op = some p ∨ stateHalt op = some p ∨
       callHalt op = some p := by
@@ -79,11 +68,6 @@ theorem gasHalt_wellFormed {op : Op} {need cond : Expr} (h : gasHalt op = some (
   · exact memoryHalt_wellFormed h
   · exact stateHalt_wellFormed h
   · exact callHalt_wellFormed h
-
-/-- The least and greatest gas of an opcode, from the first group that has them. -/
-def gasRange (op : Op) : Option (Nat × Option Nat) :=
-  (fixedRange op).orElse fun _ => (memoryRange op).orElse fun _ =>
-    (stateRange op).orElse fun _ => callRange op
 
 /-- Each opcode's least and greatest gas hold of EthLib's interpreter at `gasFork`. -/
 theorem gasRange_spec {op : Op} {lo : Nat} {hi : Option Nat} (h : gasRange op = some (lo, hi)) :

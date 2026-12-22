@@ -3,6 +3,7 @@ import EthLib.Execution.Evm.OpTables
 import EthLib.Base.Except
 import EthLib.Execution.Proofs.Evm.Machine.Stack
 import EvmComputer.Gas.Expr
+import EvmComputer.Gas.Table
 
 /-!
 # What a gas cost means
@@ -53,12 +54,6 @@ def Fn.value (evm : Evm fork Nat) : Fn → Nat → Nat → Nat
   | .jumpdest, x, _ => bit (isValidJumpDest evm.validJumpDestinations x)
   | .coldSlot, a, k =>
     bit (keyOf k ∉ evm.substate.accessedStorageKeys.getD (addressOf a) ∅)
-
-/-- Which operands of an opcode are addresses: EthLib reads them by their low 160 bits. -/
-def addressOperand : Op → Nat → Bool
-  | .balance | .extcodesize | .extcodehash | .extcodecopy | .selfdestruct => (· == 0)
-  | .call | .callcode | .delegatecall | .staticcall => (· == 1)
-  | _ => fun _ => false
 
 /-- The value of a term in the frame before a step, where the step's child used `used` gas and
 `addr` says which operands are addresses. An address operand is the account it names: the low 160
@@ -165,9 +160,5 @@ def GasRange (fork : Fork) (op : Op) (lo : Nat) (hi : Option Nat) : Prop :=
     match hi with
     | some hi => (∀ evm c, Charges fork op evm c → c ≤ hi) ∧ ∃ evm, Charges fork op evm hi
     | none => ∃ evm c, Charges fork op evm c ∧ 2 ^ 64 ≤ c
-
-/-- The fork whose gas costs the site shows: Fusaka, the last fork before Glamsterdam that changes
-the EVM. BPO1 to BPO5 change only blob parameters. -/
-def gasFork : Fork := .fusaka
 
 end EvmComputer.Gas

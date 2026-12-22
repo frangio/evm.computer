@@ -21,14 +21,6 @@ open GasCosts
 
 namespace StateCosts
 
-/-- `100 + (2500 if cold(address))`, the price of an access to the account of the top operand. -/
-def accountAccess : Expr :=
-  .add (.num 100) (.ite (.num 2500) (.term (.app .cold (.operand 0))))
-
-/-- `100 + (2000 if cold(this, key))`, the price of SLOAD. -/
-def slotAccess : Expr :=
-  .add (.num 100) (.ite (.num 2000) (.term (.app2 .coldSlot .this (.operand 0))))
-
 /-! ## Frames -/
 
 /-- A pop changes only the stack. -/
@@ -177,21 +169,6 @@ These halt through `keepReads`, which turns an out-of-gas or a static write into
 succeeds with a halted frame of no gas. So they pay their cost only on a step that does not halt
 exceptionally, the steps that `Means` covers. -/
 
-/-- `original(key)`, `current(key)` and `value` of SSTORE. -/
-abbrev original : Expr := .term (.app .original (.operand 0))
-abbrev current : Expr := .term (.app .current (.operand 0))
-abbrev value : Expr := .term (.operand 1)
-
-/-- `100 + (2100 if cold(this, key)) + (19900 if original(key) = 0 ∧ current(key) = 0 ∧
-value ≠ 0) + (2800 if original(key) ≠ 0 ∧ original(key) = current(key) ∧ current(key) ≠ value)`,
-the price of SSTORE at Fusaka. -/
-def sstoreExpr : Expr :=
-  .add (.add (.add (.num 100) (.ite (.num 2100) (.term (.app2 .coldSlot .this (.operand 0)))))
-      (.ite (.num 19900) (.and (.and (.eq original (.num 0)) (.eq current (.num 0)))
-        (.ne value (.num 0)))))
-    (.ite (.num 2800) (.and (.and (.ne original (.num 0)) (.eq original current))
-      (.ne current value)))
-
 theorem sstoreCost_fusaka (o c n : U256) (b : Bool) :
     (sstoreCost .fusaka o c n b : Int) =
       100 + (if b then 2100 else 0) + (if o = 0 ∧ c = 0 ∧ n ≠ 0 then 19900 else 0) +
@@ -297,13 +274,6 @@ theorem sstoreStep_takes :
     rcases bind_error he with he | ⟨_, -, he⟩
     · exact absurd rfl (mapError_state he)
     · cases he
-
-/-- `5000 + (2600 if cold(address)) + (25000 if dead(address) ∧ balance(this) ≠ 0)`, the price of
-SELFDESTRUCT at Fusaka. -/
-def selfdestructExpr : Expr :=
-  .add (.add (.num 5000) (.ite (.num 2600) (.term (.app .cold (.operand 0)))))
-    (.ite (.num 25000) (.and (.term (.app .dead (.operand 0)))
-      (.ne (.term (.app .balance .this)) (.num 0))))
 
 theorem isAccountAlive_recordAccountRead (tx : EthLib.Execution.State.TransactionState)
     (a b : Address) : (tx.recordAccountRead a).isAccountAlive b = tx.isAccountAlive b := rfl
@@ -423,12 +393,6 @@ theorem copy_eval (n : Nat) :
   simp only [OPCODE_COPY_PER_WORD, wordCount, ceil32, WORD_BYTES]
   by_cases h : n % 32 = 0 <;> simp only [h, ↓reduceIte] <;> omega
 
-/-- `100 + (2500 if cold(address)) + 3 × ⌈size / 32⌉ + mem(destOffset, size)`, the price of
-EXTCODECOPY at Fusaka. -/
-def extcodecopyExpr : Expr :=
-  .add (.add accountAccess (.mul (.num 3) (.divCeil (.term (.operand 3)) (.num 32))))
-    (.mem [(.term (.operand 1), .term (.operand 3))])
-
 /-- The value of `extcodecopyExpr` is EthLib's price, in a frame whose memory is whole words. -/
 theorem extcodecopy_eval {evm : Evm .fusaka Nat} {w start offset size : U256} {rest : List U256}
     (hm : evm.memory.size % 32 = 0) (hs : evm.stack.val = w :: start :: offset :: size :: rest) :
@@ -509,15 +473,6 @@ end StateCosts
 /-! ## The costs -/
 
 open StateCosts
-
-/-- The gas cost of an opcode that reads an account or storage, at Fusaka. -/
-def stateCost : Op → Option Expr
-  | .balance | .extcodesize | .extcodehash => some accountAccess
-  | .extcodecopy => some extcodecopyExpr
-  | .sload => some slotAccess
-  | .sstore => some sstoreExpr
-  | .selfdestruct => some selfdestructExpr
-  | _ => none
 
 theorem stateCost_means {op : Op} {e : Expr} (h : stateCost op = some e) : Means gasFork op e := by
   cases op <;> simp only [stateCost, Option.some.injEq, reduceCtorEq] at h <;> subst h
@@ -742,13 +697,6 @@ theorem sstoreStateGas_fusaka (o c n : U256) : sstoreStateGas .fusaka o c n = 0 
 theorem selfdestructStateGas_fusaka (b : Bool) : selfdestructStateGas .fusaka b = 0 := by
   simp [selfdestructStateGas, show ¬Fork.glamsterdam ≤ Fork.fusaka by decide]
 
-/-- `gasleft ≤ 2300 ∨ static`: SSTORE's own error condition, the stipend check of EIP-2200 and
-the static check of EIP-214. -/
-def sstoreCond : Expr := .or (.le (.term .gasleft) (.num 2300)) (.term .static)
-
-/-- `static`: SELFDESTRUCT's own error condition, the static check of EIP-214. -/
-def selfdestructCond : Expr := .term .static
-
 theorem sstoreCond_eval (evm : Evm .fusaka Nat) :
     sstoreCond.eval (envOf (addressOperand .sstore) evm 0) = 0 ↔
       2300 < evm.gas ∧ evm.message.isStatic = false := by
@@ -923,16 +871,6 @@ theorem selfdestructStep_clean (evm : Evm .fusaka Nat) (ht : 1 ≤ evm.stack.val
 end StateCosts
 
 /-! ## The error conditions -/
-
-/-- The gas that an opcode that reads an account or storage needs to go on, its gas cost, and its
-own error condition, at Fusaka. -/
-def stateHalt : Op → Option (Expr × Expr)
-  | .balance | .extcodesize | .extcodehash => some (accountAccess, .num 0)
-  | .extcodecopy => some (extcodecopyExpr, .num 0)
-  | .sload => some (slotAccess, .num 0)
-  | .sstore => some (sstoreExpr, sstoreCond)
-  | .selfdestruct => some (selfdestructExpr, selfdestructCond)
-  | _ => none
 
 /-- Each opcode of `stateHalt` halts exactly when its gas is short or its condition holds. -/
 theorem stateHalt_iff {op : Op} {need cond : Expr} (h : stateHalt op = some (need, cond)) :

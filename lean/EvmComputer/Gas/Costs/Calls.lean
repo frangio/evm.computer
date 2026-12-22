@@ -1,7 +1,6 @@
 import EvmComputer.Gas.Steps
 import EvmComputer.Operands
 import EthLib.Base.Proofs.Address
-import Mathlib.Tactic.NormNum
 import EvmComputer.Gas.Costs.Memory
 
 /-!
@@ -65,12 +64,13 @@ theorem popCallOperands_frame {kind : CallKind} {evm after : Evm fork Meter} {ca
     obtain ⟨rfl, rfl⟩ := h3
     refine ⟨s7, a, rfl, rfl, fun _ => rfl, ?_⟩
     simp only [List.nil_append, ite_false, Bool.false_eq_true]
-    simp_all
+    rw [hs1, hs2, hs4, hs5, hs6, hs7]
   · simp only [hk, ite_true] at h3
     obtain ⟨s3, rfl, hs3⟩ := popWord_frame h3
     refine ⟨s7, a, rfl, rfl, ?_, ?_⟩
     · intro h; cases h
-    · simp_all
+    · simp only [ite_true, List.cons_append, List.nil_append]
+      rw [hs1, hs2, hs3, hs4, hs5, hs6, hs7]
 
 /-! ## The parts of a call at Fusaka -/
 
@@ -377,18 +377,6 @@ theorem toNat_toAddressMasked (w : U256) : (toAddressMasked w).toNat = w.toNat %
 
 /-! ## The formulas -/
 
-/-- The `i`th operand. -/
-abbrev opd (i : Nat) : Expr := .term (.operand i)
-
-/-- The `address` operand of a call. -/
-abbrev addressT : Term := .operand 1
-
-/-- Which operands of a call are addresses: `address`, the second. -/
-def callAddr : Nat → Bool := (· == 1)
-
-/-- No operand of a creation is an address. -/
-def noAddr : Nat → Bool := fun _ => false
-
 theorem value_app {addr : Nat → Bool} {evm : Evm .fusaka Nat} {used : Nat} {f : Fn} {a : Term} :
     Term.value addr evm used (.app f a) = f.value evm (Term.value addr evm used a) 0 := rfl
 
@@ -399,41 +387,13 @@ theorem value_callAddr_ne {evm : Evm .fusaka Nat} {used i : Nat} (h : i ≠ 1) :
     Term.value callAddr evm used (.operand i) = (evm.stack.val.getD i 0).toNat := by
   simp [Term.value, callAddr, h]
 
-/-- The ranges of memory of a call: the input, then the output. -/
-def callRanges (kind : CallKind) : List (Expr × Expr) :=
-  let i := if kind.sendsValue then 3 else 2
-  [(opd i, opd (i + 1)), (opd (i + 2), opd (i + 3))]
+theorem eval_add {env : Env} {a b : Expr} : (Expr.add a b).eval env = a.eval env + b.eval env := rfl
 
-/-- What a call of kind `kind` charges before it can go on: its formula without `used` and without
-the stipend that its callee gets back. -/
-def callNeed (kind : CallKind) : Expr :=
-  let nz : Expr := .ne (opd 2) (.num 0)
-  let base : Expr := .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
-  let base : Expr := if kind.sendsValue then .add base (.ite (.num 9000) nz) else base
-  let base : Expr := if kind = .call then
-    .add base (.ite (.num 25000) (.and nz (.term (.app .dead addressT)))) else base
-  let delegated : Expr := .term (.app .delegated addressT)
-  let base : Expr := .add (.add base (.ite (.num 100) delegated))
-    (.ite (.num 2500) (.and (.and delegated (.term (.app .cold (.app .delegate addressT))))
-      (.ne (.term (.app .delegate addressT)) (.term addressT))))
-  .add base (.mem (callRanges kind))
+theorem eval_sub {env : Env} {a b : Expr} : (Expr.sub a b).eval env = a.eval env - b.eval env := rfl
 
-/-- The cost of a call of kind `kind` at Fusaka. -/
-def callExpr (kind : CallKind) : Expr :=
-  let total : Expr := .add (callNeed kind) (.term .used)
-  if kind.sendsValue then .sub total (.ite (.num 2300) (.ne (opd 2) (.num 0))) else total
+theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 
-theorem eval_add {env : Env} {a b : Expr} : (Expr.add a b).eval env = a.eval env + b.eval env := by
-  simp [Expr.eval]
-
-theorem eval_sub {env : Env} {a b : Expr} : (Expr.sub a b).eval env = a.eval env - b.eval env := by
-  simp [Expr.eval]
-
-theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := by
-  simp [Expr.eval]
-
-theorem eval_used {env : Env} : (Expr.term .used).eval env = env .used := by
-  simp [Expr.eval]
+theorem eval_used {env : Env} : (Expr.term .used).eval env = env .used := rfl
 
 theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOperands} {s : Stack}
     {w : U256} {used : Nat} {growth : Int}
@@ -480,16 +440,11 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
           (call.address = d ∨ d ∈ evm.substate.accessedAddresses) := by
         rw [Std.ExtTreeSet.mem_insert, Std.LawfulEqCmp.compare_eq_iff_eq]
       by_cases h1 : d ∈ evm.substate.accessedAddresses <;> by_cases h2 : d = call.address
-      · simp only [hins, h1, h2, or_true, not_true_eq_false, decide_false, ofBool]
-        norm_num
-      · simp only [hins, h1, or_true, not_true_eq_false, decide_false, ofBool]
-        norm_num
-      · subst h2; simp only [hins, h1, true_or, not_true_eq_false, decide_false, ofBool]
-        norm_num
-      · have h2' : ¬ call.address = d := fun h => h2 h.symm
-        have h3 : (d.toNat : Int) ≠ (call.address.toNat : Int) := hne.mpr h2
-        simp only [hins, h1, h2', false_or, not_false_eq_true, decide_true, ofBool, h3]
-        norm_num [h2]
+      · subst h2; simp [hins, h1, ofBool]
+      · simp [hins, h1, ofBool]
+      · subst h2; simp [hins, h1, ofBool]
+      · have h2' : call.address ≠ d := Ne.symm h2
+        simp [hins, h1, h2', hne.mpr h2, ofBool]
   have hcold : (Expr.ite (.num 2500) (.term (.app .cold addressT))).eval (envOf callAddr evm used) + 100 =
       callBaseCost .fusaka (decide (call.address ∉ evm.substate.accessedAddresses)) := by
     simp only [Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this,
@@ -501,13 +456,13 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
       if kind.sendsValue then (callValueCost .fusaka call.value : Int) else 9000 *
         (if (evm.stack.val.getD 2 0).toNat ≠ 0 then 1 else 0) := by
     cases hk : kind.sendsValue
-    · simp [Expr.eval, envOf, hv2', ofBool]
+    · simp [Expr.eval, envOf, hv2', ofBool]; split_ifs <;> rfl
     · simp only [Expr.eval, envOf, hv2', hv2 hk, callValueCost_fusaka, ofBool]
       by_cases h : call.value = 0
       · simp [h]
       · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
         have h0 : call.value ≠ 0#256 := h
-        simp [h0, this]
+        simp [h0]; omega
   have hstip : kind.sendsValue = true →
       (Expr.ite (.num 2300) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
         (stipendOf call.value : Int) := by
@@ -563,14 +518,6 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
 theorem none_orElse {α : Type} {b : Option α} : (none <|> b) = b := rfl
 
 theorem some_orElse {α : Type} {a : α} {b : Option α} : (some a <|> b) = some a := rfl
-
-/-- The kind of call of an opcode. -/
-def callKind : Op → Option CallKind
-  | .call => some .call
-  | .callcode => some .callcode
-  | .delegatecall => some .delegatecall
-  | .staticcall => some .staticcall
-  | _ => none
 
 theorem step_call {evm : Evm .fusaka Nat} {op : Op} {kind : CallKind}
     (hpc : evm.pc < evm.code.size) (hop : Op.ofByte .fusaka evm.code[evm.pc] = some op)
@@ -833,16 +780,6 @@ theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
     · cases pushWord_error he
     · cases he
 
-/-- What a creation charges before it can go on: its formula without `used`. -/
-def createNeed (create2 : Bool) : Expr :=
-  let words : Expr := .divCeil (opd 2) (.num 32)
-  let base : Expr := .add (.num 32000) (.mul (.num 2) words)
-  let base : Expr := if create2 then .add base (.mul (.num 6) words) else base
-  .add base (.mem [(opd 1, opd 2)])
-
-/-- The cost of CREATE, or of CREATE2 when `create2` holds, at Fusaka. -/
-def createExpr (create2 : Bool) : Expr := .add (createNeed create2) (.term .used)
-
 theorem wordCount_eq (x : Nat) : wordCount x = (x + 31) / 32 := by
   unfold wordCount WORD_BYTES; rw [ceil32_eq]; omega
 
@@ -872,13 +809,7 @@ theorem createExpr_eval {create2 : Bool} {evm : Evm .fusaka Nat} {value start si
       hmem, hmul, hwords, hb, initCodeCost, wordCount_eq, CODE_INIT_PER_WORD,
       OPCODE_KECCAK256_PER_WORD] <;>
     simp only [envOf, value_used] <;>
-    push_cast <;> omega
-
-/-- Whether an opcode is CREATE2, for the two creations. -/
-def createKind : Op → Option Bool
-  | .create => some false
-  | .create2 => some true
-  | _ => none
+    omega
 
 theorem step_create {evm : Evm .fusaka Nat} {op : Op} {create2 : Bool}
     (hpc : evm.pc < evm.code.size) (hop : Op.ofByte .fusaka evm.code[evm.pc] = some op)
@@ -919,16 +850,15 @@ theorem callExpr_means {op : Op} {kind : CallKind} (hk : callKind op = some kind
   refine ⟨?_, ?_, ?_⟩
   · cases op <;> simp only [callKind, reduceCtorEq] at hk <;> decide
   · intro evm after hpc hop aligned hstep hne
-    beta_reduce
+    dsimp only
     obtain ⟨hs, hb⟩ := step_call hpc hop hk
     rw [hs] at hstep
     obtain ⟨F, ht, hF⟩ := callStep_formula hstep aligned
     rw [hb, hF 0]
     have := ht hne
-    push_cast
     omega
   · intro evm caller message resume hpc hop aligned hstep child after hle hres
-    beta_reduce
+    dsimp only
     obtain ⟨hs, -⟩ := step_call hpc hop hk
     rw [hs] at hstep
     obtain ⟨F, ht, hF⟩ := callStep_formula hstep aligned
@@ -942,7 +872,7 @@ theorem createExpr_means {op : Op} {create2 : Bool} (hk : createKind op = some c
   refine ⟨?_, ?_, ?_⟩
   · cases op <;> simp only [createKind, reduceCtorEq] at hk <;> decide
   · intro evm after hpc hop aligned hstep hne
-    beta_reduce
+    dsimp only
     obtain ⟨hs, hb⟩ := step_create hpc hop hk
     rw [hs, createStep_eq_fst] at hstep
     obtain ⟨⟨r, c⟩, hc, hr⟩ := map_ok_iff.mp hstep
@@ -952,7 +882,7 @@ theorem createExpr_means {op : Op} {create2 : Bool} (hk : createKind op = some c
     rw [hb _ _ hc, createExpr_eval hstack aligned]
     exact ht hne
   · intro evm caller message resume hpc hop aligned hstep child after hle hres
-    beta_reduce
+    dsimp only
     obtain ⟨hs, -⟩ := step_create hpc hop hk
     rw [hs, createStep_eq_fst] at hstep
     obtain ⟨⟨r, c⟩, hc, hr⟩ := map_ok_iff.mp hstep
@@ -1015,8 +945,9 @@ theorem popCallOperands_ok {kind : CallKind} {evm : Evm fork Nat}
 theorem pushWord_ok {evm : Evm fork Nat} (x : U256) (room : evm.stack.val.length < 1024) :
     ∃ s, pushWord evm x = .ok { evm with stack := s } := by
   unfold pushWord Stack.push
-  rw [dif_neg (by simp only [STACK_LIMIT]; omega)]
-  exact ⟨_, rfl⟩
+  split
+  · rename_i h; simp only [STACK_LIMIT] at h; omega
+  · exact ⟨_, rfl⟩
 
 theorem skipCall_ok {evm : Evm fork Nat} {g r : Nat} (room : evm.stack.val.length < 1024) :
     ∃ after, skipCall evm g r = .ok after ∧ after.error = evm.error := by
@@ -1119,10 +1050,6 @@ theorem not_halts_ok {r : StepResult fork Nat} (h : ∀ after, r = .next after �
   rintro (⟨e, h1, -⟩ | ⟨after, e, h1, h2, -⟩)
   · cases h1
   · cases h1; rw [h after rfl] at h2; cases h2
-
-/-- The error condition of a call: CALL with value in a static frame. -/
-def callCond (kind : CallKind) : Expr :=
-  if kind = .call then .and (.term .static) (.ne (opd 2) (.num 0)) else .num 0
 
 theorem stip_eval {evm : Evm .fusaka Nat} {v : U256} {used : Nat}
     (hv2 : evm.stack.val.getD 2 0 = v) :
@@ -1356,7 +1283,9 @@ theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {s
       split at hadr
       · cases hadr
       · revert hadr
-        cases createAddress _ _ <;> simp [Except.mapError] <;> intro h <;> subst h <;> rfl
+        cases createAddress _ _ with
+        | error _ => simp only [Except.mapError, Except.error.injEq]; intro h; subst h; rfl
+        | ok _ => simp only [Except.mapError, reduceCtorEq]; intro h; cases h
     · rename_i address hadr
       simp only [createNewAccountStateGas_fusaka, chargeStateGas_zero]
       split
@@ -1373,8 +1302,9 @@ theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {s
           left
           have hab : e.aborts = true := by
             revert hn
-            cases EthLib.Execution.State.TransactionState.incrementNonce _ _ _ <;>
-              simp [Except.mapError] <;> intro h <;> subst h <;> rfl
+            cases EthLib.Execution.State.TransactionState.incrementNonce _ _ _ with
+            | error _ => simp only [Except.mapError, Except.error.injEq]; intro h; subst h; rfl
+            | ok _ => simp only [Except.mapError, reduceCtorEq]; intro h; cases h
           exact ⟨e, by simp only [keepReads, hab, ite_true], hab⟩
         · rename_i st hn
           right
@@ -1388,9 +1318,6 @@ theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {s
             cases h
             rw [hv]
             simp [accessAddress_fusaka, recordAccountRead, refillStateGas, advance]
-
-/-- The error condition of a creation: init code over EIP-3860's limit, or a static frame. -/
-def createCond : Expr := .or (.lt (.num 49152) (opd 2)) (.term .static)
 
 theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
     (aligned : evm.memory.size % 32 = 0) (herr : evm.error = none)
@@ -1407,7 +1334,9 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
   obtain ⟨size, e3, h3⟩ := popWord_ok (evm := e2) (by split at hlen <;> omega)
   have l3 := popWord_len h3
   obtain ⟨salt, e4, h4, g4, m4, s4, r4, l4⟩ := popSalt_ok (create2 := create2) (evm := e3)
-    (by cases create2 <;> simp at hlen ⊢ <;> omega)
+    (by cases create2 with
+      | false => exact Nat.zero_le _
+      | true => simp only [ite_true] at hlen ⊢; omega)
   have hstack : evm.stack.val = value :: start :: size :: e3.stack.val := by
     rw [popWord_stack h1, popWord_stack h2, popWord_stack h3]
   obtain ⟨_, rfl, -⟩ := popWord_frame h1
@@ -1415,7 +1344,8 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
   obtain ⟨_, rfl, -⟩ := popWord_frame h3
   simp only at g4 m4 s4 r4
   have hroom4 : e4.stack.val.length < 1024 := by
-    cases create2 <;> simp at hlen hroom l4 <;> simp only at l1 l2 l3 <;> omega
+    simp only at l1 l2 l3
+    cases create2 <;> simp at hlen hroom l4 <;> omega
   -- the formula's terms
   have hneed : (createNeed create2).eval (envOf noAddr evm 0) =
       ((createBaseCost .fusaka +
@@ -1432,7 +1362,7 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
       simp [envOf, Term.value, noAddr, hstack]
     simp only [createCond, Expr.eval, hs, ofBool]
     simp only [envOf, Term.value, bit]
-    by_cases hs2 : evm.message.isStatic <;> by_cases h : 49152 < size.toNat <;> simp [hs2, h]
+    by_cases hs2 : evm.message.isStatic <;> by_cases h : 49152 < size.toNat <;> simp [hs2, h] <;> omega
   rw [hneed, hcond]
   unfold createStep createStepUsing at hab ⊢
   simp only [not_glamsterdam, false_and, ite_false, h1, h2, h3, h4, bind, Except.bind,
@@ -1514,23 +1444,11 @@ theorem createExpr_halts {op : Op} {create2 : Bool} (hk : createKind op = some c
 
 end Calls
 
-open Calls in
-/-- The gas cost of a call or a creation at Fusaka, or none for another opcode. -/
-def callCost : Op → Option Expr
-  | .call => some (callExpr .call)
-  | .callcode => some (callExpr .callcode)
-  | .delegatecall => some (callExpr .delegatecall)
-  | .staticcall => some (callExpr .staticcall)
-  | .create => some (createExpr false)
-  | .create2 => some (createExpr true)
-  | _ => none
-
 theorem callCost_means {op : Op} {e : Expr} (h : callCost op = some e) :
     Means gasFork op e := by
   cases op <;> simp only [callCost, reduceCtorEq, Option.some.injEq] at h <;> subst h
-  all_goals first
-    | exact Calls.callExpr_means rfl
-    | exact Calls.createExpr_means rfl
+  case call | callcode | delegatecall | staticcall => exact Calls.callExpr_means rfl
+  case create | create2 => exact Calls.createExpr_means rfl
 
 theorem callCost_wellFormed {op : Op} {e : Expr} (h : callCost op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
@@ -1538,24 +1456,12 @@ theorem callCost_wellFormed {op : Op} {e : Expr} (h : callCost op = some e) :
     simp [Calls.callExpr, Calls.createExpr, Calls.callNeed, Calls.createNeed, Calls.callRanges, CallKind.sendsValue,
       Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
 
-open Calls in
-/-- What a call or a creation needs to go on, and its own error condition, at Fusaka. -/
-def callHalt : Op → Option (Expr × Expr)
-  | .call => some (callNeed .call, callCond .call)
-  | .callcode => some (callNeed .callcode, callCond .callcode)
-  | .delegatecall => some (callNeed .delegatecall, callCond .delegatecall)
-  | .staticcall => some (callNeed .staticcall, callCond .staticcall)
-  | .create => some (createNeed false, createCond)
-  | .create2 => some (createNeed true, createCond)
-  | _ => none
-
 theorem callHalt_iff {op : Op} {need cond : Expr} (h : callHalt op = some (need, cond)) :
     HaltsIff gasFork op need cond := by
   cases op <;> simp only [callHalt, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
     obtain ⟨rfl, rfl⟩ := h
-  all_goals first
-    | exact Calls.callExpr_halts rfl
-    | exact Calls.createExpr_halts rfl
+  case call | callcode | delegatecall | staticcall => exact Calls.callExpr_halts rfl
+  case create | create2 => exact Calls.createExpr_halts rfl
 
 theorem callHalt_wellFormed {op : Op} {need cond : Expr} (h : callHalt op = some (need, cond)) :
     need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by

@@ -19,53 +19,154 @@ variable {fork : Fork}
 
 /-! ## Instructions that do not abort -/
 
-/-- Proves `NeverAborts` of an instruction that pops at most three words, unfolding the
-definitions `ds`: every error it can give halts one frame. -/
-macro "never_aborts_tac " "[" ds:ident,* "]" : tactic => `(tactic| (
-  intro evm e h
-  rcases evm with ⟨pc, ⟨stk, hstk⟩, memory, code, vjd, gas, running, message, output, rd, state,
-    substate, error⟩
-  rcases stk with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;>
-    simp [popWord, Stack.pop, bind, Except.bind, chargeGas, GasMeter.charge, pure, Except.pure,
-      pushWord, Stack.push, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw, advance,
-      $[$ds:ident],*] at h <;>
-    (repeat' (first | (split_ifs at h <;> (try simp at h)) | (split at h <;> (try simp at h)))) <;>
-    first | (subst h; rfl) | (cases h; rfl)))
+private theorem bind_error_cases {α β : Type} {x : Except EvmError α} {f : α → Except EvmError β}
+    {e : EvmError} (h : (x >>= f) = .error e) :
+    x = .error e ∨ ∃ a, x = .ok a ∧ f a = .error e := by
+  cases x with
+  | error e' => cases h; exact .inl rfl
+  | ok a => exact .inr ⟨a, rfl, h⟩
+
+private theorem bind_noAbort {α β : Type} {x : Except EvmError α} {f : α → Except EvmError β}
+    (hx : ∀ e, x = .error e → e.aborts = false)
+    (hf : ∀ a e, f a = .error e → e.aborts = false)
+    {e : EvmError} (h : (x >>= f) = .error e) : e.aborts = false := by
+  rcases bind_error_cases h with h1 | ⟨a, -, h2⟩
+  · exact hx e h1
+  · exact hf a e h2
+
+private theorem pure_noAbort {α : Type} {a : α} {e : EvmError}
+    (h : (pure a : Except EvmError α) = .error e) : e.aborts = false := by
+  cases h
+
+private theorem popWord_noAbort {evm : Evm fork Nat} {e : EvmError}
+    (h : popWord evm = .error e) : e.aborts = false := by
+  rcases bind_error_cases h with h1 | ⟨⟨_, _⟩, -, h2⟩
+  · cases hs : evm.stack with
+    | mk stk _ => cases stk <;> simp only [Stack.pop, hs] at h1 <;> cases h1; rfl
+  · cases h2
+
+private theorem pushWord_noAbort {evm : Evm fork Nat} {x : U256} {e : EvmError}
+    (h : pushWord evm x = .error e) : e.aborts = false := by
+  rcases bind_error_cases h with h1 | ⟨_, -, h2⟩
+  · simp only [Stack.push] at h1
+    split at h1
+    · cases h1; rfl
+    · cases h1
+  · cases h2
+
+private theorem chargeGas_noAbort {evm : Evm fork Nat} {n : Nat} {e : EvmError}
+    (h : chargeGas evm n = .error e) : e.aborts = false := by
+  rcases bind_error_cases h with h1 | ⟨_, -, h2⟩
+  · simp only [GasMeter.charge] at h1
+    split at h1
+    · cases h1; rfl
+    · cases h1
+  · cases h2
 
 theorem unaryOp_noAbort {cost : Nat} {f : U256 → U256} :
-    NeverAborts (unaryOp (fork := fork) cost f) := by never_aborts_tac [unaryOp]
+    NeverAborts (unaryOp (fork := fork) cost f) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
 theorem binaryOp_noAbort {cost : Nat} {f : U256 → U256 → U256} :
-    NeverAborts (binaryOp (fork := fork) cost f) := by never_aborts_tac [binaryOp]
+    NeverAborts (binaryOp (fork := fork) cost f) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+        bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
 theorem ternaryOp_noAbort {cost : Nat} {f : U256 → U256 → U256 → U256} :
-    NeverAborts (ternaryOp (fork := fork) cost f) := by never_aborts_tac [ternaryOp]
-theorem popStep_noAbort : NeverAborts (popStep (fork := fork)) := by never_aborts_tac [popStep]
-theorem stopStep_noAbort : NeverAborts (stopStep (fork := fork)) := by never_aborts_tac [stopStep]
-theorem jumpStep_noAbort : NeverAborts (jumpStep (fork := fork)) := by never_aborts_tac [jumpStep]
-theorem jumpiStep_noAbort : NeverAborts (jumpiStep (fork := fork)) := by
-  never_aborts_tac [jumpiStep]
-theorem jumpdestStep_noAbort : NeverAborts (jumpdestStep (fork := fork)) := by
-  never_aborts_tac [jumpdestStep]
-theorem tstoreStep_noAbort : NeverAborts (tstoreStep (fork := fork)) := by
-  never_aborts_tac [tstoreStep]
-theorem tloadStep_noAbort : NeverAborts (tloadStep (fork := fork)) := by
-  never_aborts_tac [tloadStep]
+    NeverAborts (ternaryOp (fork := fork) cost f) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+        bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+          bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
+theorem popStep_noAbort : NeverAborts (popStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ => pure_noAbort
+
+theorem stopStep_noAbort : NeverAborts (stopStep (fork := fork)) := fun _ _ => pure_noAbort
+
+theorem jumpStep_noAbort : NeverAborts (jumpStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ h => by
+      split at h
+      · cases h
+      · cases h; rfl
+
+theorem jumpiStep_noAbort : NeverAborts (jumpiStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ h => by
+        split at h
+        · cases h
+        · split at h
+          · cases h
+          · cases h; rfl
+
+theorem jumpdestStep_noAbort : NeverAborts (jumpdestStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ => pure_noAbort
+
+theorem tstoreStep_noAbort : NeverAborts (tstoreStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ h => by
+        split at h
+        · cases h; rfl
+        · cases h
+
+theorem tloadStep_noAbort : NeverAborts (tloadStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
 theorem readFrame_noAbort {cost : Nat} {value : Evm fork Nat → U256} :
-    NeverAborts (readFrame cost value) := by never_aborts_tac [readFrame]
-theorem calldataloadStep_noAbort : NeverAborts (calldataloadStep (fork := fork)) := by
-  never_aborts_tac [calldataloadStep]
-theorem blockhashStep_noAbort : NeverAborts (blockhashStep (fork := fork)) := by
-  never_aborts_tac [blockhashStep]
+    NeverAborts (readFrame cost value) := fun _ _ =>
+  bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
+theorem calldataloadStep_noAbort : NeverAborts (calldataloadStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
+theorem blockhashStep_noAbort : NeverAborts (blockhashStep (fork := fork)) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
 theorem blobhashStep_noAbort {h : .dencun ≤ fork} :
-    NeverAborts (blobhashStep (fork := fork) h) := by
-  never_aborts_tac [blobhashStep]
-theorem expStep_noAbort : NeverAborts (expStep (Meter := Nat) fork) := by
-  never_aborts_tac [expStep]
-theorem pushN_noAbort {n : Fin 33} : NeverAborts (pushN (fork := fork) n) := by
-  never_aborts_tac [pushN]
-theorem dupN_noAbort {n : Fin 16} : NeverAborts (dupN (fork := fork) n) := by
-  never_aborts_tac [dupN]
-theorem swapN_noAbort {n : Fin 16} : NeverAborts (swapN (fork := fork) n) := by
-  never_aborts_tac [swapN]
+    NeverAborts (blobhashStep (fork := fork) h) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
+theorem expStep_noAbort : NeverAborts (expStep (Meter := Nat) fork) := fun _ _ =>
+  bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => popWord_noAbort) fun _ _ =>
+      bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+        bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
+theorem pushN_noAbort {n : Fin 33} : NeverAborts (pushN (fork := fork) n) := fun _ _ =>
+  bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ =>
+    bind_noAbort (fun _ => pushWord_noAbort) fun _ _ => pure_noAbort
+
+theorem dupN_noAbort {n : Fin 16} : NeverAborts (dupN (fork := fork) n) := fun _ _ =>
+  bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ h => by
+    split at h
+    · cases h; rfl
+    · exact bind_noAbort (fun _ => pushWord_noAbort) (fun _ _ => pure_noAbort) h
+
+theorem swapN_noAbort {n : Fin 16} : NeverAborts (swapN (fork := fork) n) := fun _ _ =>
+  bind_noAbort (fun _ => chargeGas_noAbort) fun _ _ h => by
+    split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h; rfl
 
 /-- An instruction that pushes a number of the environment aborts only when the number does not
 fit a word. -/
@@ -145,29 +246,21 @@ theorem exp_gasRange :
     rw [expCost_eval, frame_stack (by simp)]
     simp [Nat.clog_pow 256 32 (by decide)]
 
-/-- The least and greatest gas at `gasFork` of each opcode of `fixedCost`, and none for the other
-opcodes: its price for the opcodes that pay one, and for EXP its base price, and that plus 32
-times its price per byte. -/
-def fixedRange (op : Op) : Option (Nat × Option Nat) :=
-  match op with
-  | .exp =>
-    some (OPCODE_EXP_BASE, some (OPCODE_EXP_BASE + (gasSchedule gasFork).OPCODE_EXP_PER_BYTE * 32))
-  | _ => (fixedCost op).map fun _ => (op.constantGas gasFork, some (op.constantGas gasFork))
-
 /-- Each range of `fixedRange` is the least and greatest gas that EthLib's interpreter takes at
 `gasFork`. -/
 theorem fixedRange_gasRange {op : Op} {lo : Nat} {hi : Option Nat}
     (h : fixedRange op = some (lo, hi)) : GasRange gasFork op lo hi := by
-  cases op <;> simp only [fixedRange, fixedCost, Option.map_some, Option.map_none,
-    Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
+  cases op <;> cases h
   case exp => exact exp_gasRange
   all_goals
     refine gasRange_fixed rfl rfl rfl (by first | decide | (rename_i n; revert n; decide))
       (fun _ => rfl) (by first | decide | omega) (by first | decide | omega) ?_ ?_
     · first
       | with_reducible first
-        | exact unaryOp_noAbort _
         | exact binaryOp_noAbort _
+        | exact readFrame_noAbort _
+        | exact readNumber_noAbort (by decide)
+        | exact unaryOp_noAbort _
         | exact ternaryOp_noAbort _
         | exact popStep_noAbort _
         | exact pushN_noAbort _
@@ -177,12 +270,10 @@ theorem fixedRange_gasRange {op : Op} {lo : Nat} {hi : Option Nat}
         | exact jumpStep_noAbort _
         | exact jumpiStep_noAbort _
         | exact jumpdestStep_noAbort _
-        | exact readFrame_noAbort _
         | exact calldataloadStep_noAbort _
         | exact blockhashStep_noAbort _
         | exact tloadStep_noAbort _
         | exact tstoreStep_noAbort _
-        | exact readNumber_noAbort (by decide)
       | exact blobhashStep_noAbort _
     · rfl
 

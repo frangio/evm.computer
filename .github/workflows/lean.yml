@@ -15,17 +15,16 @@ jobs:
       - uses: actions/checkout@v7
 
       # Mathlib's build (about 7 GB) comes from `lake exe cache get` and stays out of
-      # this cache, which holds what nothing else prebuilds: EthLib, Talos, and our code.
+      # this cache, which holds prebuilt dependencies (EthLib, Talos, etc.). Keying on the
+      # toolchain and manifest avoids re-uploading the cache on normal commits.
       - name: Restore Lake build
         id: cache
         uses: actions/cache/restore@v6
         with:
           path: |
-            lean/.lake
+            lean/.lake/packages
             !lean/.lake/packages/mathlib/.lake
-          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}-${{ github.sha }}
-          restore-keys: |
-            lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}-
+          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}
 
       - name: Check proofs
         uses: leanprover/lean-action@v1
@@ -41,7 +40,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
-            lean/.lake
+            lean/.lake/packages
             !lean/.lake/packages/mathlib/.lake
           key: ${{ steps.cache.outputs.cache-primary-key }}
 

@@ -30,17 +30,91 @@ theorem ite_num_le {env : Env} {a b : Nat} {c : Expr} (h : b ≤ a) :
     (Expr.ite (.num b) c).eval env ≤ (Expr.ite (.num a) c).eval env := by
   simp only [Expr.eval]; split <;> omega
 
+private def termNoUsed : Term → Bool
+  | .used => false
+  | .app _ a => termNoUsed a
+  | .app2 _ a b => termNoUsed a && termNoUsed b
+  | _ => true
+
+mutual
+
+private def exprNoUsed : Expr → Bool
+  | .num _ => true
+  | .term t => termNoUsed t
+  | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
+  | .eq a b | .ne a b | .lt a b | .le a b | .and a b | .or a b => exprNoUsed a && exprNoUsed b
+  | .log256 a | .not a => exprNoUsed a
+  | .mem rs => rangesNoUsed rs
+
+private def rangesNoUsed : List (Expr × Expr) → Bool
+  | [] => true
+  | (o, s) :: rest => exprNoUsed o && exprNoUsed s && rangesNoUsed rest
+
+end
+
+private theorem term_value_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : Nat) :
+    ∀ t, termNoUsed t = true → Term.value addr evm u t = Term.value addr evm 0 t
+  | .used, h => by cases h
+  | .operand _, _ | .this, _ | .msize, _ | .static, _ | .gasleft, _ | .returndatasize, _ => rfl
+  | .app f a, h => by
+    simp only [Term.value, term_value_noUsed addr evm u a h]
+  | .app2 f a b, h => by
+    simp only [termNoUsed, Bool.and_eq_true] at h
+    simp only [Term.value, term_value_noUsed addr evm u a h.1, term_value_noUsed addr evm u b h.2]
+
+mutual
+
+private theorem eval_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : Nat) :
+    ∀ e, exprNoUsed e = true → e.eval (envOf addr evm u) = e.eval (envOf addr evm 0)
+  | .num _, _ => rfl
+  | .term t, h => congrArg Int.ofNat (term_value_noUsed addr evm u t h)
+  | .add a b, h | .sub a b, h | .mul a b, h | .divFloor a b, h | .divCeil a b, h
+  | .max a b, h | .ite a b, h | .eq a b, h | .ne a b, h | .lt a b, h | .le a b, h
+  | .and a b, h | .or a b, h => by
+    simp only [exprNoUsed, Bool.and_eq_true] at h
+    simp only [Expr.eval, eval_noUsed addr evm u a h.1, eval_noUsed addr evm u b h.2]
+  | .log256 a, h | .not a, h => by
+    simp only [Expr.eval, eval_noUsed addr evm u a h]
+  | .mem rs, h => by
+    have hmw := memWords_noUsed addr evm u rs h ((envOf addr evm u .msize : Int) / 32)
+    change memPrice (Expr.memWords (envOf addr evm u) _ rs) - _ =
+      memPrice (Expr.memWords (envOf addr evm 0) _ rs) - _
+    rw [hmw]
+    rfl
+
+private theorem memWords_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : Nat) :
+    ∀ rs, rangesNoUsed rs = true → ∀ w,
+      Expr.memWords (envOf addr evm u) w rs = Expr.memWords (envOf addr evm 0) w rs
+  | [], _, _ => rfl
+  | (o, s) :: rest, h, w => by
+    simp only [rangesNoUsed, Bool.and_eq_true] at h
+    simp only [Expr.memWords, eval_noUsed addr evm u o h.1.1, eval_noUsed addr evm u s h.1.2]
+    exact memWords_noUsed addr evm u rest h.2 _
+
+end
+
 theorem callExpr_linear (kind : CallKind) (evm : Evm .fusaka Nat) (u : Nat) :
     (callExpr kind).eval (envOf callAddr evm u) = (callExpr kind).eval (envOf callAddr evm 0) + u := by
+  have hn := eval_noUsed callAddr evm u (callNeed kind) (by cases kind <;> rfl)
+  have hu : (envOf callAddr evm u) .used = u := rfl
+  have hu0 : (envOf callAddr evm 0) .used = 0 := rfl
   cases kind <;>
-    simp [callExpr, callNeed, callRanges, CallKind.sendsValue, Expr.eval, Expr.memWords, envOf,
-      Term.value] <;> omega
+    simp only [callExpr, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
+      eval_sub, eval_add, eval_used, hn, hu, hu0]
+  · have hs := eval_noUsed callAddr evm u (.ite (.num 2300) (.ne (opd 2) (.num 0))) rfl
+    rw [hs]; omega
+  · have hs := eval_noUsed callAddr evm u (.ite (.num 2300) (.ne (opd 2) (.num 0))) rfl
+    rw [hs]; omega
+  · omega
+  · omega
 
 theorem createExpr_linear (create2 : Bool) (evm : Evm .fusaka Nat) (u : Nat) :
     (createExpr create2).eval (envOf noAddr evm u) =
       (createExpr create2).eval (envOf noAddr evm 0) + u := by
-  cases create2 <;>
-    simp [createExpr, createNeed, Expr.eval, Expr.memWords, envOf, Term.value] <;> omega
+  have hn := eval_noUsed noAddr evm u (createNeed create2) (by cases create2 <;> rfl)
+  rw [createExpr, eval_add, eval_add, eval_used, eval_used, hn]
+  simp only [envOf, Term.value]
+  omega
 
 theorem callMem_nonneg (kind : CallKind) {evm : Evm .fusaka Nat} (aligned : evm.memory.size % 32 = 0)
     (u : Nat) : 0 ≤ (Expr.mem (callRanges kind)).eval (envOf callAddr evm u) := by
@@ -98,12 +172,15 @@ theorem createExpr_ge (create2 : Bool) {evm : Evm .fusaka Nat}
       k * e.eval (envOf noAddr evm 0) := by simp [Expr.eval]
   cases create2 <;>
     simp only [createExpr, createNeed, ite_true, ite_false, Bool.false_eq_true, eval_add,
-      eval_num, eval_used, hu, hmul] <;> push_cast <;> omega
+      eval_num, eval_used, hu, hmul] <;> omega
 
 /-! ## Steps at the greatest depth -/
 
 theorem delegatedAddress_empty : delegatedAddress ByteArray.empty = none := by
-  unfold delegatedAddress; rw [dif_neg (by decide)]
+  unfold delegatedAddress
+  split
+  · rename_i h; exfalso; exact absurd h (by decide)
+  · rfl
 
 /-- With empty code at the address, the access to a delegate reads no delegate. -/
 theorem accessDelegation_empty {evm : Evm .fusaka Nat} {a : Address} {known : Nat}
@@ -132,7 +209,7 @@ theorem finishCall_deep {kind : CallKind} {call : CallOperands} {callee : Callee
   split
   · exact skip _ _ _
   · unfold genericCall
-    rw [if_pos hd]
+    simp only [hd, ite_true]
     exact skip _ _ _
 
 theorem callStep_deep {kind : CallKind} {evm : Evm .fusaka Nat}
@@ -193,7 +270,9 @@ theorem createStep_deep {create2 : Bool} {evm : Evm .fusaka Nat}
   obtain ⟨size, e3, h3⟩ := Calls.popWord_ok (evm := e2) (by omega)
   have l3 := Calls.popWord_len h3
   obtain ⟨salt, e4, h4, -, -, s4, -, -⟩ := popSalt_ok (create2 := create2) (evm := e3)
-    (by cases create2 <;> simp at hlen ⊢ <;> omega)
+    (by cases create2 with
+      | false => exact Nat.zero_le _
+      | true => simp only [ite_true] at hlen ⊢; omega)
   obtain ⟨_, rfl, -⟩ := popWord_frame h1
   obtain ⟨_, rfl, -⟩ := popWord_frame h2
   obtain ⟨_, rfl, -⟩ := popWord_frame h3
@@ -215,7 +294,11 @@ theorem createStep_deep {create2 : Bool} {evm : Evm .fusaka Nat}
     · exact ⟨fun _ h => (by cases h; rfl), fun _ _ _ h => (by cases h)⟩
     unfold launchCreateUsing
     dsimp only
-    rw [ite_cond_eq_true _ _ (eq_true (Or.inr (Or.inr (by simp only [recordAccountRead]; rw [hmsg5, s4]; exact deep))))]
+    have hdeep : (recordAccountRead { e5 with returnData := ByteArray.empty }
+        e5.message.currentTarget).message.depth + 1 > STACK_DEPTH_LIMIT := by
+      change e5.message.depth + 1 > STACK_DEPTH_LIMIT
+      rw [hmsg5, s4]; exact deep
+    simp only [hdeep, or_true, ite_true]
     refine ⟨fun e h => ?_, fun c m r h => ?_⟩
     · rw [map_error_iff] at h; rw [skipCall_error h]; rfl
     · obtain ⟨_, -, h⟩ := map_ok_iff.mp h; cases h
@@ -249,37 +332,9 @@ theorem deepFrame_stack {byte : UInt8} {stack : List U256} {gas : Nat} (h : stac
 theorem deepFrame_stack_val {byte : UInt8} {stack : List U256} {gas : Nat} :
     (deepFrame byte stack gas).stack.val = stack.take STACK_LIMIT := rfl
 
-theorem callExpr_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) :
-    (callExpr kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
-      100 + (extendMemory 0 [(o, s), (0, 0)]).cost := by
-  have hl : (callStack kind.sendsValue o s).length ≤ 1024 := by
-    unfold callStack; split <;> simp
-  have hF : List.Forall₂ (fun r r' =>
-      r.1.eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
-        r'.1.toNat ∧
-      r.2.eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
-        r'.2.toNat) (callRanges kind) [(o, s), (0, 0)] := by
-    cases kind <;>
-      simp [callRanges, CallKind.sendsValue, Expr.eval, envOf, Term.value, callAddr,
-        deepFrame_stack_val, STACK_LIMIT, callStack]
-  have hmem := mem_eval _ hF rfl
-  have hu : (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) .used = 0 := rfl
-  have hms : (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) .msize = 0 :=
-    rfl
-  rw [hms] at hmem
-  cases kind <;> simp only [CallKind.sendsValue] at hmem hu ⊢ <;>
-    simp only [callExpr, callNeed, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
-      reduceCtorEq, eval_add, eval_sub, eval_num, eval_used, hu, hmem] <;>
-    simp [Expr.eval, envOf, Term.value, Fn.value, callAddr, deepFrame_stack_val, STACK_LIMIT,
-      callStack,
-      codeAt, deepFrame, frame, baseState_code, bit, ofBool, isValidDelegation,
-      delegatedAddress_empty, Std.ExtTreeSet.mem_insert_self, DELEGATION_SIZE]
-
 theorem callNeed_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) :
     (callNeed kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
       100 + (extendMemory 0 [(o, s), (0, 0)]).cost := by
-  have hl : (callStack kind.sendsValue o s).length ≤ 1024 := by
-    unfold callStack; split <;> simp
   have hF : List.Forall₂ (fun r r' =>
       r.1.eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
         r'.1.toNat ∧
@@ -289,17 +344,24 @@ theorem callNeed_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) 
       simp [callRanges, CallKind.sendsValue, Expr.eval, envOf, Term.value, callAddr,
         deepFrame_stack_val, STACK_LIMIT, callStack]
   have hmem := mem_eval _ hF rfl
-  have hu : (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) .used = 0 := rfl
   have hms : (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) .msize = 0 :=
     rfl
   rw [hms] at hmem
-  cases kind <;> simp only [CallKind.sendsValue] at hmem hu ⊢ <;>
+  cases kind <;> simp only [CallKind.sendsValue] at hmem ⊢ <;>
     simp only [callNeed, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
-      reduceCtorEq, eval_add, eval_sub, eval_num, eval_used, hu, hmem] <;>
-    simp [Expr.eval, envOf, Term.value, Fn.value, callAddr, deepFrame_stack_val, STACK_LIMIT,
-      callStack,
-      codeAt, deepFrame, frame, baseState_code, bit, ofBool, isValidDelegation,
-      delegatedAddress_empty, Std.ExtTreeSet.mem_insert_self, DELEGATION_SIZE]
+      reduceCtorEq, eval_add, eval_num, hmem] <;>
+    simp [Expr.eval, envOf, Term.value, Fn.value, callAddr, STACK_LIMIT,
+      callStack, codeAt, deepFrame, frame, baseState_code, bit, ofBool, isValidDelegation,
+      delegatedAddress_empty, DELEGATION_SIZE]
+
+theorem callExpr_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) :
+    (callExpr kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
+      100 + (extendMemory 0 [(o, s), (0, 0)]).cost := by
+  have hnd := callNeed_deep kind byte o s gas
+  cases kind <;> simp only [CallKind.sendsValue] at hnd ⊢ <;>
+    simp only [callExpr, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
+      eval_sub, eval_add, eval_used, hnd] <;>
+    simp [Expr.eval, envOf, Term.value, callAddr, callStack, deepFrame, frame, STACK_LIMIT, ofBool]
 
 theorem callHalt_kind {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
     callHalt op = some (callNeed kind, callCond kind) := by
@@ -385,7 +447,7 @@ theorem createNeed_deep (create2 : Bool) (byte : UInt8) (o s : U256) (gas : Nat)
     simp [Expr.eval]
   cases create2 <;>
     simp only [createNeed, createPrice, ite_true, ite_false, Bool.false_eq_true, eval_add,
-      eval_num, hmul, hw, hmem] <;> push_cast <;> ring
+      eval_num, hmul, hw, hmem] <;> omega
 
 theorem createExpr_deep (create2 : Bool) (byte : UInt8) (o s : U256) (gas : Nat) :
     (createExpr create2).eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) =
@@ -429,7 +491,7 @@ theorem create_charges {op : Op} {create2 : Bool} (hk : createKind op = some cre
   · rw [addressOperand_create hk]
     exact (createNeed_deep create2 op.toByte o s g).trans_le hg
   · rw [addressOperand_create hk]
-    cases create2 <;> simp [createCond, Expr.eval, envOf, Term.value, noAddr, deepFrame_stack_val,
+    cases create2 <;> simp [createCond, Expr.eval, envOf, Term.value, noAddr,
       STACK_LIMIT, createStack, deepFrame, frame, baseMessage, bit, ofBool] <;> omega
   · intro c m r h; rw [hstep] at h; exact absurd h (hch c m r)
 
@@ -475,10 +537,10 @@ theorem create_gasRange {op : Op} {create2 : Bool} (hk : createKind op = some cr
       rw [ha]; exact createExpr_linear create2 evm u) hc
     rw [ha] at this; exact this
   · obtain ⟨_, _, hmod, _⟩ := hc
-    exact_mod_cast createExpr_ge create2 hmod
+    exact createExpr_ge create2 hmod
   · have hp : createPrice create2 0 0 = 32000 := by
-      cases create2 <;> simp only [createPrice, zero_cost'] <;> norm_num
-    refine ⟨_, create_charges hk hb 0 0 32000 (by decide) (by rw [hp]; norm_num), ?_⟩
+      cases create2 <;> simp only [createPrice, zero_cost'] <;> decide
+    refine ⟨_, create_charges hk hb 0 0 32000 (by decide) (by rw [hp]; decide), ?_⟩
     show (createExpr create2).eval (envOf noAddr (deepFrame op.toByte (createStack create2 0 0) 32000) 0) = _
     rw [createExpr_deep, hp]; rfl
   · have hp : 2 ^ 64 ≤ createPrice create2 farOffset 1 := by
@@ -491,15 +553,6 @@ theorem create_gasRange {op : Op} {create2 : Bool} (hk : createKind op = some cr
     rw [createExpr_deep]; exact_mod_cast hp
 
 end CallsRange
-
-open CallsRange in
-/-- The least and greatest gas at `gasFork` of each call and creation, not counting the gas of the
-child, and none for the other opcodes: a call takes at least a warm access, a creation at least
-its base price, and each takes more than 2^64 for a range of memory far enough. -/
-def callRange : Op → Option (Nat × Option Nat)
-  | .call | .callcode | .delegatecall | .staticcall => some (100, none)
-  | .create | .create2 => some (32000, none)
-  | _ => none
 
 /-- Each range of `callRange` is the least and greatest gas that EthLib's interpreter takes at
 `gasFork`. -/

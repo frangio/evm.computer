@@ -1,4 +1,4 @@
-import EvmComputer.Gas.Expr
+import EvmComputer.Gas.Syntax
 
 /-!
 # The text of a cost has one meaning

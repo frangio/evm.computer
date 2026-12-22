@@ -1,5 +1,6 @@
 import Lean.Data.Json
-import EvmComputer.Instructions
+import EvmComputer.Instructions.Data
+import EvmComputer.Gas.Wasm.Emit
 
 /-!
 Writes the instruction list as JSON: `lake exe instructions <path>`.

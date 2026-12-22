@@ -55,15 +55,6 @@ def mframe (byte : UInt8) (stack : List U256) (memory returnData : ByteArray) (g
 /-- 32 bytes of zeros. -/
 def word0 : ByteArray := ⟨Array.replicate 32 0⟩
 
-/-- Evaluates a cost in an `mframe`. -/
-macro "eval_mframe" : tactic => `(tactic| (
-  simp [Expr.eval, Expr.memWords, envOf, Term.value, mframe, frame, word0, memPrice, STACK_LIMIT,
-    ofBool, bit, baseMessage, OPCODE_KECCAK256_BASE, OPCODE_KECCAK256_PER_WORD, OPCODE_MLOAD_BASE,
-    OPCODE_MSTORE_BASE, OPCODE_MSTORE8_BASE, OPCODE_CALLDATACOPY_BASE, OPCODE_CODECOPY_BASE,
-    OPCODE_RETURNDATACOPY_BASE, OPCODE_RETURNDATACOPY_PER_WORD, OPCODE_MCOPY_BASE,
-    OPCODE_COPY_PER_WORD, OPCODE_LOG_BASE, OPCODE_LOG_TOPIC, OPCODE_LOG_DATA_PER_BYTE, VERY_LOW,
-    Op.constantGas] <;> try decide))
-
 /-- An `mframe` of an opcode of `memoryHalt` that has gas for its cost, where its condition does
 not hold, charges something. Its instruction fails only by `FailsIff`, so it never aborts. -/
 theorem charges_mframe {op : Op} {e cond : Expr}
@@ -101,11 +92,11 @@ theorem gasRange_memory {op : Op} {e cond : Expr}
     (clo : cond.eval (envOf (fun _ => false)
       (mframe op.toByte (List.replicate k 0) word0 .empty lo) 0) = 0)
     (vhi : 2 ^ 64 ≤ e.eval (envOf (fun _ => false)
-      (mframe op.toByte ([2 ^ 70, 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0))
+      (mframe op.toByte ([BitVec.ofNat 256 (2 ^ 70), 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0))
     (nhi : e.eval (envOf (fun _ => false)
-      (mframe op.toByte ([2 ^ 70, 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) ≤ 2 ^ 200)
+      (mframe op.toByte ([BitVec.ofNat 256 (2 ^ 70), 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) ≤ 2 ^ 200)
     (chi : cond.eval (envOf (fun _ => false)
-      (mframe op.toByte ([2 ^ 70, 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) = 0) :
+      (mframe op.toByte ([BitVec.ofNat 256 (2 ^ 70), 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) = 0) :
     GasRange gasFork op lo none := by
   refine gasRange_of_sound (f := fun evm => e.eval (envOf (fun _ => false) evm 0))
     (fun _ _ hc => by
@@ -118,20 +109,68 @@ theorem gasRange_memory {op : Op} {e cond : Expr}
 
 /-! ## The ranges -/
 
-/-- The least and greatest gas at `gasFork` of each opcode of `memoryCost`, and none for the other
-opcodes: its constant price, and no useful greatest gas. -/
-def memoryRange (op : Op) : Option (Nat × Option Nat) :=
-  (memoryCost op).map fun _ => (op.constantGas gasFork, none)
+private theorem eval_add_rfl {env : Env} {a b : Expr} :
+    (Expr.add a b).eval env = a.eval env + b.eval env := rfl
+private theorem eval_mul_rfl {env : Env} {a b : Expr} :
+    (Expr.mul a b).eval env = a.eval env * b.eval env := rfl
+private theorem eval_divCeil_rfl {env : Env} {a b : Expr} :
+    (Expr.divCeil a b).eval env = -(-a.eval env / b.eval env) := rfl
+private theorem eval_num_rfl {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 
-/-- `gasRange_memory` for an opcode, with the instruction's `FailsIff` lemma. -/
-macro "memory_range " f:term:max : tactic => `(tactic|
-  exact gasRange_memory rfl rfl rfl $f rfl (by decide) (fun _ => rfl) (by decide) (by decide)
-    (fun env => by
-      first
-      | exact mem_nonneg env _
-      | (apply add_mem_ge; simp [Expr.eval, Op.constantGas, OPCODE_LOG_TOPIC, OPCODE_LOG_DATA_PER_BYTE,
-        OPCODE_KECCAK256_PER_WORD, OPCODE_COPY_PER_WORD, OPCODE_RETURNDATACOPY_PER_WORD]; try omega))
-    (by eval_mframe) (by eval_mframe) (by eval_mframe) (by eval_mframe) (by eval_mframe))
+private theorem lower_perWord {env : Env} {b p : Nat} {s : Expr} {rs : List (Expr × Expr)}
+    (hs : 0 ≤ s.eval env) :
+    (b : Int) ≤ (Expr.add (.add (.num b) (.mul (.num p) (.divCeil s (.num 32)))) (.mem rs)).eval env := by
+  apply add_mem_ge
+  rw [eval_add_rfl, eval_num_rfl, eval_mul_rfl, eval_num_rfl, eval_divCeil_rfl, eval_num_rfl]
+  have h1 : (0 : Int) ≤ -(-s.eval env / (32 : Nat)) := by omega
+  have h2 : (0 : Int) ≤ (p : Int) * -(-s.eval env / (32 : Nat)) :=
+    Int.mul_nonneg (Int.natCast_nonneg p) h1
+  omega
+
+private theorem lower_const {env : Env} {b : Nat} {rs : List (Expr × Expr)} :
+    (b : Int) ≤ (Expr.add (.num b) (.mem rs)).eval env :=
+  add_mem_ge (le_refl _)
+
+private theorem gasRange_memory_decide {op : Op} {e cond : Expr}
+    {run : Evm gasFork Nat → Except EvmError (Evm gasFork Nat)} {k l lo : Nat}
+    (hf : FailsIff run k e cond)
+    (lower : ∀ env, (lo : Int) ≤ e.eval env)
+    (hcost : memoryCost op = some e := by rfl)
+    (hhalt : memoryHalt op = some (e, cond) := by rfl)
+    (hrun : instruction (Meter := Nat) gasFork op = some run := by rfl)
+    (haddr : addressOperand op = fun _ => false := by rfl)
+    (hb : Op.ofByte gasFork op.toByte = some op := by decide)
+    (hw : ∀ imm, op.stackWords imm = some (k, l) := by intro _; rfl)
+    (hl : l ≤ 1 := by decide) (hk : k ≤ 6 := by decide)
+    (vlo : e.eval (envOf (fun _ => false)
+      (mframe op.toByte (List.replicate k 0) word0 .empty lo) 0) = lo := by decide)
+    (clo : cond.eval (envOf (fun _ => false)
+      (mframe op.toByte (List.replicate k 0) word0 .empty lo) 0) = 0 := by decide)
+    (vhi : 2 ^ 64 ≤ e.eval (envOf (fun _ => false)
+      (mframe op.toByte ([BitVec.ofNat 256 (2 ^ 70), 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) := by decide +kernel)
+    (nhi : e.eval (envOf (fun _ => false)
+      (mframe op.toByte ([BitVec.ofNat 256 (2 ^ 70), 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) ≤ 2 ^ 200 := by decide +kernel)
+    (chi : cond.eval (envOf (fun _ => false)
+      (mframe op.toByte ([BitVec.ofNat 256 (2 ^ 70), 1, 1, 0, 0, 0].take k) .empty word0 (2 ^ 200)) 0) = 0 := by decide) :
+    GasRange gasFork op lo none :=
+  gasRange_memory hcost hhalt hrun hf haddr hb hw hl hk lower vlo clo vhi nhi chi
+
+private theorem gasRange_log (n : Fin 5) :
+    GasRange gasFork (.log n) ((Op.log n).constantGas gasFork) none := by
+  refine gasRange_memory rfl rfl rfl log_fails rfl
+    (by decide +revert) (fun _ => rfl) (by decide) (by omega) ?_ ?_ rfl ?_ ?_ rfl
+  · intro env
+    apply add_mem_ge
+    rw [eval_add_rfl, eval_add_rfl, eval_num_rfl, eval_mul_rfl, eval_num_rfl, eval_num_rfl,
+      eval_mul_rfl, eval_num_rfl]
+    have hnn : (0 : Int) ≤ (OPCODE_LOG_DATA_PER_BYTE : Int) * env (.operand 1) :=
+      Int.mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)
+    change (OPCODE_LOG_BASE + OPCODE_LOG_TOPIC * n.val : Nat) ≤
+      (OPCODE_LOG_BASE : Int) + OPCODE_LOG_TOPIC * n.val + OPCODE_LOG_DATA_PER_BYTE * env (.operand 1)
+    omega
+  · revert n; decide
+  · revert n; decide +kernel
+  · revert n; decide +kernel
 
 /-- Each range of `memoryRange` is the least and greatest gas that EthLib's interpreter takes at
 `gasFork`. -/
@@ -139,23 +178,21 @@ theorem memoryRange_gasRange {op : Op} {lo : Nat} {hi : Option Nat}
     (h : memoryRange op = some (lo, hi)) : GasRange gasFork op lo hi := by
   cases op <;> simp only [memoryRange, memoryCost, Option.map_some, Option.map_none,
     Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
-  case keccak256 => memory_range keccak256_fails
-  case mload => memory_range mload_fails
-  case mstore => memory_range mstore_fails
-  case mstore8 => memory_range mstore8_fails
+  case keccak256 => exact gasRange_memory_decide keccak256_fails (fun _ => lower_perWord (Int.natCast_nonneg _))
+  case mload => exact gasRange_memory_decide mload_fails (fun _ => lower_const)
+  case mstore => exact gasRange_memory_decide mstore_fails (fun _ => lower_const)
+  case mstore8 => exact gasRange_memory_decide mstore8_fails (fun _ => lower_const)
   case calldatacopy =>
-    memory_range (copyToMemory_fails (source := fun evm => evm.message.calldata))
-  case codecopy => memory_range (copyToMemory_fails (source := fun evm => evm.code))
-  case returndatacopy => memory_range returndatacopy_fails
-  case mcopy => memory_range mcopy_fails
-  case «return» => memory_range haltWithOutput_fails
-  case revert => memory_range revert_fails
-  case log n =>
-    match n with
-    | 0 => memory_range log_fails
-    | 1 => memory_range log_fails
-    | 2 => memory_range log_fails
-    | 3 => memory_range log_fails
-    | 4 => memory_range log_fails
+    exact gasRange_memory_decide (copyToMemory_fails (source := fun evm => evm.message.calldata))
+      (fun _ => lower_perWord (Int.natCast_nonneg _))
+  case codecopy =>
+    exact gasRange_memory_decide (copyToMemory_fails (source := fun evm => evm.code))
+      (fun _ => lower_perWord (Int.natCast_nonneg _))
+  case returndatacopy =>
+    exact gasRange_memory_decide returndatacopy_fails (fun _ => lower_perWord (Int.natCast_nonneg _))
+  case mcopy => exact gasRange_memory_decide mcopy_fails (fun _ => lower_perWord (Int.natCast_nonneg _))
+  case «return» => exact gasRange_memory_decide haltWithOutput_fails (fun env => mem_nonneg env _)
+  case revert => exact gasRange_memory_decide revert_fails (fun env => mem_nonneg env _)
+  case log n => exact gasRange_log n
 
 end EvmComputer.Gas
