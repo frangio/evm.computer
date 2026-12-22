@@ -64,7 +64,7 @@ theorem hex_spec (b : UInt8) :
   rfl
 
 private theorem decapitalize_capitalize {s : String}
-    (h : ((s.toList.head?.map fun c => c.toUpper.toLower == c).getD true) = true) :
+    (h : ((s.toByteArray.data.toList.head?.map fun b => 97 ≤ b && b ≤ 122).getD true) = true) :
     s.capitalize.decapitalize = s := by
   apply String.toList_inj.mp
   cases hs : s.toList with
@@ -72,17 +72,96 @@ private theorem decapitalize_capitalize {s : String}
     simp only [String.capitalize, String.decapitalize, String.Pos.Raw.set, String.Pos.Raw.get,
       String.toList_ofList, hs, String.Pos.Raw.utf8SetAux]
   | cons c cs =>
-    simp only [hs, List.head?_cons, Option.map_some, Option.getD_some, beq_iff_eq] at h
+    have hba : s.toByteArray.data.toList =
+        String.utf8EncodeChar c ++ cs.utf8Encode.data.toList := by
+      have : s.toByteArray = (c :: cs).utf8Encode := by
+        rw [← hs, ← String.toByteArray_ofList, String.ofList_toList]
+      rw [this]
+      simp [List.utf8Encode]
+    rw [hba] at h
+    have hc : 97 ≤ c.val.toNat ∧ c.val.toNat ≤ 122 := by
+      unfold String.utf8EncodeChar at h
+      dsimp only at h
+      split at h
+      · simp only [List.cons_append, List.head?_cons, Option.map_some, Option.getD_some,
+          Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le] at h
+        change 97 ≤ c.val.toNat % 256 ∧ c.val.toNat % 256 ≤ 122 at h
+        omega
+      · split at h
+        · simp only [List.cons_append, List.head?_cons, Option.map_some, Option.getD_some,
+            Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le] at h
+          change _ ∧ (c.val.toNat / 64 % 32 + 192) % 256 ≤ 122 at h
+          omega
+        · split at h
+          · simp only [List.cons_append, List.head?_cons, Option.map_some, Option.getD_some,
+              Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le] at h
+            change _ ∧ (c.val.toNat / 4096 % 16 + 224) % 256 ≤ 122 at h
+            omega
+          · simp only [List.cons_append, List.head?_cons, Option.map_some, Option.getD_some,
+              Bool.and_eq_true, decide_eq_true_eq, UInt8.le_iff_toNat_le] at h
+            change _ ∧ (c.val.toNat / 262144 % 8 + 240) % 256 ≤ 122 at h
+            omega
+    have lower_ok : ∀ n : Fin 26,
+        (Char.ofNat (97 + n.val)).toUpper.toLower = Char.ofNat (97 + n.val) := by
+      decide +kernel
+    have hcc : c.toUpper.toLower = c := by
+      have hceq : c = Char.ofNat (97 + (c.val.toNat - 97)) := by
+        apply Char.ext
+        simp only [Char.ofNat, Char.ofNatAux]
+        split
+        · apply UInt32.toNat_inj.mp
+          change c.val.toNat = 97 + (c.val.toNat - 97)
+          omega
+        · rename_i hlt
+          exfalso; apply hlt; left; omega
+      rw [hceq]
+      exact lower_ok ⟨c.val.toNat - 97, by omega⟩
     simp only [String.capitalize, String.decapitalize, String.Pos.Raw.set, String.Pos.Raw.get,
       String.toList_ofList, hs, String.Pos.Raw.utf8GetAux, String.Pos.Raw.utf8SetAux,
-      ↓reduceIte, h]
+      ↓reduceIte, hcc]
+
+theorem mem_forks (fork : Fork) : fork ∈ forks :=
+  List.mem_map.mpr ⟨fork.ctorIdx, List.mem_range.mpr (by cases fork <;> decide),
+    by cases fork <;> rfl⟩
+
+private def mnemonicHash (s : String) : Nat :=
+  s.toByteArray.data.toList.foldl (fun acc b => (acc * 31 + b.toNat) % 1048576) 0
+
+private theorem fork_name_hash_nodup : (forks.map (fun f => mnemonicHash f.name)).Nodup := by
+  decide +kernel
+
+private theorem fork_name_injective : Function.Injective Fork.name := by
+  intro a b hab
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp (mem_forks a)
+  obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp (mem_forks b)
+  by_cases hij : i = j
+  · subst hij; rfl
+  · exfalso
+    have hp := List.pairwise_iff_getElem.mp fork_name_hash_nodup
+    rcases Nat.lt_or_gt_of_ne hij with hlt | hlt
+    · exact hp i j (by simpa using hi) (by simpa using hj) hlt (by simp [hab])
+    · exact hp j i (by simpa using hj) (by simpa using hi) hlt (by simp [hab])
 
 /-- EthLib's lookup of a fork by its name reads the shown name back, once uncapitalized. -/
 theorem forkName_spec (f : Fork) : Fork.ofName? (forkName f).decapitalize = some f := by
   have hdecap : (forkName f).decapitalize = f.name :=
     decapitalize_capitalize (by cases f <;> decide +kernel)
-  rw [hdecap]
-  cases f <;> decide +kernel
+  rw [hdecap, Fork.ofName?]
+  change List.find? (fun x => x.name == f.name) forks = some f
+  rw [List.find?_eq_some_iff_append]
+  refine ⟨beq_self_eq_true _, ?_⟩
+  obtain ⟨l₁, l₂, hl⟩ := List.append_of_mem (mem_forks f)
+  refine ⟨l₁, l₂, hl, fun x hx => ?_⟩
+  rw [Bool.not_eq_true', beq_eq_false_iff_ne]
+  intro hxeq
+  have := fork_name_injective hxeq
+  subst this
+  have hnd : forks.Nodup :=
+    List.Pairwise.of_map (fun f => mnemonicHash f.name)
+      (fun _ _ h e => h (congrArg (fun f => mnemonicHash f.name) e))
+      fork_name_hash_nodup
+  rw [hl, List.nodup_append] at hnd
+  exact hnd.2.2 x hx x (.head _) rfl
 
 /-- The list is exhaustive: it holds every opcode. -/
 theorem mem_all (op : Op) : op ∈ all :=
@@ -209,7 +288,7 @@ theorem erasFrom_sublist (before : Option Rules) (fs : List Fork) :
     unfold erasFrom
     split
     · exact (ih _).cons _
-    · exact (ih _).cons₂ _
+    · exact (ih _).cons_cons _
 
 /-- At a fork of the list, the rules are those before the list when no era has started, and
 otherwise those of the last era that has. -/
@@ -259,9 +338,19 @@ theorem erasFrom_isChain (tags : t.OtherTags) (fs : List Fork) (a : Era) :
       rw [List.map_cons, List.isChain_cons_cons]
       refine ⟨⟨?_, ?_, ?_⟩, ih (t.era (f, _))⟩
       · simp only [era, changes, List.mem_append, gas, or_false]
-        split <;> split <;> simp_all
+        split <;> split
+        · simp only [List.not_mem_nil, or_self, ne_eq, not_true_eq_false, *]
+        · simp only [List.not_mem_nil, List.mem_singleton, false_or, ne_eq, not_true_eq_false, *]
+          decide
+        · simp only [List.not_mem_nil, List.mem_singleton, or_false, ne_eq, not_false_eq_true, *]
+        · simp only [List.mem_singleton, true_or, ne_eq, not_false_eq_true, *]
       · simp only [era, changes, List.mem_append, halts, or_false]
-        split <;> split <;> simp_all
+        split <;> split
+        · simp only [List.not_mem_nil, or_self, ne_eq, not_true_eq_false, *]
+        · simp only [List.not_mem_nil, List.mem_singleton, false_or, ne_eq, not_false_eq_true, *]
+        · simp only [List.not_mem_nil, List.mem_singleton, or_false, ne_eq, not_true_eq_false, *]
+          decide
+        · simp only [List.mem_singleton, or_true, ne_eq, not_false_eq_true, *]
       · by_cases same : a.toRules = t.rules f
         · refine .inr fun h => differ ⟨by rw [same], ?_⟩
           simp only [era, changes, List.append_eq_nil_iff] at h
@@ -291,8 +380,12 @@ theorem erasFrom_tag {tag : String} (hg : tag ≠ "gas") (hh : tag ≠ "halts") 
           simp only [changes, List.mem_append]
           constructor
           · rintro ((h | h) | h)
-            · split at h <;> simp_all
-            · split at h <;> simp_all
+            · split at h
+              · cases h
+              · exact absurd (List.mem_singleton.mp h) hg
+            · split at h
+              · cases h
+              · exact absurd (List.mem_singleton.mp h) hh
             · exact h
           · exact .inr
         rw [← own]
@@ -312,8 +405,6 @@ theorem erasFrom_tag {tag : String} (hg : tag ≠ "gas") (hh : tag ≠ "halts") 
           exact ⟨s, .tail _ hs, h⟩
 
 end Timeline
-
-theorem mem_forks (fork : Fork) : fork ∈ forks := by cases fork <;> decide
 
 theorem forks_sorted : forks.Pairwise (· < ·) := by decide
 
@@ -477,59 +568,71 @@ private def MnemonicTree.get : MnemonicTree → Nat → Option Op
   | .leaf v, _ => v
   | .node l r, k => if k % 2 == 0 then l.get (k / 2) else r.get (k / 2)
 
-private def mnemonicHash (s : String) : Nat :=
-  s.toByteArray.data.toList.foldl (fun acc b => (acc * 31 + b.toNat) % 1048576) 0
-
 private def buildMnemonicTree (mkLeaf : Lean.Expr → Lean.Expr) (mkNone : Lean.Expr)
-    (mkSome : Lean.Expr → Lean.Expr) : Nat → List (Nat × Lean.Expr) → Lean.MetaM Lean.Expr
+    (mkSome : Lean.Expr → Lean.Expr) : Nat → List (Nat × Option Lean.Expr) → Lean.MetaM Lean.Expr
   | _, [] => return mkLeaf mkNone
-  | _, [(_, e)] => return mkLeaf (mkSome e)
-  | 0, _ => throwError "hash collision in mnemonic_injective"
-  | fuel + 1, xs => do
-    let ls := xs.filterMap fun (h, e) => if h % 2 == 0 then some (h / 2, e) else none
-    let rs := xs.filterMap fun (h, e) => if h % 2 == 1 then some (h / 2, e) else none
-    return Lean.mkApp2 (Lean.mkConst ``MnemonicTree.node)
-      (← buildMnemonicTree mkLeaf mkNone mkSome fuel ls)
-      (← buildMnemonicTree mkLeaf mkNone mkSome fuel rs)
+  | _, [(_, some e)] => return mkLeaf (mkSome e)
+  | fuel, xs =>
+    if xs.all (·.2.isNone) then return mkLeaf mkNone
+    else match fuel with
+    | 0 => throwError "hash collision in mnemonic_injective"
+    | fuel + 1 => do
+      let ls := xs.filterMap fun (h, e) => if h % 2 == 0 then some (h / 2, e) else none
+      let rs := xs.filterMap fun (h, e) => if h % 2 == 1 then some (h / 2, e) else none
+      return Lean.mkApp2 (Lean.mkConst ``MnemonicTree.node)
+        (← buildMnemonicTree mkLeaf mkNone mkSome fuel ls)
+        (← buildMnemonicTree mkLeaf mkNone mkSome fuel rs)
+
+private def mnemonicTree : MnemonicTree := by_elab do
+  let .inductInfo info ← Lean.getConstInfo ``Op | throwError "Op is not an inductive type"
+  let mut items : List (Nat × Option Lean.Expr) := []
+  let hash (s : String) : Nat :=
+    s.toByteArray.data.toList.foldl (fun acc b => (acc * 31 + b.toNat) % 1048576) 0
+  let mkFin (n i : Nat) : Lean.MetaM Lean.Expr :=
+    Lean.Meta.mkAppM ``Fin.ofNat #[Lean.mkNatLit n, Lean.mkNatLit i]
+  for ctor in info.ctors do
+    let base := ctor.getString!.toUpper
+    if ctor == ``Op.push then
+      for i in List.range 33 do
+        let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 33 i)
+        items := (hash s!"{base}{i}", some e) :: items
+    else if ctor == ``Op.dup then
+      for i in List.range 16 do
+        let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 16 i)
+        items := (hash s!"{base}{i + 1}", some e) :: items
+    else if ctor == ``Op.swap then
+      for i in List.range 16 do
+        let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 16 i)
+        items := (hash s!"{base}{i + 1}", some e) :: items
+    else if ctor == ``Op.log then
+      for i in List.range 5 do
+        let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 5 i)
+        items := (hash s!"{base}{i}", some e) :: items
+    else
+      items := (hash base, some (Lean.mkConst ctor)) :: items
+  for a in Precompiles.addresses do
+    items := (hash (Precompiles.name a), none) :: items
+  let opTy := Lean.mkConst ``Op
+  let mkLeaf (e : Lean.Expr) := Lean.mkApp (Lean.mkConst ``MnemonicTree.leaf) e
+  let mkNone := Lean.mkApp (Lean.mkConst ``Option.none [.zero]) opTy
+  let mkSome (e : Lean.Expr) := Lean.mkApp2 (Lean.mkConst ``Option.some [.zero]) opTy e
+  buildMnemonicTree mkLeaf mkNone mkSome 20 items
+
+private def checkOp (op : Op) : Bool :=
+  let m := mnemonic op
+  (mnemonicTree.get (mnemonicHash m) == some op) && !m.toByteArray.data.toList.contains (64 : UInt8)
+
+private theorem mnemonic_inv_and_no_at (op : Op) :
+    mnemonicTree.get (mnemonicHash (mnemonic op)) = some op ∧
+      (64 : UInt8) ∉ (mnemonic op).toByteArray.data.toList := by
+  have h : checkOp op = true := by
+    cases op <;> first | (rename_i n; revert n; decide +kernel) | decide +kernel
+  simp only [checkOp, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+  exact ⟨h.1, fun hmem => by rw [List.contains_iff_mem.mpr hmem] at h; cases h.2⟩
 
 private theorem mnemonic_injective : Function.Injective mnemonic := by
-  let tree : MnemonicTree := by_elab do
-    let .inductInfo info ← Lean.getConstInfo ``Op | throwError "Op is not an inductive type"
-    let mut items : List (Nat × Lean.Expr) := []
-    let hash (s : String) : Nat :=
-      s.toByteArray.data.toList.foldl (fun acc b => (acc * 31 + b.toNat) % 1048576) 0
-    let mkFin (n i : Nat) : Lean.MetaM Lean.Expr :=
-      Lean.Meta.mkAppM ``Fin.ofNat #[Lean.mkNatLit n, Lean.mkNatLit i]
-    for ctor in info.ctors do
-      let base := ctor.getString!.toUpper
-      if ctor == ``Op.push then
-        for i in List.range 33 do
-          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 33 i)
-          items := (hash s!"{base}{i}", e) :: items
-      else if ctor == ``Op.dup then
-        for i in List.range 16 do
-          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 16 i)
-          items := (hash s!"{base}{i + 1}", e) :: items
-      else if ctor == ``Op.swap then
-        for i in List.range 16 do
-          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 16 i)
-          items := (hash s!"{base}{i + 1}", e) :: items
-      else if ctor == ``Op.log then
-        for i in List.range 5 do
-          let e := Lean.mkApp (Lean.mkConst ctor) (← mkFin 5 i)
-          items := (hash s!"{base}{i}", e) :: items
-      else
-        items := (hash base, Lean.mkConst ctor) :: items
-    let opTy := Lean.mkConst ``Op
-    let mkLeaf (e : Lean.Expr) := Lean.mkApp (Lean.mkConst ``MnemonicTree.leaf) e
-    let mkNone := Lean.mkApp (Lean.mkConst ``Option.none [.zero]) opTy
-    let mkSome (e : Lean.Expr) := Lean.mkApp2 (Lean.mkConst ``Option.some [.zero]) opTy e
-    buildMnemonicTree mkLeaf mkNone mkSome 20 items
-  have inv : ∀ op : Op, tree.get (mnemonicHash (mnemonic op)) = some op := by
-    intro op
-    cases op <;> first | (rename_i n; revert n; decide +kernel) | decide +kernel
   intro a b h
-  exact Option.some.inj (by rw [← inv a, h, inv b])
+  exact Option.some.inj (by rw [← (mnemonic_inv_and_no_at a).1, h, (mnemonic_inv_and_no_at b).1])
 
 /-- No two entries share a name. -/
 theorem names_nodup : (entries.map Entry.name).Nodup := by
@@ -577,9 +680,11 @@ theorem precompile_gasCost_wellFormed {fork : Fork} {a : Nat} {g : Expr} (ha : a
     rfl | rfl | rfl | rfl | rfl <;>
     simp only [Precompiles.priceExpr, Precompiles.modexpExpr, Option.some.injEq, reduceCtorEq] at h <;>
     subst h <;> (try split) <;> (try split) <;>
-    simp [Expr.WellFormed, Gas.Term.WellFormed, Precompiles.inputs, Precompiles.wordExpr,
+    simp only [Expr.WellFormed, Gas.Term.WellFormed, Precompiles.inputs, Precompiles.wordExpr,
       Precompiles.pairExpr, Precompiles.size, Precompiles.modexpLength, Precompiles.complexityExpr,
-      Precompiles.firstComplexityExpr, Precompiles.iterationsExpr, Precompiles.blake2fExpr]
+      Precompiles.firstComplexityExpr, Precompiles.iterationsExpr, Precompiles.blake2fExpr,
+      List.length_cons, List.length_nil] <;>
+    decide
 
 /-- A precompile's rules at a fork describe it there. -/
 theorem precompile_rules_describe (fork : Fork) {a : Nat} (ha : a ∈ ADDRESSES) :
@@ -624,9 +729,8 @@ theorem precompile_inputs_namesOk {a : Nat} (ha : a ∈ ADDRESSES) :
     Gas.NamesOk (Precompiles.inputs a) := by
   have all : (Precompiles.inputs a).all (fun n => isName n && !Gas.reserved.contains n) = true ∧
       (Precompiles.inputs a).Nodup := by
-    simp only [ADDRESSES, List.mem_cons, List.not_mem_nil, or_false] at ha
-    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    unfold Precompiles.inputs
+    split <;> decide +kernel
   refine ⟨all.2, fun n hn => ?_⟩
   have := List.all_eq_true.mp all.1 n hn
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
@@ -639,16 +743,25 @@ theorem precompile_gas_names_one_formula {a : Nat} (ha : a ∈ ADDRESSES) {g h :
     (e : g.text (Precompiles.inputs a) = h.text (Precompiles.inputs a)) : g = h :=
   Expr.text_injective (precompile_inputs_namesOk ha) hg hh e
 
+private theorem precompileEntries_map_name :
+    precompileEntries.map PrecompileEntry.name = Precompiles.addresses.map Precompiles.name := by
+  simp [precompileEntries, List.map_map, Function.comp, precompileEntry]
+
 /-- No two precompiles share a name. -/
 theorem precompile_names_nodup : (precompileEntries.map PrecompileEntry.name).Nodup := by
-  rw [precompileEntries, List.map_map]
+  rw [precompileEntries_map_name]
   decide +kernel
 
 /-- No opcode's mnemonic is a precompile's name, checked one opcode at a time. -/
 theorem mnemonic_not_precompile_name (op : Op) :
     mnemonic op ∉ precompileEntries.map PrecompileEntry.name := by
-  rw [precompileEntries, List.map_map]
-  cases op <;> first | (rename_i n; revert n; decide +kernel) | decide +kernel
+  rw [precompileEntries_map_name]
+  have hnone : ∀ s ∈ Precompiles.addresses.map Precompiles.name,
+      mnemonicTree.get (mnemonicHash s) = none := by decide +kernel
+  intro h
+  have h' := hnone _ h
+  rw [(mnemonic_inv_and_no_at op).1] at h'
+  cases h'
 
 /-- No two entries, of instructions or of precompiles, share a name: each name is one link of
 the site and one function of the calculator. -/
@@ -661,9 +774,6 @@ theorem all_names_nodup :
   exact mnemonic_not_precompile_name op hy
 
 /-! ## The calculator -/
-
-private theorem mnemonic_no_at (op : Op) : '@' ∉ (mnemonic op).toList := by
-  cases op <;> first | (rename_i n; revert n; decide +kernel) | decide +kernel
 
 /-- The timelines are those of the opcodes and of the precompiles. -/
 theorem mem_timelines {t : Timeline} : t ∈ timelines ↔
@@ -683,10 +793,12 @@ theorem timelines_names_nodup : (timelines.map Timeline.name).Nodup := by
   rw [timelines, List.map_append, List.map_map, List.map_map]
   exact names
 
-private theorem name_no_at {t : Timeline} (ht : t ∈ timelines) : '@' ∉ t.name.toList := by
+private theorem name_no_at {t : Timeline} (ht : t ∈ timelines) :
+    (64 : UInt8) ∉ t.name.toByteArray.data.toList := by
   rcases mem_timelines.mp ht with ⟨op, rfl⟩ | ⟨a, ha, rfl⟩
-  · exact mnemonic_no_at op
-  · have all : ∀ a ∈ ADDRESSES, '@' ∉ (Precompiles.name a).toList := by decide +kernel
+  · exact (mnemonic_inv_and_no_at op).2
+  · have all : ∀ a ∈ ADDRESSES, (64 : UInt8) ∉ (Precompiles.name a).toByteArray.data.toList := by
+      decide +kernel
     exact all a ha
 
 private theorem forks_nodup {t : Timeline} (ht : t ∈ timelines) : t.forks.Nodup := by
@@ -700,21 +812,33 @@ private theorem forks_nodup {t : Timeline} (ht : t ∈ timelines) : t.forks.Nodu
     | some f => exact covered f
 
 /-- The name of a past formula names its timeline and its fork. -/
-private theorem pastName_injective {f g : Fork} {a b : Timeline} (ha : '@' ∉ a.name.toList)
-    (hb : '@' ∉ b.name.toList) (h : a.pastName f = b.pastName g) : a.name = b.name ∧ f = g := by
-  have key : ∀ (m n : List Char), '@' ∉ m → (m ++ '@' :: n).takeWhile (· != '@') = m := by
+private theorem pastName_injective {f g : Fork} {a b : Timeline}
+    (ha : (64 : UInt8) ∉ a.name.toByteArray.data.toList)
+    (hb : (64 : UInt8) ∉ b.name.toByteArray.data.toList)
+    (h : a.pastName f = b.pastName g) : a.name = b.name ∧ f = g := by
+  have key : ∀ (m n : List UInt8), (64 : UInt8) ∉ m → (m ++ 64 :: n).takeWhile (· != 64) = m := by
     intro m n hm
     rw [List.takeWhile_append_of_pos (fun c hc => by
       simp only [bne_iff_ne, ne_eq]; rintro rfl; exact hm hc)]
     simp
-  have h' : a.name.toList ++ '@' :: (forkName f).toList =
-      b.name.toList ++ '@' :: (forkName g).toList := by
-    simpa [Timeline.pastName] using congrArg String.toList h
-  have hm : a.name.toList = b.name.toList := by
-    rw [← key _ (forkName f).toList ha, h', key _ _ hb]
-  refine ⟨String.toList_inj.mp hm, ?_⟩
+  have hbytes : ∀ (t : Timeline) (k : Fork),
+      (t.pastName k).toByteArray.data.toList =
+        t.name.toByteArray.data.toList ++ 64 :: (forkName k).toByteArray.data.toList := by
+    intro t k
+    simp only [Timeline.pastName, String.toByteArray_append, ByteArray.data_append,
+      Array.toList_append, List.append_assoc]
+    rfl
+  have h' : a.name.toByteArray.data.toList ++ 64 :: (forkName f).toByteArray.data.toList =
+      b.name.toByteArray.data.toList ++ 64 :: (forkName g).toByteArray.data.toList := by
+    rw [← hbytes a f, ← hbytes b g, h]
+  have hm : a.name.toByteArray.data.toList = b.name.toByteArray.data.toList := by
+    rw [← key _ (forkName f).toByteArray.data.toList ha, h', key _ _ hb]
+  have toString_eq : ∀ {s₁ s₂ : String},
+      s₁.toByteArray.data.toList = s₂.toByteArray.data.toList → s₁ = s₂ := fun heq =>
+    String.toByteArray_inj.mp (ByteArray.ext (Array.toList_inj.mp heq))
+  refine ⟨toString_eq hm, ?_⟩
   rw [hm] at h'
-  have hf := String.toList_inj.mp (List.cons.inj (List.append_cancel_left h')).2
+  have hf := toString_eq (List.cons.inj (List.append_cancel_left h')).2
   exact Option.some.inj (by rw [← forkName_spec f, hf, forkName_spec])
 
 private theorem mem_pastFormulas {t : Timeline} {x : String × (Nat → Bool) × Expr}
@@ -745,7 +869,7 @@ private theorem pastFormulas_nodup {t : Timeline} (ht : t ∈ timelines) :
         exact ih.cons _
       | some g =>
         rw [List.filterMap_cons_some (b := (t.pastName s.1, t.address, g)) (by simp [same, h])]
-        exact ih.cons₂ _
+        exact ih.cons_cons _
   have at_ := name_no_at ht
   exact (List.Pairwise.map _ (fun _ _ ne e => ne (pastName_injective at_ at_ e).2)
     ((forks_nodup ht).sublist (t.erasFrom_sublist none _))).sublist (hsub t.eras)
@@ -780,7 +904,9 @@ theorem gasFormulas_names_nodup : (gasFormulas.map (·.1)).Nodup := by
     obtain ⟨s, -, hs⟩ := mem_pastFormulas hx
     apply name_no_at ht
     rw [← hxn, hs]
-    simp [Timeline.pastName]
+    simp only [Timeline.pastName, String.toByteArray_append, ByteArray.data_append,
+      Array.toList_append, List.mem_append]
+    exact .inl (.inr (by decide))
 
 /-- A formula of a timeline with the text of the one at `gasFork` is the one at `gasFork`. -/
 private theorem gas_eq_current {t : Timeline} (ht : t ∈ timelines) {fork : Fork} {g : Expr}

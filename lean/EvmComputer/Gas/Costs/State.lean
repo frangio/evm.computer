@@ -59,6 +59,45 @@ theorem addressOf_mod (n : Nat) : addressOf (n % 2 ^ 160) = addressOf n := by
   rw [show (256 : Nat) ^ 20 = 2 ^ 160 by rfl, Nat.mod_mod_of_dvd _ hd, Nat.mod_mod_of_dvd _ hd,
     Nat.mod_mod]
 
+private theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
+private theorem eval_term {env : Env} {t : Term} : (Expr.term t).eval env = env t := rfl
+private theorem eval_add {env : Env} {a b : Expr} : (Expr.add a b).eval env = a.eval env + b.eval env := rfl
+private theorem eval_mul {env : Env} {a b : Expr} : (Expr.mul a b).eval env = a.eval env * b.eval env := rfl
+private theorem eval_divCeil {env : Env} {a b : Expr} : (Expr.divCeil a b).eval env = -(-a.eval env / b.eval env) := rfl
+private theorem eval_ite {env : Env} {a c : Expr} :
+    (Expr.ite a c).eval env = if c.eval env ≠ 0 then a.eval env else 0 := rfl
+private theorem eval_eq {env : Env} {a b : Expr} : (Expr.eq a b).eval env = ofBool (a.eval env = b.eval env) := rfl
+private theorem eval_ne {env : Env} {a b : Expr} : (Expr.ne a b).eval env = ofBool (a.eval env ≠ b.eval env) := rfl
+private theorem eval_le {env : Env} {a b : Expr} : (Expr.le a b).eval env = ofBool (a.eval env ≤ b.eval env) := rfl
+private theorem eval_and {env : Env} {a b : Expr} :
+    (Expr.and a b).eval env = ofBool (a.eval env ≠ 0 ∧ b.eval env ≠ 0) := rfl
+private theorem eval_or {env : Env} {a b : Expr} :
+    (Expr.or a b).eval env = ofBool (a.eval env ≠ 0 ∨ b.eval env ≠ 0) := rfl
+private theorem eval_not {env : Env} {a : Expr} : (Expr.not a).eval env = ofBool (a.eval env = 0) := rfl
+private theorem eval_mem {env : Env} {ranges : List (Expr × Expr)} :
+    (Expr.mem ranges).eval env =
+      memPrice (Expr.memWords env ((env .msize : Int) / 32) ranges) - memPrice ((env .msize : Int) / 32) := rfl
+private theorem memWords_nil {env : Env} {w : Int} : Expr.memWords env w [] = w := rfl
+private theorem memWords_cons {env : Env} {w : Int} {o s : Expr} {rest : List (Expr × Expr)} :
+    Expr.memWords env w ((o, s) :: rest) =
+      Expr.memWords env (Max.max w (if s.eval env ≠ 0 then -(-(o.eval env + s.eval env) / 32) else 0)) rest := rfl
+
+private theorem val_operand {addr : Nat → Bool} {evm : Evm fork Nat} {u i : Nat} :
+    Term.value addr evm u (.operand i) =
+      if addr i then (evm.stack.val.getD i 0).toNat % 2 ^ 160 else (evm.stack.val.getD i 0).toNat := rfl
+private theorem val_this {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} :
+    Term.value addr evm u .this = evm.message.currentTarget.toNat := rfl
+private theorem val_msize {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} :
+    Term.value addr evm u .msize = evm.memory.size := rfl
+private theorem val_static {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} :
+    Term.value addr evm u .static = bit evm.message.isStatic := rfl
+private theorem val_gasleft {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} :
+    Term.value addr evm u .gasleft = evm.gas := rfl
+private theorem val_app {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} {f : Fn} {a : Term} :
+    Term.value addr evm u (.app f a) = f.value evm (a.value addr evm u) 0 := rfl
+private theorem val_app2 {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} {f : Fn} {a b : Term} :
+    Term.value addr evm u (.app2 f a b) = f.value evm (a.value addr evm u) (b.value addr evm u) := rfl
+
 /-- The value of `accountPrice` in a frame whose top word is `w`, for a price that is that of an
 access from Berlin. -/
 theorem accountPrice_eval [Early fork] {addr : Nat → Bool} (ha : addr 0 = true)
@@ -69,12 +108,12 @@ theorem accountPrice_eval [Early fork] {addr : Nat → Bool} (ha : addr 0 = true
       price (coldAccount evm (toAddressMasked w)) := by
   by_cases hb : .berlin ≤ fork
   · rw [hp hb]
-    simp only [accountPrice, hb, accountAccess, Expr.eval, envOf, Term.value, hs,
-      List.getD_cons_zero, ha, ↓reduceIte, Fn.value, addressOf_mod, addressOf_toNat, bit,
-      accountAccessCost]
-    by_cases hc : toAddressMasked w ∈ evm.substate.accessedAddresses <;>
-      simp [hb, hc, GasCosts.WARM_ACCESS, not_glamsterdam]
-  · simp [accountPrice, coldAccount, hb, Expr.eval]
+    simp only [accountPrice, hb, accountAccess, eval_add, eval_num, eval_ite, eval_term, envOf,
+      val_app, val_operand, hs, List.getD_cons_zero, ha, ↓reduceIte, Fn.value, addressOf_mod,
+      addressOf_toNat, bit, accountAccessCost, coldAccount, true_and, GasCosts.WARM_ACCESS,
+      not_glamsterdam]
+    by_cases hc : toAddressMasked w ∈ evm.substate.accessedAddresses <;> simp [hc]
+  · simp only [accountPrice, coldAccount, hb, false_and, decide_false, ↓reduceIte, eval_num]
 
 theorem balanceCost_berlin (h : .berlin ≤ fork) (c : Bool) :
     balanceCost fork c = accountAccessCost fork c := by
@@ -153,13 +192,14 @@ theorem slotPrice_eval {evm : Evm fork Nat} {w : U256} {rest : List U256}
     (slotPrice fork).eval (envOf (addressOperand .sload) evm 0) =
       sloadCost fork (coldSlot evm (U256.toBeBytes w)) := by
   by_cases hb : .berlin ≤ fork
-  · simp only [slotPrice, hb, slotAccess, Expr.eval, envOf, Term.value, Fn.value, addressOperand,
-      Bool.false_eq_true, ↓reduceIte, hs, List.getD_cons_zero, keyOf_toNat, addressOf_this, bit,
-      sloadCost]
+  · simp only [slotPrice, hb, slotAccess, eval_add, eval_num, eval_ite, eval_term, envOf,
+      val_app2, val_this, val_operand, Fn.value, addressOperand, Bool.false_eq_true, ↓reduceIte,
+      hs, List.getD_cons_zero, keyOf_toNat, addressOf_this, bit, sloadCost, coldSlot, true_and,
+      GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_ACCESS]
     by_cases hc :
         U256.toBeBytes w ∈ evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ <;>
-      simp [hb, hc, GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_ACCESS]
-  · simp [slotPrice, coldSlot, hb, Expr.eval]
+      simp [hc]
+  · simp only [slotPrice, coldSlot, hb, false_and, decide_false, ↓reduceIte, eval_num]
 
 theorem sloadStep_takes :
     TakesBy (sloadStep (fork := fork) (Meter := Nat)) fun evm =>
@@ -185,6 +225,12 @@ exceptionally, the steps that `Means` covers. -/
 theorem toNat_eq_zero_iff (x : U256) : x.toNat = 0 ↔ x = 0#256 := by
   rw [← BitVec.toNat_inj, BitVec.toNat_ofNat, Nat.zero_mod]
 
+private theorem ofBool_ne_zero (p : Prop) [Decidable p] : (ofBool (decide p) ≠ 0) = p := by
+  by_cases h : p <;> simp [h, ofBool]
+
+private theorem bit_ne_zero (p : Prop) [Decidable p] : ((bit p : Int) ≠ 0) = p := by
+  by_cases h : p <;> simp [h, bit]
+
 /-- The value of `sstoreExpr` in a frame whose top words are the key and the new value. -/
 theorem sstore_eval [Early fork] {evm : Evm fork Nat} {word new : U256} {rest : List U256}
     (hs : evm.stack.val = word :: new :: rest) :
@@ -194,43 +240,88 @@ theorem sstore_eval [Early fork] {evm : Evm fork Nat} {word new : U256} {rest : 
         (coldSlot evm word.toBeBytes) : Int) := by
   have ho : (envOf (addressOperand .sstore) evm 0) (.app .original (.operand 0)) =
       (evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes).toNat := by
-    simp [envOf, Term.value, Fn.value, addressOperand, hs, keyOf_toNat]
+    simp only [envOf, val_app, val_operand, Fn.value, addressOperand, Bool.false_eq_true, ↓reduceIte,
+      hs, List.getD_cons_zero, keyOf_toNat]
   have hc : (envOf (addressOperand .sstore) evm 0) (.app .current (.operand 0)) =
       (evm.state.getStorage evm.message.currentTarget word.toBeBytes).toNat := by
-    simp [envOf, Term.value, Fn.value, addressOperand, hs, keyOf_toNat]
+    simp only [envOf, val_app, val_operand, Fn.value, addressOperand, Bool.false_eq_true, ↓reduceIte,
+      hs, List.getD_cons_zero, keyOf_toNat]
   have hv : (envOf (addressOperand .sstore) evm 0) (.operand 1) = new.toNat := by
-    simp [envOf, Term.value, addressOperand, hs]
+    simp only [envOf, val_operand, addressOperand, Bool.false_eq_true, ↓reduceIte, hs,
+      List.getD_cons_succ, List.getD_cons_zero]
   have hk : (envOf (addressOperand .sstore) evm 0) (.app2 .coldSlot .this (.operand 0)) =
       bit (word.toBeBytes ∉ evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅) := by
-    simp [envOf, Term.value, Fn.value, addressOperand, hs, keyOf_toNat, addressOf_this]
+    simp only [envOf, val_app2, val_this, val_operand, Fn.value, addressOperand, Bool.false_eq_true,
+      ↓reduceIte, hs, List.getD_cons_zero, keyOf_toNat, addressOf_this]
   generalize evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes = o at ho ⊢
   generalize evm.state.getStorage evm.message.currentTarget word.toBeBytes = c at hc ⊢
   have e1 : ∀ x y : U256, ((x.toNat : Int) = y.toNat) = (x = y) := fun x y => by
     rw [Int.ofNat_inj, BitVec.toNat_inj]
-  have e0 : ∀ x : U256, ((x.toNat : Int) = 0) = (x = 0#256) := fun x => by
-    rw [← toNat_eq_zero_iff, Int.natCast_eq_zero]
+  have e0 : ∀ x : U256, ((x.toNat : Int) = 0) = (x = 0) := fun x =>
+    propext ((Int.natCast_eq_zero).trans (toNat_eq_zero_iff x))
+  have e1' : ∀ x y : U256, ((x.toNat : Int) ≠ y.toNat) = (x ≠ y) := fun x y => by
+    rw [ne_eq, e1, ne_eq]
+  have e0' : ∀ x : U256, ((x.toNat : Int) ≠ 0) = (x ≠ 0) := fun x => by
+    rw [ne_eq, e0, ne_eq]
   by_cases hb : .berlin ≤ fork
   · have hi : .istanbul ≤ fork := from_earlier hb
-    simp only [sstoreExpr, hb, ↓reduceIte, Expr.eval, ho, hc, hv, hk, Int.ofNat_zero, e1, e0,
-      sstoreCost, sstoreCase, sstoreReadCost, sstoreResetCost, hi, not_glamsterdam,
-      ge_iff_le, true_and, ofBool, bit]
-    by_cases h1 : c = new <;> by_cases h2 : o = c <;> by_cases h3 : o = 0#256 <;>
-      by_cases h4 : c = 0#256 <;> by_cases h5 : new = 0#256 <;>
+    simp only [sstoreExpr, hb, ↓reduceIte, eval_add, eval_num, eval_ite, eval_and, eval_eq, eval_ne,
+      eval_term, ho, hc, hv, hk, Int.ofNat_zero, ofBool_ne_zero, bit_ne_zero, e1, e0, e1', e0',
+      sstoreCost, sstoreCase, sstoreReadCost, sstoreResetCost, hi, not_glamsterdam, ge_iff_le,
+      coldSlot, true_and, GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_ACCESS, GasCosts.STORAGE_SET,
+      GasCosts.COLD_STORAGE_WRITE]
+    have hcold : (if word.toBeBytes ∉
+        evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ then ((2100 : Nat) : Int)
+        else 0) =
+        ((if decide (word.toBeBytes ∉
+          evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅) = true then 2100
+          else 0 : Nat) : Int) := by
       by_cases h6 : word.toBeBytes ∈
-        evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ <;>
-      simp_all [GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_ACCESS, GasCosts.STORAGE_SET,
-        GasCosts.COLD_STORAGE_WRITE]
+          evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅ <;> simp [h6]
+    rw [hcold]
+    generalize (if decide (word.toBeBytes ∉
+      evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅) = true then 2100 else 0 : Nat) = k
+    by_cases h1 : c = new
+    · subst h1
+      have hne : ¬((o = 0 ∧ c = 0) ∧ c ≠ 0) := fun ⟨⟨_, ha⟩, hb⟩ => hb ha
+      simp only [hne, ↓reduceIte, ne_eq, not_true_eq_false, and_false, Int.add_zero, Int.natCast_add]
+      omega
+    · by_cases h2 : o = c
+      · subst h2
+        by_cases h3 : o = 0
+        · subst h3; simp only [h1, Ne.symm h1, ↓reduceIte, ne_eq, not_false_eq_true,
+            not_true_eq_false, and_self, false_and, Int.add_zero, Int.natCast_add]; omega
+        · simp only [h1, h3, ↓reduceIte, ne_eq, not_false_eq_true, not_true_eq_false, false_and,
+            and_self, Int.add_zero, Int.natCast_add]; omega
+      · have hne : ¬(o = 0 ∧ c = 0) := fun ⟨ha, hb⟩ => h2 (ha.trans hb.symm)
+        simp only [h1, h2, hne, ↓reduceIte, ne_eq, not_false_eq_true, false_and, and_false,
+          Int.add_zero, Int.natCast_add]; omega
   by_cases hi : .istanbul ≤ fork
-  · simp only [sstoreExpr, hb, hi, ↓reduceIte, Expr.eval, ho, hc, hv, e1, e0, coldSlot, false_and,
-      sstoreCost, sstoreCase, sstoreReadCost, sstoreResetCost, sloadCost,
-      not_glamsterdam, ge_iff_le, true_and, ofBool, decide_false, Bool.false_eq_true]
-    by_cases h1 : c = new <;> by_cases h2 : o = c <;> by_cases h3 : o = 0#256 <;>
-      by_cases h4 : c = 0#256 <;> by_cases h5 : new = 0#256 <;>
-      simp_all [GasCosts.STORAGE_SET, GasCosts.COLD_STORAGE_WRITE]
-  · simp only [sstoreExpr, hb, hi, ↓reduceIte, Expr.eval, hc, hv, e0, coldSlot, false_and,
-      sstoreCost, sstoreCase, sstoreResetCost, ge_iff_le, ofBool]
+  · simp only [sstoreExpr, hb, hi, ↓reduceIte, eval_add, eval_num, eval_ite, eval_and, eval_eq,
+      eval_ne, eval_term, ho, hc, hv, Int.ofNat_zero, ofBool_ne_zero, e1, e0, e1', e0', coldSlot,
+      false_and, sstoreCost, sstoreCase, sstoreReadCost, sstoreResetCost, sloadCost,
+      not_glamsterdam, ge_iff_le, decide_false, Bool.false_eq_true, GasCosts.STORAGE_SET,
+      GasCosts.COLD_STORAGE_WRITE]
+    by_cases h1 : c = new
+    · subst h1
+      have hne : ¬((o = 0 ∧ c = 0) ∧ c ≠ 0) := fun ⟨⟨_, ha⟩, hb⟩ => hb ha
+      simp only [hne, ↓reduceIte, ne_eq, not_true_eq_false, and_false, Int.add_zero]
+    · by_cases h2 : o = c
+      · subst h2
+        by_cases h3 : o = 0
+        · subst h3; simp only [h1, Ne.symm h1, ↓reduceIte, ne_eq, not_false_eq_true,
+            not_true_eq_false, and_self, false_and, Int.add_zero]; rfl
+        · simp only [h1, h3, ↓reduceIte, ne_eq, not_false_eq_true, not_true_eq_false, false_and,
+            and_self, Int.add_zero]; rfl
+      · have hne : ¬(o = 0 ∧ c = 0) := fun ⟨ha, hb⟩ => h2 (ha.trans hb.symm)
+        simp only [h1, h2, hne, ↓reduceIte, ne_eq, not_false_eq_true, false_and, and_false,
+          Int.add_zero]
+  · simp only [sstoreExpr, hb, hi, ↓reduceIte, eval_add, eval_num, eval_ite, eval_and, eval_eq,
+      eval_ne, eval_term, hc, hv, Int.ofNat_zero, ofBool_ne_zero, e0, e0', coldSlot, false_and,
+      sstoreCost, sstoreCase, sstoreResetCost, ge_iff_le, GasCosts.STORAGE_SET,
+      GasCosts.COLD_STORAGE_WRITE]
     by_cases h4 : c = 0#256 <;> by_cases h5 : new = 0#256 <;>
-      simp_all [GasCosts.STORAGE_SET, GasCosts.COLD_STORAGE_WRITE]
+      simp [h4, h5]
 
 theorem sstoreStateGas_eq [Early fork] (o c n : U256) : sstoreStateGas fork o c n = 0 := by
   by_cases h : .istanbul ≤ fork <;>
@@ -334,20 +425,37 @@ theorem selfdestruct_eval [Early fork] {evm : Evm fork Nat} {w : U256} {rest : L
     ge_iff_le, not_glamsterdam, coldAccount]
   by_cases hsd : .spuriousDragon ≤ fork
   · have htw := hs' hsd
-    by_cases hb : .berlin ≤ fork <;>
-      simp only [hsd, htw, hb, ↓reduceIte, Expr.eval, envOf, Term.value, Fn.value, addressOperand,
+    have e0' : (((evm.state.getAccount evm.message.currentTarget).balance.toNat : Int) ≠ 0) =
+        ((evm.state.getAccount evm.message.currentTarget).balance ≠ 0#256) := by
+      rw [ne_eq, Int.natCast_eq_zero, toNat_eq_zero_iff, ne_eq]
+    by_cases hb : .berlin ≤ fork
+    · simp only [hsd, htw, hb, ↓reduceIte, eval_add, eval_num, eval_ite, eval_and, eval_ne,
+        eval_term, envOf, val_app, val_this, val_operand, Fn.value, addressOperand,
         beq_self_eq_true, addressOf_mod, hs, List.getD_cons_zero, addressOf_toNat, addressOf_this,
-        bit, ofBool, true_and, false_and] <;>
-      by_cases hc : toAddressMasked w ∈ evm.substate.accessedAddresses <;>
-      by_cases hd : evm.state.isAccountAlive (toAddressMasked w) <;>
-      by_cases hz : (evm.state.getAccount evm.message.currentTarget).balance = 0#256 <;>
-      simp [hc, hd, hz, toNat_eq_zero_iff]
+        Int.ofNat_zero, ofBool_ne_zero, bit_ne_zero, e0', true_and]
+      have hcold : (if toAddressMasked w ∉ evm.substate.accessedAddresses then ((2600 : Nat) : Int)
+          else 0) = ((if decide (toAddressMasked w ∉ evm.substate.accessedAddresses) = true then 2600
+          else 0 : Nat) : Int) := by
+        by_cases hc : toAddressMasked w ∈ evm.substate.accessedAddresses <;> simp [hc]
+      rw [hcold]
+      cases evm.state.isAccountAlive (toAddressMasked w) <;>
+        by_cases hz : (evm.state.getAccount evm.message.currentTarget).balance = 0#256 <;>
+        simp [hz, bit]
+    · simp only [hsd, htw, hb, ↓reduceIte, eval_add, eval_num, eval_ite, eval_and, eval_ne,
+        eval_term, envOf, val_app, val_this, val_operand, Fn.value, addressOperand,
+        beq_self_eq_true, addressOf_mod, hs, List.getD_cons_zero, addressOf_toNat, addressOf_this,
+        Int.ofNat_zero, ofBool_ne_zero, e0', false_and, decide_false, Bool.false_eq_true]
+      cases evm.state.isAccountAlive (toAddressMasked w) <;>
+        by_cases hz : (evm.state.getAccount evm.message.currentTarget).balance = 0#256 <;>
+        simp [hz, bit]
   · have hb : ¬.berlin ≤ fork := fun h => hsd (hb' h)
-    by_cases htw : .tangerineWhistle ≤ fork <;>
-      simp only [hsd, htw, hb, ↓reduceIte, Expr.eval, envOf, Term.value, Fn.value, addressOperand,
-        beq_self_eq_true, addressOf_mod, hs, List.getD_cons_zero, addressOf_toNat,
-        bit, ofBool, false_and] <;>
-      by_cases hd : evm.state.accountExists (toAddressMasked w) <;> simp [hd]
+    by_cases htw : .tangerineWhistle ≤ fork
+    · simp only [hsd, htw, hb, ↓reduceIte, eval_add, eval_num, eval_ite, eval_not, eval_term,
+        envOf, val_app, val_operand, Fn.value, addressOperand, beq_self_eq_true, addressOf_mod,
+        hs, List.getD_cons_zero, addressOf_toNat, ofBool_ne_zero, false_and, decide_false,
+        Bool.false_eq_true]
+      cases evm.state.accountExists (toAddressMasked w) <;> simp [bit]
+    · simp [hsd, htw, hb, eval_num]
 
 theorem selfdestructStep_takes [Early fork] :
     TakesUnlessHalt (selfdestructStep fork) fun evm =>
@@ -428,7 +536,7 @@ theorem mem_one (env : Env) (o s : Term) (start size : U256) (ho : env o = start
     (hs : env s = size.toNat) (hm : env .msize % 32 = 0) :
     (Expr.mem [(.term o, .term s)]).eval env =
       (extendMemory (env .msize) [(start, size)]).cost := by
-  simp only [Expr.eval, Expr.memWords, ho, hs]
+  simp only [eval_mem, memWords_cons, memWords_nil, eval_term, ho, hs]
   by_cases hz : size = 0#256
   · subst hz
     simp only [BitVec.toNat_ofNat, Nat.zero_mod, Int.natCast_zero, ne_eq, not_true_eq_false,
@@ -463,14 +571,16 @@ theorem extcodecopy_eval [Early fork] {evm : Evm fork Nat} {w start offset size 
       3 * -(-(size.toNat : Int) / 32) +
       (Expr.mem [(.term (.operand 1), .term (.operand 3))]).eval
         (envOf (addressOperand .extcodecopy) evm 0) := by
-    simp only [extcodecopyExpr, Expr.eval, envOf, Term.value, addressOperand, hs,
-      List.getD_cons_succ, List.getD_cons_zero]
+    simp only [extcodecopyExpr, eval_add, eval_mul, eval_divCeil, eval_num, eval_term, envOf,
+      val_operand, addressOperand, hs, List.getD_cons_succ, List.getD_cons_zero]
     rfl
   rw [hev, accountPrice_eval rfl externalBaseCost_berlin hs, copy_eval,
     mem_one (envOf (addressOperand .extcodecopy) evm 0) (.operand 1) (.operand 3) start size
-      (by simp [envOf, Term.value, addressOperand, hs])
-      (by simp [envOf, Term.value, addressOperand, hs]) hm]
-  simp only [envOf, Term.value]
+      (by simp only [envOf, val_operand, addressOperand, hs, List.getD_cons_succ,
+        List.getD_cons_zero]; rfl)
+      (by simp only [envOf, val_operand, addressOperand, hs, List.getD_cons_succ,
+        List.getD_cons_zero]; rfl) hm]
+  simp only [envOf, val_msize]
   push_cast
   omega
 
@@ -525,11 +635,55 @@ theorem means_of_run {op : Op} {e : Expr} (since : op.since ≤ fork)
     | error e => simp only [hr, Functor.map, Except.map, id] at hstep; cases hstep
     | ok a => simp only [hr, Functor.map, Except.map] at hstep; cases hstep
 
+private theorem wf_ite {p : Prop} [Decidable p] {a b : Expr} {n : Nat}
+    (ha : a.WellFormed n) (hb : b.WellFormed n) : (if p then a else b).WellFormed n := by
+  split <;> assumption
+
+private theorem accountPrice_wf (fork : Fork) (price : Bool → Nat) {n : Nat} (h : 0 < n) :
+    (accountPrice fork price).WellFormed n :=
+  wf_ite ⟨trivial, trivial, by decide, h⟩ trivial
+
+private theorem slotPrice_wf (fork : Fork) : (slotPrice fork).WellFormed 1 :=
+  wf_ite ⟨trivial, trivial, rfl, trivial, Nat.zero_lt_one⟩ trivial
+
+private theorem extcodecopyExpr_wf (fork : Fork) : (extcodecopyExpr fork).WellFormed 4 :=
+  ⟨⟨accountPrice_wf fork _ (by decide), trivial, (by decide : 3 < 4), trivial⟩,
+    List.cons_ne_nil _ _, (by decide : 1 < 4), (by decide : 3 < 4), trivial⟩
+
+private theorem sstoreExpr_wf (fork : Fork) : (sstoreExpr fork).WellFormed 2 :=
+  have h0 : 0 < 2 := by decide
+  have h1 : 1 < 2 := by decide
+  have ho : Term.WellFormed 2 (.app .original (.operand 0)) := ⟨by decide, h0⟩
+  have hc : Term.WellFormed 2 (.app .current (.operand 0)) := ⟨by decide, h0⟩
+  have hf : fillsSlot.WellFormed 2 := ⟨⟨⟨ho, trivial⟩, hc, trivial⟩, h1, trivial⟩
+  have hch : changesSlot.WellFormed 2 := ⟨⟨⟨ho, trivial⟩, ho, hc⟩, hc, h1⟩
+  wf_ite
+    ⟨⟨⟨trivial, trivial, rfl, trivial, h0⟩, trivial, hf⟩, trivial, hch⟩
+    (wf_ite
+      ⟨⟨trivial, trivial, hf⟩, trivial, hch⟩
+      ⟨trivial, trivial, ⟨hc, trivial⟩, h1, trivial⟩)
+
+private theorem selfdestructExpr_wf (fork : Fork) : (selfdestructExpr fork).WellFormed 1 :=
+  have h0 : 0 < 1 := Nat.zero_lt_one
+  wf_ite
+    ⟨wf_ite ⟨trivial, trivial, by decide, h0⟩ trivial,
+      trivial, ⟨by decide, h0⟩, ⟨by decide, trivial⟩, trivial⟩
+    (wf_ite ⟨trivial, trivial, by decide, h0⟩ trivial)
+
+private theorem sstoreCond_wf (fork : Fork) : (sstoreCond fork).WellFormed 2 :=
+  wf_ite ⟨⟨trivial, trivial⟩, trivial⟩ trivial
+
 end StateCosts
 
 /-! ## The costs -/
 
 open StateCosts
+
+private theorem instruction_extcodehash (h : .constantinople ≤ fork) :
+    instruction (Meter := Nat) fork .extcodehash = some extcodehashStep := by
+  simp only [instruction, stackOnlyStep, controlFlowStep, memoryDataStep, returnOpStep,
+    environmentStep, accountStep, h, ↓reduceIte]
+  rfl
 
 /-- Each cost is what EthLib's interpreter takes at a fork that has the opcode. -/
 theorem stateCost_means [Early fork] {op : Op} {e : Expr} (since : op.since ≤ fork)
@@ -538,17 +692,21 @@ theorem stateCost_means [Early fork] {op : Op} {e : Expr} (since : op.since ≤ 
   · exact means_of_instruction since ⟨_, rfl, balanceStep_takes⟩
   · exact means_of_instruction since ⟨_, rfl, extcodesizeStep_takes⟩
   · exact means_of_run since rfl fun evm after hm h _ => extcodecopyStep_takes evm after hm h
-  · exact means_of_instruction since ⟨_, by instruction_from since, extcodehashStep_takes⟩
+  · exact means_of_instruction since ⟨_, instruction_extcodehash since, extcodehashStep_takes⟩
   · exact means_of_instruction since ⟨_, rfl, sloadStep_takes⟩
   · exact means_of_run since rfl fun evm after _ h herr => sstoreStep_takes evm after h herr
   · exact means_of_run since rfl fun evm after _ h herr => selfdestructStep_takes evm after h herr
 
 theorem stateCost_wellFormed {op : Op} {e : Expr} (h : stateCost fork op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
-  cases op <;> simp only [stateCost, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    simp only [accountPrice, slotPrice, extcodecopyExpr, sstoreExpr, selfdestructExpr] <;>
-    split_ifs <;>
-    simp [accountAccess, slotAccess, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+  cases op <;> simp only [stateCost, Option.some.injEq, reduceCtorEq] at h <;> subst h
+  · exact accountPrice_wf fork _ (by decide)
+  · exact accountPrice_wf fork _ (by decide)
+  · exact extcodecopyExpr_wf fork
+  · exact accountPrice_wf fork _ (by decide)
+  · exact slotPrice_wf fork
+  · exact sstoreExpr_wf fork
+  · exact selfdestructExpr_wf fork
 
 /-! ## Error conditions
 
@@ -754,13 +912,14 @@ theorem sstoreCond_eval (evm : Evm fork Nat) :
       (.istanbul ≤ fork → 2300 < evm.gas) ∧ evm.message.isStatic = false := by
   by_cases hi : .istanbul ≤ fork <;> by_cases hg : (evm.gas : Int) ≤ 2300 <;>
     cases h : evm.message.isStatic <;>
-    simp [sstoreCond, hi, Expr.eval, envOf, Term.value, bit, ofBool, h, hg] <;> omega
+    simp [sstoreCond, hi, eval_or, eval_le, eval_term, eval_num, envOf, val_gasleft, val_static,
+      bit, ofBool, h, hg] <;> omega
 
 theorem selfdestructCond_eval (evm : Evm fork Nat) :
     selfdestructCond.eval (envOf (addressOperand .selfdestruct) evm 0) = 0 ↔
       evm.message.isStatic = false := by
   cases h : evm.message.isStatic <;>
-    simp [selfdestructCond, Expr.eval, envOf, Term.value, bit, h]
+    simp [selfdestructCond, eval_term, envOf, val_static, bit, h]
 
 /-- An SSTORE that goes on without an exceptional halt passed the stipend and static checks. -/
 theorem sstoreStep_checks [Early fork] {evm after : Evm fork Nat} (h : sstoreStep evm = .ok after)
@@ -891,38 +1050,33 @@ theorem stateHalt_iff [Early fork] {op : Op} {need cond : Expr} (since : op.sinc
     (h : stateHalt fork op = some (need, cond)) : HaltsIff fork op need cond := by
   cases op <;> simp only [stateHalt, stateCost, Option.map_some, Option.map_none,
     Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
-  · exact haltsIff_of_run since (by instruction_from since) 1 (fun _ => ⟨1, rfl⟩)
+  · exact haltsIff_of_run since rfl 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := balanceStep_takes evm after h; dsimp only at this; omega,
-        by simp [Expr.eval]⟩)
+        have := balanceStep_takes evm after h; dsimp only at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => balanceStep_clean evm ht hneed)
-  · exact haltsIff_of_run since (by instruction_from since) 1 (fun _ => ⟨1, rfl⟩)
+  · exact haltsIff_of_run since rfl 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := extcodesizeStep_takes evm after h; dsimp only at this; omega,
-        by simp [Expr.eval]⟩)
+        have := extcodesizeStep_takes evm after h; dsimp only at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => extcodesizeStep_clean evm ht hneed)
-  · exact haltsIff_of_run since (by instruction_from since) 4 (fun _ => ⟨0, rfl⟩)
-      (fun evm after hm h _ => ⟨by have := extcodecopyStep_takes evm after hm h; omega,
-        by simp [Expr.eval]⟩)
+  · exact haltsIff_of_run since rfl 4 (fun _ => ⟨0, rfl⟩)
+      (fun evm after hm h _ => ⟨by have := extcodecopyStep_takes evm after hm h; omega, rfl⟩)
       (fun evm hm ht hneed _ => extcodecopyStep_clean evm ht hm hneed)
-  · exact haltsIff_of_run since (by instruction_from since) 1 (fun _ => ⟨1, rfl⟩)
+  · exact haltsIff_of_run since (instruction_extcodehash since) 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := extcodehashStep_takes evm after h; dsimp only at this; omega,
-        by simp [Expr.eval]⟩)
+        have := extcodehashStep_takes evm after h; dsimp only at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => extcodehashStep_clean evm ht hneed)
-  · exact haltsIff_of_run since (by instruction_from since) 1 (fun _ => ⟨1, rfl⟩)
+  · exact haltsIff_of_run since rfl 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := sloadStep_takes evm after h; dsimp only at this; omega,
-        by simp [Expr.eval]⟩)
+        have := sloadStep_takes evm after h; dsimp only at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => sloadStep_clean evm ht hneed)
-  · exact haltsIff_of_run since (by instruction_from since) 2 (fun _ => ⟨0, rfl⟩)
+  · exact haltsIff_of_run since rfl 2 (fun _ => ⟨0, rfl⟩)
       (fun evm after _ h hok => ⟨by
         have := sstoreStep_takes evm after h hok; dsimp only at this; omega,
         (sstoreCond_eval evm).mpr (sstoreStep_checks h hok)⟩)
       (fun evm _ ht hneed hcond =>
         sstoreStep_clean evm ht hneed ((sstoreCond_eval evm).mp hcond).1
           ((sstoreCond_eval evm).mp hcond).2)
-  · exact haltsIff_of_run since (by instruction_from since) 1 (fun _ => ⟨0, rfl⟩)
+  · exact haltsIff_of_run since rfl 1 (fun _ => ⟨0, rfl⟩)
       (fun evm after _ h hok => ⟨by
         have := selfdestructStep_takes evm after h hok; dsimp only at this; omega,
         (selfdestructCond_eval evm).mpr (selfdestructStep_checks h hok)⟩)
@@ -936,9 +1090,6 @@ theorem stateHalt_wellFormed {op : Op} {need cond : Expr}
   obtain ⟨e, he, hp⟩ := Option.map_eq_some_iff.mp h
   cases hp
   refine ⟨stateCost_wellFormed he, ?_⟩
-  cases op <;> first
-    | exact trivial
-    | (simp only [sstoreCond, selfdestructCond]; split_ifs <;> simp [Expr.WellFormed, Term.WellFormed])
-    | simp [selfdestructCond, Expr.WellFormed, Term.WellFormed]
+  cases op <;> first | exact trivial | exact sstoreCond_wf fork
 
 end EvmComputer.Gas

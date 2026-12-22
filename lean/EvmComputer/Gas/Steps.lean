@@ -39,17 +39,32 @@ theorem since_of_ofByte {byte : UInt8} {op : Op} (h : Op.ofByte fork byte = some
 theorem from_earlier {a b : Fork} (h : b ≤ fork) (hab : a ≤ b := by decide) : a ≤ fork :=
   Nat.le_trans hab h
 
+/-- Reduces an `Option.orElse` whose left branch is an `ite` whose condition holds. -/
+theorem orElse_ite_pos {α : Type _} {p : Prop} [Decidable p] {a : α} {b : Option α}
+    {c : Unit → Option α} (hp : p) : Option.orElse (if p then some a else b) c = some a := by
+  simp [hp]
+
+/-- Reduces an `Option.orElse` whose left branch is a `dite` whose condition holds. -/
+theorem orElse_dite_pos {α : Type _} {p : Prop} [Decidable p] {a : p → α} {b : ¬p → Option α}
+    {c : Unit → Option α} (hp : p) :
+    Option.orElse (if h : p then some (a h) else b h) c = some (a hp) := by
+  simp [hp]
+
+/-- Reduces an `Option.orElse` whose left branch is a `dite` whose condition fails. -/
+theorem orElse_dite_neg {α : Type _} {p : Prop} [Decidable p] {a : p → Option α} {b : ¬p → α}
+    {c : Unit → Option α} (hp : ¬p) :
+    Option.orElse (if h : p then a h else some (b h)) c = some (b hp) := by
+  simp [hp]
+
 /-- Closes `instruction fork op = some _` from `since : op.since ≤ fork`, for one opcode `op`: a
 group that adds the opcode at a fork gives its instruction from that fork on. PREVRANDAO has two
 instructions, and takes instead whether the fork is from Paris. -/
 macro "instruction_from " since:ident : tactic => `(tactic|
   first
   | rfl
-  | (try simp only [Op.since] at $since:ident
-     simp only [instruction, stackOnlyStep, controlFlowStep, memoryDataStep, returnOpStep,
-       environmentStep, accountStep, storageStep, transientStorageStep, $since:ident, ↓reduceIte,
-       ↓reduceDIte]
-     rfl))
+  | exact orElse_ite_pos $since
+  | exact orElse_dite_pos $since
+  | exact orElse_dite_neg $since)
 
 /-- A charge of the `Nat` meter takes the amount from the gas left. -/
 theorem charge_nat {gas after amount : Nat} (h : GasMeter.charge gas amount = .ok after) :
@@ -133,6 +148,7 @@ abbrev accessedAccount (evm : Evm fork Meter) (a : Address) : Substate :=
     { evm.substate with accessedAddresses := evm.substate.accessedAddresses.insert a }
   else evm.substate
 
+omit [GasMeter Meter] in
 theorem accessAddress_eq (evm : Evm fork Meter) (a : Address) :
     accessAddress evm a = (coldAccount evm a, { evm with substate := accessedAccount evm a }) := by
   by_cases h : .berlin ≤ fork <;> simp [accessAddress, coldAccount, accessedAccount, h]

@@ -185,6 +185,10 @@ theorem mloadStep_agree (h : FrameAgree σ ρ a b) :
   rintro ⟨x, a1⟩ ⟨_, b1⟩ ⟨rfl, h1⟩
   exact (chargeGasAndMemory_agree h1 _ _ _).bind fun _ _ h2 => push_agree h2 (by rw [h2.memory])
 
+private theorem withMemory_agree (h : FrameAgree σ ρ a b) {ma mb : ByteArray} (hm : ma = mb) :
+    FrameAgree σ ρ { a with memory := ma } { b with memory := mb } :=
+  { h with memory := hm }
+
 theorem mstoreStep_agree (h : FrameAgree σ ρ a b) :
     ResultAgree (FrameAgree σ ρ) (mstoreStep a) (mstoreStep b) := by
   refine (popWord_agree h).bind ?_
@@ -192,7 +196,7 @@ theorem mstoreStep_agree (h : FrameAgree σ ρ a b) :
   refine (popWord_agree h1).bind ?_
   rintro ⟨y, a2⟩ ⟨_, b2⟩ ⟨rfl, h2⟩
   exact (chargeGasAndMemory_agree h2 _ _ _).bind fun _ _ h3 =>
-    .ok (advance_agree (by exact { h3 with memory := by simp only [h3.memory] }))
+    .ok (advance_agree (withMemory_agree h3 (by rw [h3.memory])))
 
 theorem mstore8Step_agree (h : FrameAgree σ ρ a b) :
     ResultAgree (FrameAgree σ ρ) (mstore8Step a) (mstore8Step b) := by
@@ -201,7 +205,7 @@ theorem mstore8Step_agree (h : FrameAgree σ ρ a b) :
   refine (popWord_agree h1).bind ?_
   rintro ⟨y, a2⟩ ⟨_, b2⟩ ⟨rfl, h2⟩
   exact (chargeGasAndMemory_agree h2 _ _ _).bind fun _ _ h3 =>
-    .ok (advance_agree (by exact { h3 with memory := by simp only [h3.memory] }))
+    .ok (advance_agree (withMemory_agree h3 (by rw [h3.memory])))
 
 theorem mcopyStep_agree (h : FrameAgree σ ρ a b) :
     ResultAgree (FrameAgree σ ρ) (mcopyStep a) (mcopyStep b) := by
@@ -212,7 +216,7 @@ theorem mcopyStep_agree (h : FrameAgree σ ρ a b) :
   refine (popWord_agree h2).bind ?_
   rintro ⟨z, a3⟩ ⟨_, b3⟩ ⟨rfl, h3⟩
   exact (chargeGasAndMemory_agree h3 _ _ _).bind fun _ _ h4 =>
-    .ok (advance_agree (by exact { h4 with memory := by simp only [h4.memory] }))
+    .ok (advance_agree (withMemory_agree h4 (by rw [h4.memory])))
 
 theorem calldataloadStep_agree (h : FrameAgree σ ρ a b) :
     ResultAgree (FrameAgree σ ρ) (calldataloadStep a) (calldataloadStep b) := by
@@ -230,7 +234,7 @@ theorem copyToMemory_agree (h : FrameAgree σ ρ a b) (m n : Nat) {s t : ByteArr
   refine (popWord_agree h2).bind ?_
   rintro ⟨z, a3⟩ ⟨_, b3⟩ ⟨rfl, h3⟩
   exact (chargeGasAndMemory_agree h3 _ _ _).bind fun _ _ h4 =>
-    .ok (advance_agree (by exact { h4 with memory := by simp only [h4.memory] }))
+    .ok (advance_agree (withMemory_agree h4 (by rw [h4.memory])))
 
 theorem returndatacopyStep_agree (h : FrameAgree σ ρ a b) :
     ResultAgree (FrameAgree σ ρ) (returndatacopyStep a) (returndatacopyStep b) := by
@@ -298,7 +302,7 @@ theorem extcodecopyStep_agree (h : FrameAgree Eq ρ a b) :
   have h6 := recordAccountRead_agree h5 (EthLib.Base.toAddressMasked x)
   refine (ResultAgree.of_eq (by rw [h6.state])).bind ?_
   rintro code _ rfl
-  exact .ok (advance_agree (by exact { h6 with memory := by simp only [h6.memory] }))
+  exact .ok (advance_agree (withMemory_agree h6 (by rw [h6.memory])))
 
 theorem extcodehashStep_agree (h : FrameAgree Eq ρ a b) :
     ResultAgree (FrameAgree Eq ρ) (extcodehashStep a) (extcodehashStep b) := by
@@ -379,40 +383,6 @@ def IsSpecial : Op → Bool
   | .create | .create2 => true
   | _ => false
 
-/-- Closes the agreement of the two instructions of one opcode, by its shape. -/
-macro "instructions_agree" : tactic => `(tactic|
-  first
-  | with_reducible exact gas_agree _ _
-  | (refine .of_frames fun a b h => ?_
-     try dsimp only
-     first
-     | (with_reducible first
-        | exact binaryOp_agree h _ _ _ | exact unaryOp_agree h _ _ _ | exact ternaryOp_agree h _ _ _
-        | exact pushN_agree _ h | exact dupN_agree _ h | exact swapN_agree _ h | exact popStep_agree h
-        | exact expStep_agree h | exact keccak256Step_agree h | exact stopStep_agree h
-        | exact jumpStep_agree h | exact jumpiStep_agree h | exact jumpdestStep_agree h
-        | exact revertStep_agree h | exact mloadStep_agree h | exact mstoreStep_agree h
-        | exact mstore8Step_agree h | exact mcopyStep_agree h | exact calldataloadStep_agree h
-        | exact returndatacopyStep_agree h | exact copyToMemory_agree h _ _ h.message.calldata
-        | exact copyToMemory_agree h _ _ h.code | exact blockhashStep_agree h
-        | exact blobhashStep_agree _ _ h | exact balanceStep_agree h | exact extcodesizeStep_agree h
-        | exact extcodecopyStep_agree h | exact extcodehashStep_agree h | exact sloadStep_agree h
-        | exact tloadStep_agree h | exact tstoreStep_agree h | exact logStep_agree _ h)
-     | (with_reducible refine readNumber_agree h _ _ ?_
-        have m := h.message
-        first
-        | exact m.gasPrice | exact m.number | exact m.gasLimit | exact m.baseFeePerGas _ _
-        | (simp only [BlockEnvironment.blobBaseFee, m.blobGasPrice]
-           rw [m.blobSchedule _ _, m.excessBlobGas _ _]))
-     | (with_reducible refine readFrame_agree h _ _ fun a b h => ?_
-        have m := h.message
-        simp only [h.pc, h.memory, h.code, h.returnData, m.currentTarget, m.origin, m.caller,
-          m.value, m.coinbase, m.timestamp, m.chainId, m.calldata])
-     | (rw [h.message.currentTarget]
-        refine readFrame_agree (recordAccountRead_agree h _) _ _ fun a b h => ?_
-        simp only [h.state, h.message.currentTarget])
-     | exact haltWithOutput_agree h))
-
 /-- The steps of an opcode with no fork rule but its price agree at two forks before
 Glamsterdam. -/
 theorem sameStep_plain [Early f] [Early g] {op : Op} (hop : IsSpecial op = false)
@@ -421,10 +391,46 @@ theorem sameStep_plain [Early f] [Early g] {op : Op} (hop : IsSpecial op = false
   have lt : ¬op.since = .glamsterdam := fun h => not_glamsterdam (fork := f) (h ▸ since)
   cases op <;> first
     | exact absurd rfl lt
-    | (simp only [IsSpecial, reduceCtorEq] at hop; done)
+    | (cases hop; done)
     | (apply sameStep_of_instruction hfg
        case hf => instruction_from since
        case hg => instruction_from since'
-       case h => instructions_agree)
+       case h =>
+         first
+         | with_reducible exact gas_agree _ _
+         | (refine .of_frames fun a b h => ?_
+            first
+            | (with_reducible first
+               | exact binaryOp_agree h _ _ _ | exact unaryOp_agree h _ _ _
+               | exact ternaryOp_agree h _ _ _ | exact pushN_agree _ h
+               | exact dupN_agree _ h | exact swapN_agree _ h | exact logStep_agree _ h
+               | exact popStep_agree h | exact expStep_agree h | exact keccak256Step_agree h
+               | exact stopStep_agree h | exact jumpStep_agree h | exact jumpiStep_agree h
+               | exact jumpdestStep_agree h | exact revertStep_agree h | exact mloadStep_agree h
+               | exact mstoreStep_agree h | exact mstore8Step_agree h | exact mcopyStep_agree h
+               | exact calldataloadStep_agree h | exact returndatacopyStep_agree h
+               | exact copyToMemory_agree h _ _ h.message.calldata
+               | exact copyToMemory_agree h _ _ h.code | exact blockhashStep_agree h
+               | exact balanceStep_agree h
+               | exact extcodesizeStep_agree h | exact extcodecopyStep_agree h
+               | exact extcodehashStep_agree h | exact sloadStep_agree h
+               | exact tloadStep_agree h | exact tstoreStep_agree h)
+            | exact blobhashStep_agree since since' h
+            | (with_reducible refine readNumber_agree h _ _ ?_
+               have m := h.message
+               first
+               | exact m.gasPrice | exact m.number | exact m.gasLimit | exact m.baseFeePerGas _ _
+               | (simp only [BlockEnvironment.blobBaseFee, m.blobGasPrice]
+                  rw [m.blobSchedule since since', m.excessBlobGas since since']))
+            | (with_reducible refine readFrame_agree h _ _ fun a b h => ?_
+               have m := h.message
+               first
+               | rw [h.pc] | rw [h.memory] | rw [h.code] | rw [h.returnData]
+               | rw [m.currentTarget] | rw [m.origin] | rw [m.caller] | rw [m.value]
+               | rw [m.coinbase] | rw [m.timestamp] | rw [m.chainId] | rw [m.calldata])
+            | (rw [h.message.currentTarget]
+               refine readFrame_agree (recordAccountRead_agree h _) _ _ fun a b h => ?_
+               rw [h.state, h.message.currentTarget])
+            | exact haltWithOutput_agree h))
 
 end EvmComputer.Behavior

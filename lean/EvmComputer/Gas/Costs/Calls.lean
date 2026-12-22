@@ -416,6 +416,34 @@ theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 
 theorem eval_used {env : Env} : (Expr.term .used).eval env = env .used := rfl
 
+private theorem eval_term {env : Env} {t : Term} : (Expr.term t).eval env = env t := rfl
+private theorem eval_mul {env : Env} {a b : Expr} : (Expr.mul a b).eval env = a.eval env * b.eval env := rfl
+private theorem eval_divCeil {env : Env} {a b : Expr} :
+    (Expr.divCeil a b).eval env = -(-a.eval env / b.eval env) := rfl
+private theorem eval_ite {env : Env} {a c : Expr} :
+    (Expr.ite a c).eval env = if c.eval env ≠ 0 then a.eval env else 0 := rfl
+private theorem eval_ne {env : Env} {a b : Expr} :
+    (Expr.ne a b).eval env = ofBool (a.eval env ≠ b.eval env) := rfl
+private theorem eval_lt {env : Env} {a b : Expr} :
+    (Expr.lt a b).eval env = ofBool (a.eval env < b.eval env) := rfl
+private theorem eval_and {env : Env} {a b : Expr} :
+    (Expr.and a b).eval env = ofBool (a.eval env ≠ 0 ∧ b.eval env ≠ 0) := rfl
+private theorem eval_or {env : Env} {a b : Expr} :
+    (Expr.or a b).eval env = ofBool (a.eval env ≠ 0 ∨ b.eval env ≠ 0) := rfl
+private theorem eval_not {env : Env} {a : Expr} :
+    (Expr.not a).eval env = ofBool (a.eval env = 0) := rfl
+private theorem val_operand {addr : Nat → Bool} {evm : Evm fork Nat} {u i : Nat} :
+    Term.value addr evm u (.operand i) =
+      if addr i then (evm.stack.val.getD i 0).toNat % 2 ^ 160 else (evm.stack.val.getD i 0).toNat := rfl
+private theorem val_static {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} :
+    Term.value addr evm u .static = bit evm.message.isStatic := rfl
+
+private theorem ofBool_ne_zero (p : Prop) [Decidable p] : (ofBool (decide p) ≠ 0) = p := by
+  by_cases h : p <;> simp [h, ofBool]
+
+private theorem bit_ne_zero (b : Bool) : ((bit b : Int) ≠ 0) = (b = true) := by
+  cases b <;> decide
+
 theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call : CallOperands} {s : Stack}
     {w : U256} {used : Nat} {growth : Int}
     (hstack : evm.stack.val = call.gas :: w :: ((if kind.sendsValue then [call.value] else []) ++
@@ -435,7 +463,7 @@ theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call 
   have hcodeAt : codeAt evm call.address = code := by simp [codeAt, hcode]
   have hw : (evm.stack.val.getD 1 0) = w := by rw [hstack]; rfl
   have hv1 : Term.value callAddr evm used addressT = call.address.toNat := by
-    simp only [Term.value, callAddr, hw, haddr, toNat_toAddressMasked]; simp
+    simp only [val_operand, callAddr, hw, haddr, toNat_toAddressMasked]; simp
   have hv2' := value_callAddr_ne (evm := evm) (used := used) (i := 2) (by decide)
   -- The access to a delegate, which only a fork from Pectra prices.
   have hdel : .pectra ≤ fork → (Expr.add (Expr.ite (.num 100) (.term (.app .delegated addressT)))
@@ -445,29 +473,29 @@ theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call 
       callee.accessCost := by
     intro hp
     have hb : .berlin ≤ fork := from_earlier hp
-    simp only [Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this, hcodeAt, hcallee,
-      delegateCost, hp, ite_true]
+    simp only [eval_add, eval_ite, eval_num, eval_term, eval_and, eval_ne, ofBool_ne_zero, envOf,
+      value_app, hv1, Fn.value, addressOf_this, hcodeAt, hcallee, delegateCost, hp, ite_true]
     cases hd : delegatedAddress code with
     | none =>
       have : isValidDelegation code = false := by
         unfold delegatedAddress at hd; split at hd <;> simp_all
-      simp [this, bit, ofBool]
+      simp [this, bit]
     | some d =>
       have : isValidDelegation code = true := by
         unfold delegatedAddress at hd; split at hd <;> simp_all
-      simp only [this, bit, ite_true, Option.map_some, Option.getD_some, addressOf_this,
-        accountAccessCost_eq, accessedAccount, coldAccount, hb, true_and]
+      simp only [this, bit_ne_zero, ite_true, Option.map_some, Option.getD_some,
+        addressOf_this, accountAccessCost_eq, accessedAccount, coldAccount, hb, true_and]
       have hne : ((d.toNat : Int) ≠ (call.address.toNat : Int)) ↔ d ≠ call.address := by
         rw [Ne, Ne, Int.natCast_inj, EthLib.Base.Address.toNat_inj]
       have hins : d ∈ evm.substate.accessedAddresses.insert call.address ↔
           (call.address = d ∨ d ∈ evm.substate.accessedAddresses) := by
         rw [Std.ExtTreeSet.mem_insert, Std.LawfulEqCmp.compare_eq_iff_eq]
       by_cases h1 : d ∈ evm.substate.accessedAddresses <;> by_cases h2 : d = call.address
-      · subst h2; simp [hins, h1, ofBool]
-      · simp [hins, h1, ofBool]
-      · subst h2; simp [hins, h1, ofBool]
+      · subst h2; simp [hins, h1]
+      · simp [hins, h1]
+      · subst h2; simp [hins, h1]
       · have h2' : call.address ≠ d := Ne.symm h2
-        simp [hins, h1, h2', hne.mpr h2, ofBool]
+        simp [hins, h1, h2', hne.mpr h2]
   have hnodel : ¬.pectra ≤ fork → callee.accessCost = 0 := fun hp => by
     simp [hcallee, delegateCost, hp]
   have hbase : (if .berlin ≤ fork then
@@ -475,18 +503,22 @@ theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call 
       else .num (callBaseCost fork false)).eval (envOf callAddr evm used) =
       callBaseCost fork (coldAccount evm call.address) := by
     by_cases hb : .berlin ≤ fork
-    · simp only [hb, ite_true, Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this,
-        callBaseCost, ge_iff_le, accountAccessCost_eq, bit, coldAccount, true_and]
+    · simp only [hb, ite_true, eval_add, eval_num, eval_ite, eval_term, envOf, value_app, hv1,
+        Fn.value, addressOf_this, callBaseCost, ge_iff_le, accountAccessCost_eq, bit_ne_zero,
+        coldAccount, true_and]
       by_cases h : call.address ∈ evm.substate.accessedAddresses <;> simp [h]
-    · simp [hb, Expr.eval, coldAccount]
+    · simp only [hb, ite_false, eval_num, coldAccount, false_and, decide_false]
   have hv2 : kind.sendsValue = true → (evm.stack.val.getD 2 0) = call.value := by
     intro hk; rw [hstack, hk]; rfl
   have hval' : (Expr.ite (.num 9000) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
       if kind.sendsValue then (callValueCost fork call.value : Int) else 9000 *
         (if (evm.stack.val.getD 2 0).toNat ≠ 0 then 1 else 0) := by
     cases hk : kind.sendsValue
-    · simp [Expr.eval, envOf, hv2', ofBool]; split_ifs <;> rfl
-    · simp only [Expr.eval, envOf, hv2', hv2 hk, callValueCost_eq, ofBool]
+    · simp only [eval_ite, eval_num, eval_ne, eval_term, ofBool_ne_zero, envOf, hv2',
+        Int.ofNat_zero, Int.natCast_eq_zero, ne_eq, Bool.false_eq_true, ↓reduceIte]
+      split_ifs <;> rfl
+    · simp only [eval_ite, eval_num, eval_ne, eval_term, ofBool_ne_zero, envOf, hv2', hv2 hk,
+        callValueCost_eq, Int.ofNat_zero, ↓reduceIte]
       by_cases h : call.value = 0
       · simp [h]
       · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
@@ -496,7 +528,8 @@ theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call 
       (Expr.ite (.num 2300) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
         (stipendOf call.value : Int) := by
     intro hk
-    simp only [Expr.eval, envOf, hv2', hv2 hk, stipendOf, ofBool]
+    simp only [eval_ite, eval_num, eval_ne, eval_term, ofBool_ne_zero, envOf, hv2', hv2 hk,
+      stipendOf, Int.ofNat_zero]
     by_cases h : call.value = 0
     · simp [h]
     · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
@@ -511,15 +544,15 @@ theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call 
     subst hk
     rw [callNewAccountCost_eq, halive.1, halive.2]
     by_cases hs : .spuriousDragon ≤ fork
-    · simp only [hs, ite_true, Expr.eval, envOf, value_app, hv1, hv2', Fn.value, hv2 rfl,
-        addressOf_this, ofBool, bit]
+    · simp only [hs, ite_true, eval_ite, eval_num, eval_and, eval_ne, eval_term, ofBool_ne_zero,
+        envOf, value_app, hv1, hv2', Fn.value, hv2 rfl, addressOf_this, bit_ne_zero, Int.ofNat_zero]
       by_cases h : call.value = 0
       · simp [h]
       · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
         have h0 : call.value ≠ 0#256 := h
         cases evm.state.isAccountAlive call.address <;> simp [h0, this]
-    · simp only [hs, ite_false, Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this, ofBool,
-        bit]
+    · simp only [hs, ite_false, eval_ite, eval_num, eval_not, eval_term, ofBool_ne_zero, envOf,
+        value_app, hv1, Fn.value, addressOf_this, bit]
       cases evm.state.accountExists call.address <;> simp
   -- Past the delegate, the price is the access, the value and the new account.
   have hsum : (callPrice fork kind).eval (envOf callAddr evm used) =
@@ -603,7 +636,7 @@ theorem callStep_formula [Early fork] {kind : CallKind} {evm : Evm fork Nat} {r 
       r.2.eval (envOf callAddr evm used) = r'.2.toNat) (callRanges kind)
       [(call.inputStart, call.inputSize), (call.outputStart, call.outputSize)] := by
     cases kind <;>
-      simp [callRanges, CallKind.sendsValue, Expr.eval, envOf, Term.value, callAddr, hstack]
+      simp [callRanges, CallKind.sendsValue, eval_term, envOf, val_operand, callAddr, hstack]
   have hmem := mem_eval (envOf callAddr evm used) hF aligned
   rw [callExpr_eval hstack haddr hval hmem hcode hcallee halive]
   rfl
@@ -848,16 +881,16 @@ theorem createExpr_eval [Early fork] {create2 : Bool} {evm : Evm fork Nat} {valu
         + used := by
   have hF : List.Forall₂ (fun r r' => r.1.eval (envOf noAddr evm used) = r'.1.toNat ∧
       r.2.eval (envOf noAddr evm used) = r'.2.toNat) [(opd 1, opd 2)] [(start, size)] := by
-    simp [Expr.eval, envOf, Term.value, noAddr, hstack]
+    simp [eval_term, envOf, val_operand, noAddr, hstack]
   have hmem : (Expr.mem [(opd 1, opd 2)]).eval (envOf noAddr evm used) =
       (extendMemory evm.memory.size [(start, size)]).cost := mem_eval (envOf noAddr evm used) hF aligned
   have hwords : (Expr.divCeil (opd 2) (.num 32)).eval (envOf noAddr evm used) =
       (((size.toNat + 31) / 32 : Nat) : Int) := by
-    simp only [Expr.eval, envOf, Term.value, noAddr, Bool.false_eq_true, ite_false, hstack]
-    simp only [List.getD_cons_succ, List.getD_cons_zero]
+    simp only [eval_divCeil, eval_term, eval_num, envOf, val_operand, noAddr, Bool.false_eq_true,
+      ite_false, hstack, List.getD_cons_succ, List.getD_cons_zero]
     omega
   have hmul {k : Nat} {e : Expr} : (Expr.mul (.num k) e).eval (envOf noAddr evm used) =
-      k * e.eval (envOf noAddr evm used) := by simp [Expr.eval]
+      k * e.eval (envOf noAddr evm used) := rfl
   have hb : createBaseCost fork = 32000 := by
     simp [createBaseCost, not_glamsterdam, OPCODE_CREATE_BASE]
   by_cases hs : .shapella ≤ fork <;> cases create2 <;>
@@ -1135,7 +1168,8 @@ theorem stip_eval {evm : Evm fork Nat} {v : U256} {used : Nat}
     (Expr.ite (.num 2300) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
       (stipendOf v : Int) := by
   have hv2' := value_callAddr_ne (evm := evm) (used := used) (i := 2) (by decide)
-  simp only [Expr.eval, envOf, hv2', hv2, stipendOf, ofBool]
+  simp only [eval_ite, eval_num, eval_ne, eval_term, ofBool_ne_zero, envOf, hv2', hv2, stipendOf,
+    Int.ofNat_zero]
   by_cases h : v = 0
   · simp [h]
   · have : v.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
@@ -1149,14 +1183,15 @@ theorem callCond_eval {kind : CallKind} {evm : Evm fork Nat} {v : U256} {used : 
   have hv2' := value_callAddr_ne (evm := evm) (used := used) (i := 2) (by decide)
   unfold callCond
   by_cases hk : kind = .call
-  · simp only [hk, ite_true, Expr.eval, envOf, Term.value, callAddr, hv2 hk, ofBool, bit, true_and]
+  · simp only [hk, ite_true, eval_and, eval_ne, eval_term, eval_num, ofBool_ne_zero, envOf,
+      val_static, hv2', hv2 hk, bit_ne_zero, Int.ofNat_zero, true_and]
     by_cases h : v = 0
     · have h0 : v = 0#256 := h
       simp [h0]
     · have : v.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
       have h0 : v ≠ 0#256 := h
       cases evm.message.isStatic <;> simp [this, h0]
-  · simp [hk, Expr.eval]
+  · simp only [hk, ite_false, eval_num, Int.ofNat_zero, ne_eq, not_true_eq_false, false_and]
 
 theorem callNeed_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call : CallOperands} {s : Stack}
     {w : U256} {growth : Int}
@@ -1175,7 +1210,7 @@ theorem callNeed_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call 
       (callExtraGas fork kind st call (coldAccount evm call.address)
         callee + growth + askedGas fork call : Int) := by
   have hg : (Expr.term (.operand 0)).eval (envOf callAddr evm 0) = call.gas.toNat := by
-    simp [Expr.eval, envOf, Term.value, callAddr, hstack]
+    simp only [eval_term, envOf, val_operand, callAddr, hstack, List.getD_cons_zero]; rfl
   have hn : (callNeed fork kind).eval (envOf callAddr evm 0) =
       (callPrice fork kind).eval (envOf callAddr evm 0) + askedGas fork call := by
     by_cases ht : .tangerineWhistle ≤ fork <;> simp [callNeed, askedGas, ht, eval_add, hg]
@@ -1230,7 +1265,7 @@ theorem callStep_halts [Early fork] {kind : CallKind} {evm : Evm fork Nat}
       r.2.eval (envOf callAddr evm 0) = r'.2.toNat) (callRanges kind)
       [(call.inputStart, call.inputSize), (call.outputStart, call.outputSize)] := by
     cases kind <;>
-      simp [callRanges, CallKind.sendsValue, Expr.eval, envOf, Term.value, callAddr, hstack]
+      simp [callRanges, CallKind.sendsValue, eval_term, envOf, val_operand, callAddr, hstack]
   have hmem := mem_eval (envOf callAddr evm 0) hF aligned
   rw [callNeed_eval hstack haddr hval hmem hcode hcallee halive]
   simp only [recordAccountRead] at hg3
@@ -1442,13 +1477,13 @@ theorem createStep_halts [Early fork] {create2 : Bool} {evm : Evm fork Nat}
     simpa using this
   have hcond : (createCond fork).eval (envOf noAddr evm 0) ≠ 0 ↔
       ((.shapella ≤ fork ∧ 49152 < size.toNat) ∨ evm.message.isStatic = true) := by
-    have hs : (envOf noAddr evm 0) (.operand 2) = size.toNat := by
-      simp [envOf, Term.value, noAddr, hstack]
     by_cases hf : .shapella ≤ fork
-    case neg => cases h : evm.message.isStatic <;> simp [createCond, hf, Expr.eval, envOf, Term.value, bit, h]
-    simp only [createCond, hf, ite_true, true_and, Expr.eval, hs, ofBool]
-    simp only [envOf, Term.value, bit]
-    by_cases hs2 : evm.message.isStatic <;> by_cases h : 49152 < size.toNat <;> simp [hs2, h] <;> omega
+    case neg =>
+      simp only [createCond, hf, ite_false, eval_term, envOf, val_static, bit_ne_zero, false_and,
+        false_or]
+    simp only [createCond, hf, ite_true, true_and, eval_or, eval_lt, eval_num, eval_term,
+      ofBool_ne_zero, envOf, val_operand, val_static, noAddr, Bool.false_eq_true, ite_false,
+      hstack, List.getD_cons_succ, List.getD_cons_zero, bit_ne_zero, Int.ofNat_lt]
   rw [hneed, hcond]
   unfold createStep createStepUsing at hab ⊢
   simp only [not_glamsterdam, false_and, ite_false, h1, h2, h3, h4, hashCost_eq, bind, Except.bind,
@@ -1474,8 +1509,9 @@ theorem createStep_halts [Early fork] {create2 : Bool} {evm : Evm fork Nat}
       refine iff_of_true (Or.inl ⟨_, rfl, rfl⟩) ?_
       right; left
       rw [hcode] at hsz
-      by_cases hf : .shapella ≤ fork <;>
-        simpa [maxInitCodeSize, hf, not_glamsterdam] using hsz
+      by_cases hf : .shapella ≤ fork
+      · exact ⟨hf, by simpa [maxInitCodeSize, hf, not_glamsterdam] using hsz⟩
+      · simp [maxInitCodeSize, hf, not_glamsterdam] at hsz
     · rename_i hsz
       rw [hcode] at hsz
       split
@@ -1530,6 +1566,89 @@ theorem createExpr_halts [Early fork] {op : Op} {create2 : Bool} (since : op.sin
   obtain ⟨rfl, rfl⟩ := this
   exact createStep_halts aligned herr ht hl hab
 
+private theorem wf_ite {p : Prop} [Decidable p] {a b : Expr} {n : Nat}
+    (ha : a.WellFormed n) (hb : b.WellFormed n) : (if p then a else b).WellFormed n := by
+  split <;> assumption
+
+private theorem callPrice_wf (fork : Fork) (kind : CallKind) :
+    (callPrice fork kind).WellFormed (if kind.sendsValue then 7 else 6) := by
+  have h1 : 1 < (if kind.sendsValue then 7 else 6) := by cases kind <;> decide
+  have h2 : 2 < (if kind.sendsValue then 7 else 6) := by cases kind <;> decide
+  have hbase0 : (if .berlin ≤ fork then
+      Expr.add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+      else .num (callBaseCost fork false)).WellFormed (if kind.sendsValue then 7 else 6) :=
+    wf_ite ⟨trivial, trivial, by decide, h1⟩ trivial
+  have hbase1 : (if kind.sendsValue then
+      Expr.add (if .berlin ≤ fork then
+        .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+        else .num (callBaseCost fork false)) (.ite (.num 9000) (.ne (opd 2) (.num 0)))
+      else if .berlin ≤ fork then
+        .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+        else .num (callBaseCost fork false)).WellFormed (if kind.sendsValue then 7 else 6) :=
+    wf_ite ⟨hbase0, trivial, h2, trivial⟩ hbase0
+  have hbase2 : (if kind = .call then
+      Expr.add _ (.ite (.num 25000) (if .spuriousDragon ≤ fork then
+        .and (.ne (opd 2) (.num 0)) (.term (.app .dead addressT))
+        else .not (.term (.app .present addressT))))
+      else _).WellFormed (if kind.sendsValue then 7 else 6) :=
+    wf_ite ⟨hbase1, trivial, wf_ite ⟨⟨h2, trivial⟩, by decide, h1⟩ ⟨by decide, h1⟩⟩ hbase1
+  have hdel : Term.WellFormed (if kind.sendsValue then 7 else 6) (.app .delegated addressT) :=
+    ⟨by decide, h1⟩
+  have hdeleg : Term.WellFormed (if kind.sendsValue then 7 else 6) (.app .delegate addressT) :=
+    ⟨by decide, h1⟩
+  have hbase3 : (if .pectra ≤ fork then
+      Expr.add (.add _ (.ite (.num 100) (.term (.app .delegated addressT))))
+        (.ite (.num 2500) (.and (.and (.term (.app .delegated addressT))
+          (.term (.app .cold (.app .delegate addressT))))
+          (.ne (.term (.app .delegate addressT)) (.term addressT))))
+      else _).WellFormed (if kind.sendsValue then 7 else 6) :=
+    wf_ite ⟨⟨hbase2, trivial, hdel⟩, trivial, ⟨hdel, by decide, hdeleg⟩, hdeleg, h1⟩ hbase2
+  have hranges : (Expr.mem (callRanges kind)).WellFormed (if kind.sendsValue then 7 else 6) := by
+    cases kind
+    case call | callcode =>
+      exact ⟨List.cons_ne_nil _ _, (by decide : 3 < 7), (by decide : 4 < 7), (by decide : 5 < 7),
+        (by decide : 6 < 7), trivial⟩
+    case delegatecall | staticcall =>
+      exact ⟨List.cons_ne_nil _ _, (by decide : 2 < 6), (by decide : 3 < 6), (by decide : 4 < 6),
+        (by decide : 5 < 6), trivial⟩
+  exact ⟨hbase3, hranges⟩
+
+private theorem callExpr_wf (fork : Fork) (kind : CallKind) :
+    (callExpr fork kind).WellFormed (if kind.sendsValue then 7 else 6) :=
+  have ht : (Expr.add (callPrice fork kind) (.term .used)).WellFormed
+      (if kind.sendsValue then 7 else 6) := ⟨callPrice_wf fork kind, trivial⟩
+  have h2 : 2 < (if kind.sendsValue then 7 else 6) := by cases kind <;> decide
+  wf_ite ⟨ht, trivial, h2, trivial⟩ ht
+
+private theorem callNeed_wf (fork : Fork) (kind : CallKind) :
+    (callNeed fork kind).WellFormed (if kind.sendsValue then 7 else 6) :=
+  have h0 : 0 < (if kind.sendsValue then 7 else 6) := by cases kind <;> decide
+  wf_ite (callPrice_wf fork kind) ⟨callPrice_wf fork kind, h0⟩
+
+private theorem callCond_wf (kind : CallKind) :
+    (callCond kind).WellFormed (if kind.sendsValue then 7 else 6) :=
+  have h2 : 2 < (if kind.sendsValue then 7 else 6) := by cases kind <;> decide
+  wf_ite ⟨trivial, h2, trivial⟩ trivial
+
+private theorem createNeed_wf (fork : Fork) (create2 : Bool) :
+    (createNeed fork create2).WellFormed (if create2 then 4 else 3) := by
+  have h1 : 1 < (if create2 then 4 else 3) := by cases create2 <;> decide
+  have h2 : 2 < (if create2 then 4 else 3) := by cases create2 <;> decide
+  have hw : (Expr.divCeil (opd 2) (.num 32)).WellFormed (if create2 then 4 else 3) := ⟨h2, trivial⟩
+  have hb1 := wf_ite (p := .shapella ≤ fork) (a := .add (.num 32000) (.mul (.num 2) _))
+    (b := .num 32000) ⟨trivial, trivial, hw⟩ trivial
+  have hb2 := wf_ite (p := create2 = true) (a := .add _ (.mul (.num 6) _)) (b := _)
+    ⟨hb1, trivial, hw⟩ hb1
+  exact ⟨hb2, List.cons_ne_nil _ _, h1, h2, trivial⟩
+
+private theorem createExpr_wf (fork : Fork) (create2 : Bool) :
+    (createExpr fork create2).WellFormed (if create2 then 4 else 3) :=
+  ⟨createNeed_wf fork create2, trivial⟩
+
+private theorem createCond_wf (fork : Fork) {n : Nat} (h2 : 2 < n) :
+    (createCond fork).WellFormed n :=
+  wf_ite ⟨⟨trivial, h2⟩, trivial⟩ trivial
+
 end Calls
 
 theorem callCost_means [Early fork] {op : Op} {e : Expr} (since : op.since ≤ fork)
@@ -1541,10 +1660,13 @@ theorem callCost_means [Early fork] {op : Op} {e : Expr} (since : op.since ≤ f
 
 theorem callCost_wellFormed {op : Op} {e : Expr} (h : callCost fork op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
-  cases op <;> simp only [callCost, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
-    simp only [Calls.callExpr, Calls.createExpr, Calls.callPrice, Calls.createNeed] <;>
-    split_ifs <;>
-    simp_all [Calls.callRanges, CallKind.sendsValue, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+  cases op <;> simp only [callCost, reduceCtorEq, Option.some.injEq] at h <;> subst h
+  · exact Calls.createExpr_wf fork false
+  · exact Calls.callExpr_wf fork .call
+  · exact Calls.callExpr_wf fork .callcode
+  · exact Calls.callExpr_wf fork .delegatecall
+  · exact Calls.createExpr_wf fork true
+  · exact Calls.callExpr_wf fork .staticcall
 
 theorem callHalt_iff [Early fork] {op : Op} {need cond : Expr} (since : op.since ≤ fork)
     (h : callHalt fork op = some (need, cond)) :
@@ -1557,10 +1679,12 @@ theorem callHalt_iff [Early fork] {op : Op} {need cond : Expr} (since : op.since
 theorem callHalt_wellFormed {op : Op} {need cond : Expr} (h : callHalt fork op = some (need, cond)) :
     need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by
   cases op <;> simp only [callHalt, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
-    obtain ⟨rfl, rfl⟩ := h <;>
-    simp only [Calls.callNeed, Calls.callPrice, Calls.createNeed, Calls.callCond,
-      Calls.createCond] <;>
-    split_ifs <;>
-    simp_all [Calls.callRanges, CallKind.sendsValue, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+    obtain ⟨rfl, rfl⟩ := h
+  · exact ⟨Calls.createNeed_wf fork false, Calls.createCond_wf fork (by decide)⟩
+  · exact ⟨Calls.callNeed_wf fork .call, Calls.callCond_wf .call⟩
+  · exact ⟨Calls.callNeed_wf fork .callcode, Calls.callCond_wf .callcode⟩
+  · exact ⟨Calls.callNeed_wf fork .delegatecall, Calls.callCond_wf .delegatecall⟩
+  · exact ⟨Calls.createNeed_wf fork true, Calls.createCond_wf fork (by decide)⟩
+  · exact ⟨Calls.callNeed_wf fork .staticcall, Calls.callCond_wf .staticcall⟩
 
 end EvmComputer.Gas

@@ -37,28 +37,25 @@ theorem NoneBetween.side {changes : List Fork} (h : NoneBetween changes f g) (hf
 /-- `g` is the fork right after `f`. -/
 def Next (f g : Fork) : Prop := f < g ∧ ∀ x, f < x → g ≤ x
 
+private theorem fork_ofNat_ctorIdx (a : Fork) : Fork.ofNat a.ctorIdx = a := by
+  cases a <;> rfl
+
+private theorem fork_eq_of_ctorIdx_eq {a b : Fork} (h : a.ctorIdx = b.ctorIdx) : a = b := by
+  rw [← fork_ofNat_ctorIdx a, ← fork_ofNat_ctorIdx b, h]
+
 /-- A change listed at `g` is the only one that a range from the fork before `g` can hold. -/
 theorem Next.noneBetween {changes : List Fork} (h : Next f g) (hg : g ∉ changes) :
-    NoneBetween changes f g := fun x hx ⟨hfx, hxg⟩ => by
-  have e : x = g := by
-    have := h.2 x hfx
-    revert this hxg
-    cases x <;> cases g <;> decide
-  exact hg (e ▸ hx)
+    NoneBetween changes f g := fun x hx ⟨hfx, hxg⟩ =>
+  hg (fork_eq_of_ctorIdx_eq (Nat.le_antisymm hxg (h.2 x hfx)) ▸ hx)
 
 private theorem next_eq {f' : Fork} (h : Next f g) (h' : Next f' g) : f = f' := by
-  have : ∀ a b : Fork, a < b ∨ a = b ∨ b < a := by intro a b; cases a <;> cases b <;> decide
-  rcases this f f' with lt | e | lt
+  rcases Nat.lt_trichotomy f.ctorIdx f'.ctorIdx with lt | e | lt
   · exact absurd (h.2 f' lt) (Nat.not_le.mpr h'.1)
-  · exact e
+  · exact fork_eq_of_ctorIdx_eq e
   · exact absurd (h'.2 f lt) (Nat.not_le.mpr h.1)
 
 private theorem next_of {a b : Fork} (lt : a < b) (h : b.ctorIdx = a.ctorIdx + 1) : Next a b :=
-  ⟨lt, fun x hx => by
-    revert hx lt h
-    cases a <;> cases b <;> first
-      | (intro _ h; cases h; done)
-      | (cases x <;> decide)⟩
+  ⟨lt, fun _ hx => show b.ctorIdx ≤ _ from h ▸ Nat.succ_le_of_lt hx⟩
 
 /-! ## Opcodes -/
 
@@ -69,23 +66,23 @@ theorem sameBehavior [Early f] [Early g] {op : Op} (since : op.since ≤ f) (hfg
   by_cases plain : IsSpecial op = false
   · refine ⟨sameStep_plain plain since hfg, ?_⟩
     rintro (rfl | rfl) <;> cases plain
-  cases op <;> simp only [IsSpecial, not_true_eq_false, not_false_eq_true] at plain
-  case prevrandao =>
-    exact ⟨sameStep_prevrandao hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
-  case sstore => exact ⟨sameStep_sstore hfg False.elim, by simp⟩
-  case selfdestruct =>
-    exact ⟨sameStep_selfdestruct hfg (none.side hfg (by simp [behaviorForks])) False.elim, by simp⟩
-  case create =>
-    exact ⟨sameStep_create hfg, fun _ => sameCreation hfg (none.side hfg (by simp [behaviorForks]))
+  unfold IsSpecial at plain
+  split at plain
+  · exact ⟨sameStep_prevrandao hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
+  · exact ⟨sameStep_sstore hfg False.elim, by simp⟩
+  · exact ⟨sameStep_selfdestruct hfg (none.side hfg (by simp [behaviorForks])) False.elim, by simp⟩
+  · exact ⟨sameStep_call rfl since hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
+  · exact ⟨sameStep_call rfl since hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
+  · exact ⟨sameStep_call rfl since hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
+  · exact ⟨sameStep_call rfl since hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
+  · exact ⟨sameStep_create hfg, fun _ => sameCreation hfg (none.side hfg (by simp [behaviorForks]))
       (none.side hfg (by simp [behaviorForks])) (none.side hfg (by simp [behaviorForks]))⟩
-  case create2 =>
-    -- CREATE2 comes after Homestead and Spurious Dragon.
+  · -- CREATE2 comes after Homestead and Spurious Dragon.
     have old : ∀ {x : Fork}, x ≤ Op.create2.since → (x ≤ f ↔ x ≤ g) := fun h =>
       ⟨fun _ => Nat.le_trans h (Nat.le_trans since hfg), fun _ => Nat.le_trans h since⟩
     exact ⟨sameStep_create2 since hfg, fun _ => sameCreation hfg (old (by decide)) (old (by decide))
       (none.side hfg (by simp [behaviorForks]))⟩
-  all_goals
-    exact ⟨sameStep_call rfl since hfg (none.side hfg (by simp [behaviorForks])), by simp⟩
+  · exact absurd rfl plain
 
 /-- The forks that `behaviorForks` lists are those that change the behavior of an opcode. -/
 theorem mem_behaviorForks [Early f] [Early g] {op : Op} (since : op.since ≤ f) (next : Next f g) :
@@ -94,17 +91,19 @@ theorem mem_behaviorForks [Early f] [Early g] {op : Op} (since : op.since ≤ f)
   · have at_ : ∀ {a b : Fork}, g = b → Next a b → ¬SameBehavior a b op → ¬SameBehavior f g op := by
       rintro a b rfl n h
       rwa [next_eq next n]
-    cases op <;> simp only [behaviorForks, List.mem_cons, List.not_mem_nil, or_false] at h
-    case prevrandao => exact at_ h (next_of (by decide) rfl) fun h => prevrandao_paris h.1
-    case selfdestruct => exact at_ h (next_of (by decide) rfl) fun h => selfdestruct_dencun h.1
-    case create =>
-      rcases h with h | h | h
+    unfold behaviorForks at h
+    split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    · rcases h with h | h | h
       · exact at_ h (next_of (by decide) rfl) fun h => creation_homestead (h.2 (.inl rfl))
       · exact at_ h (next_of (by decide) rfl) fun h => creation_spuriousDragon (h.2 (.inl rfl))
       · exact at_ h (next_of (by decide) rfl) fun h => creation_london (h.2 (.inl rfl))
-    case create2 =>
-      exact at_ h (next_of (by decide) rfl) fun h => creation_london (h.2 (.inr rfl))
-    all_goals exact at_ h (next_of (by decide) rfl) fun h => call_pectra (by simp) h.1
+    · exact at_ h (next_of (by decide) rfl) fun h => creation_london (h.2 (.inr rfl))
+    · exact at_ h (next_of (by decide) rfl) fun h => prevrandao_paris h.1
+    · exact at_ h (next_of (by decide) rfl) fun h => selfdestruct_dencun h.1
+    · exact at_ h (next_of (by decide) rfl) fun h => call_pectra (by simp) h.1
+    · exact at_ h (next_of (by decide) rfl) fun h => call_pectra (by simp) h.1
+    · exact at_ h (next_of (by decide) rfl) fun h => call_pectra (by simp) h.1
+    · exact at_ h (next_of (by decide) rfl) fun h => call_pectra (by simp) h.1
   · by_contra k
     exact h (sameBehavior since (Nat.le_of_lt next.1) (next.noneBetween k))
 
@@ -114,16 +113,14 @@ theorem sameRefund [Early f] [Early g] {op : Op} (since : op.since ≤ f) (hfg :
     (none : NoneBetween (refundForks op) f g) : SameRefund f g op := by
   by_cases plain : IsSpecial op = false
   · exact sameRefund_of_sameStep (sameStep_plain plain since hfg)
-  cases op <;> simp only [IsSpecial, not_true_eq_false, not_false_eq_true] at plain
-  case prevrandao =>
-    exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_prevrandao hpc hop)
+  unfold IsSpecial at plain
+  split at plain
+  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_prevrandao hpc hop)
       fun _ hpc hop => step_refund_prevrandao hpc hop
-  case sstore =>
-    exact sameRefund_of_sameStep (sameStep_sstore hfg fun _ =>
+  · exact sameRefund_of_sameStep (sameStep_sstore hfg fun _ =>
       sstoreRefund_eq (none.side hfg (by simp [refundForks])) (none.side hfg (by simp [refundForks]))
         (none.side hfg (by simp [refundForks])))
-  case selfdestruct =>
-    have side := none.side hfg (x := .london) (by simp [refundForks])
+  · have side := none.side hfg (x := .london) (by simp [refundForks])
     by_cases london : .london ≤ f
     · exact sameRefund_of_none hfg
         (fun _ hpc hop => step_refund_selfdestruct london hpc hop)
@@ -134,11 +131,17 @@ theorem sameRefund [Early f] [Early g] {op : Op} (since : op.since ≤ f) (hfg :
       · exact absurd (Nat.le_trans (by decide) h) london
       · exact absurd (Nat.le_trans (by decide) h) london'
       · simp only [EthLib.Execution.Evm.selfdestructRefund, ge_iff_le, london, london', ↓reduceIte]
-  case create => exact sameRefund_of_sameStep (sameStep_create hfg)
-  case create2 => exact sameRefund_of_sameStep (sameStep_create2 since hfg)
-  all_goals
-    exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
+  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
       fun _ hpc hop => step_refund_call rfl hpc hop
+  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
+      fun _ hpc hop => step_refund_call rfl hpc hop
+  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
+      fun _ hpc hop => step_refund_call rfl hpc hop
+  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
+      fun _ hpc hop => step_refund_call rfl hpc hop
+  · exact sameRefund_of_sameStep (sameStep_create hfg)
+  · exact sameRefund_of_sameStep (sameStep_create2 since hfg)
+  · exact absurd rfl plain
 
 /-- The forks that `refundForks` lists are those that change the refund of an opcode. -/
 theorem mem_refundForks [Early f] [Early g] {op : Op} (since : op.since ≤ f) (next : Next f g) :
@@ -147,13 +150,13 @@ theorem mem_refundForks [Early f] [Early g] {op : Op} (since : op.since ≤ f) (
   · have at_ : ∀ {a b : Fork}, g = b → Next a b → ¬SameRefund a b op → ¬SameRefund f g op := by
       rintro a b rfl n h
       rwa [next_eq next n]
-    cases op <;> simp only [refundForks, List.mem_cons, List.not_mem_nil, or_false] at h
-    case sstore =>
-      rcases h with h | h | h
+    unfold refundForks at h
+    split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    · rcases h with h | h | h
       · exact at_ h (next_of (by decide) rfl) sstore_istanbul
       · exact at_ h (next_of (by decide) rfl) sstore_berlin
       · exact at_ h (next_of (by decide) rfl) sstore_london
-    case selfdestruct => exact at_ h (next_of (by decide) rfl) selfdestruct_london
+    · exact at_ h (next_of (by decide) rfl) selfdestruct_london
   · by_contra k
     exact h (sameRefund since (Nat.le_of_lt next.1) (next.noneBetween k))
 
