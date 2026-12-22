@@ -16,6 +16,14 @@ const layoutRows = op.callData
       { label: 'Output', layout: op.output },
     ]
   : []
+// A fork's name in words: TangerineWhistle is Tangerine Whistle.
+const forkTitle = (fork) => fork.replace(/([a-z])([A-Z])/g, '$1 $2')
+// What a fork changed, in words, such as "gas and behavior changes".
+const changesTitle = (changes) => {
+  if (changes[0] === 'introduced') return 'added'
+  const nouns = changes.map((change) => (change === 'halts' ? 'halt' : change))
+  return `${new Intl.ListFormat('en-GB').format(nouns)} change${nouns.length > 1 ? 's' : ''}`
+}
 ---
 
 <article id={`details-${op.name}`} class:list={[surface.card, styles.instruction]} hidden={hidden}>
@@ -95,8 +103,16 @@ const layoutRows = op.callData
       )}
     </div>
     <div>
-      <dt>Introduced</dt>
-      <dd>{op.fork}</dd>
+      <dt>History</dt>
+      <dd>
+        <ol class={styles.history}>
+          {op.history.map(({ fork, changes }) => (
+            <li>
+              {forkTitle(fork)} <span>{changesTitle(changes)}</span>
+            </li>
+          ))}
+        </ol>
+      </dd>
     </div>
   </dl>
 </article>

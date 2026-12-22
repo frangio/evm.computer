@@ -101,3 +101,21 @@
   font-size: var(--text-sm);
   font-weight: 450;
 }
+/* The forks that changed the instruction, each beside what it changed. */
+.history {
+  display: grid;
+  /* On a narrow card, either column wraps between words. */
+  grid-template-columns: minmax(min-content, max-content) minmax(min-content, 1fr);
+  column-gap: 2ch;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  & span {
+    font-weight: 400;
+  }
+}

@@ -52,7 +52,7 @@ without installing Astro. The build also rejects duplicate codes and names.
   `gas` when the gas formula changed, `halts` when the error condition `when` did, `refund` when the
   refund that a step adds did, and `behavior` when what it does apart from gas did. An era's
   calculator also names its `function`: the instruction for the formula at Fusaka, or a name such
-  as `SLOAD@Istanbul`. The page does not show the history yet.
+  as `SLOAD@Istanbul`. The page lists each fork with its changes.
 
 Astro renders the list and details from `src/components/`. The browser script `src/app.js` handles
 navigation and filtering. CSS follows the system color scheme and defaults to light.
