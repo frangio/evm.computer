@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import wabt from 'wabt'
+import exported from '../data/instructions.json' with { type: 'json' }
 import { fromInstructions, readCatalog, sidebarGroups } from '../src/catalog.js'
 
 test('only standard numbered families collapse, preserving every variant in byte order', () => {
@@ -40,6 +42,45 @@ test('builds a valid catalog from the EthLib export', () => {
   assert.equal(exp.gas, '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉')
   assert.deepEqual(mstore.stack, { before: ['offset', 'value'], after: [] })
   assert.equal(dupn.stack, null)
+})
+
+test('gives each era of an instruction and of a precompile a calculator with its own prices', async () => {
+  const { opcodes, precompiles } = readCatalog(fromInstructions(exported))
+  const entries = [...opcodes, ...precompiles]
+  const { buffer } = (await wabt()).parseWat('gas.wat', exported.gas.wat).toBinary({})
+  const { instance } = await WebAssembly.instantiate(buffer)
+  const eras = (name) => entries.find((entry) => entry.name === name).history
+  const run = (era, values) =>
+    Number(instance.exports[era.calculator.function](...era.calculator.inputs.map(({ name }) => BigInt(values[name]))))
+
+  // The prices of EIP-150, EIP-1884 and EIP-2929, for a cold slot.
+  assert.deepEqual(
+    eras('SLOAD').map((era) => [era.fork, run(era, { 'cold(this, key)': 1 })]),
+    [['Frontier', 50], ['TangerineWhistle', 200], ['Istanbul', 800], ['Berlin', 2100]],
+  )
+  // Writing 2 over a slot that the transaction already changed from 0 to 1, which EIP-2200 made cheap.
+  const dirty = { 'cold(this, key)': 0, 'original(key)': 0, 'current(key)': 1, value: 2 }
+  assert.deepEqual(
+    eras('SSTORE').map((era) => [era.fork, era.changes, run(era, dirty)]),
+    [
+      ['Frontier', ['introduced'], 5000],
+      ['Istanbul', ['gas', 'halts', 'refund'], 800],
+      ['Berlin', ['gas', 'refund'], 100],
+      ['London', ['refund'], 100],
+    ],
+  )
+  // The examples of EIP-1108, for two pairs.
+  assert.deepEqual(
+    eras('ECPAIRING').map((era) => [era.fork, run(era, { size: 384 })]),
+    [['Byzantium', 260000], ['Istanbul', 113000]],
+  )
+  for (const { history } of entries) {
+    for (const { calculator } of history) {
+      if (!calculator) continue
+      const compiled = instance.exports[calculator.function]
+      assert.equal(compiled?.length, calculator.inputs.length, calculator.function)
+    }
+  }
 })
 
 test('rejects ambiguous byte and link identities', () => {

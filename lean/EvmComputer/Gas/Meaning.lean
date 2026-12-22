@@ -50,6 +50,7 @@ def Fn.value (evm : Evm fork Nat) : Fn → Nat → Nat → Nat
     ((delegatedAddress (codeAt evm (addressOf a))).map (·.toNat)).getD 0
   | .cold, a, _ => bit (addressOf a ∉ evm.substate.accessedAddresses)
   | .dead, a, _ => bit (!evm.state.isAccountAlive (addressOf a))
+  | .present, a, _ => bit (evm.state.accountExists (addressOf a))
   | .delegated, a, _ => bit (isValidDelegation (codeAt evm (addressOf a)))
   | .jumpdest, x, _ => bit (isValidJumpDest evm.validJumpDestinations x)
   | .coldSlot, a, k =>

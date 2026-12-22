@@ -33,16 +33,7 @@
             "description": "The text of the gas formula from lean/EvmComputer/Gas, such as 3, or ? when unknown.",
             "$ref": "#/definitions/text"
           },
-          "halts": {
-            "description": "The instruction halts with an error exactly when gasleft < need, or when the condition `when` holds (0 when it has none), given enough stack.",
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["need", "when"],
-            "properties": {
-              "need": { "$ref": "#/definitions/text" },
-              "when": { "$ref": "#/definitions/text" }
-            }
-          },
+          "halts": { "$ref": "#/definitions/halts" },
           "gasRange": {
             "description": "The least and greatest gas a step that goes on takes, not counting a child's gas. max is null when some step takes at least 2^64. Absent when not known yet.",
             "type": "object",
@@ -59,20 +50,10 @@
             "additionalProperties": false,
             "required": ["inputs"],
             "properties": {
-              "inputs": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["name", "fact"],
-                  "properties": {
-                    "name": { "$ref": "#/definitions/text" },
-                    "fact": { "type": "boolean" }
-                  }
-                }
-              }
+              "inputs": { "$ref": "#/definitions/inputs" }
             }
-          }
+          },
+          "history": { "$ref": "#/definitions/history" }
         }
       }
     },
@@ -97,13 +78,68 @@
           },
           "calculator": { "$ref": "#/properties/opcodes/items/properties/calculator" },
           "callData": { "description": "The fields of the call data.", "$ref": "#/definitions/layout" },
-          "output": { "description": "The fields of a successful call's output.", "$ref": "#/definitions/layout" }
+          "output": { "description": "The fields of a successful call's output.", "$ref": "#/definitions/layout" },
+          "history": { "$ref": "#/definitions/history" }
         }
       }
     }
   },
   "definitions": {
+    "history": {
+      "description": "The eras of the instruction or the precompile, oldest first. Each holds from its fork until the next era, and the last until Glamsterdam. The first is the introduction.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fork", "changes", "gas"],
+        "properties": {
+          "fork": { "$ref": "#/definitions/text" },
+          "changes": {
+            "description": "What the fork changed: introduced alone, or gas for the gas formula, halts for the condition `when`, refund for the refund that a step adds, and behavior for what it does apart from gas.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["introduced", "gas", "halts", "refund", "behavior"] }
+          },
+          "gas": { "$ref": "#/definitions/text" },
+          "halts": { "$ref": "#/definitions/halts" },
+          "calculator": {
+            "description": "As the calculator of the instruction or the precompile, with the name of the era's own WebAssembly function.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["function", "inputs"],
+            "properties": {
+              "function": { "$ref": "#/definitions/text" },
+              "inputs": { "$ref": "#/definitions/inputs" }
+            }
+          }
+        }
+      }
+    },
     "text": { "type": "string", "pattern": "\\S" },
+    "halts": {
+      "description": "The instruction halts with an error exactly when gasleft < need, or when the condition `when` holds (0 when it has none), given enough stack.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["need", "when"],
+      "properties": {
+        "need": { "$ref": "#/definitions/text" },
+        "when": { "$ref": "#/definitions/text" }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "fact"],
+        "properties": {
+          "name": { "$ref": "#/definitions/text" },
+          "fact": { "type": "boolean" }
+        }
+      }
+    },
     "stack": {
       "description": "Symbolic stack slice, top first. Omit the unchanged tail.",
       "type": "array",

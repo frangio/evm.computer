@@ -10,60 +10,74 @@ import EvmComputer.Gas.Costs.CallsRange
 /-!
 # Gas
 
-The gas formula of each opcode at `gasFork`, from the four groups of opcodes, with proofs that
-EthLib's interpreter pays it (`gasCost_means`) and that it names only the opcode's operands
+The gas formula of each opcode at each fork before Glamsterdam, from the four groups of opcodes, with
+proofs that EthLib's interpreter pays it (`gasCost_means`) and that it names only the opcode's operands
 (`gasCost_wellFormed`). An opcode with no formula yet has none.
 -/
 
 namespace EvmComputer.Gas
 
+open EthLib.Base (Fork)
 open EthLib.Execution.Evm (Op)
 
-/-- An opcode's formula comes from one of the groups. -/
-theorem gasCost_cases {op : Op} {e : Expr} (h : gasCost op = some e) :
-    fixedCost op = some e ∨ memoryCost op = some e ∨ stateCost op = some e ∨
-      callCost op = some e := by
-  simp only [gasCost] at h
-  cases h1 : fixedCost op <;> cases h2 : memoryCost op <;> cases h3 : stateCost op <;>
-    simp_all [Option.orElse]
+variable {fork : Fork}
 
-/-- Each formula is what EthLib's interpreter pays at `gasFork`. -/
-theorem gasCost_means {op : Op} {e : Expr} (h : gasCost op = some e) : Means gasFork op e := by
-  rcases gasCost_cases h with h | h | h | h
-  · exact fixedCost_means h
-  · exact memoryCost_means h
-  · exact stateCost_means h
-  · exact callCost_means h
+/-- A formula is one of a group's, at a fork that has the opcode and is before Glamsterdam. -/
+theorem gasCost_cases {op : Op} {e : Expr} (h : gasCost fork op = some e) :
+    Priced fork op ∧ (fixedCost fork op = some e ∨ memoryCost op = some e ∨
+      stateCost fork op = some e ∨ callCost fork op = some e) := by
+  unfold gasCost at h
+  split at h
+  · refine ⟨‹_›, ?_⟩
+    cases h1 : fixedCost fork op <;> cases h2 : memoryCost op <;> cases h3 : stateCost fork op <;>
+      simp_all [Option.orElse]
+  · cases h
+
+/-- Each formula is what EthLib's interpreter pays at its fork. -/
+theorem gasCost_means {op : Op} {e : Expr} (h : gasCost fork op = some e) : Means fork op e := by
+  obtain ⟨⟨since, lt⟩, h⟩ := gasCost_cases h
+  have : Early fork := ⟨lt⟩
+  rcases h with h | h | h | h
+  · exact fixedCost_means since h
+  · exact memoryCost_means since h
+  · exact stateCost_means since h
+  · exact callCost_means since h
 
 /-- Each formula names only operands that its opcode has. -/
-theorem gasCost_wellFormed {op : Op} {e : Expr} (h : gasCost op = some e) :
+theorem gasCost_wellFormed {op : Op} {e : Expr} (h : gasCost fork op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
-  rcases gasCost_cases h with h | h | h | h
+  rcases (gasCost_cases h).2 with h | h | h | h
   · exact fixedCost_wellFormed h
   · exact memoryCost_wellFormed h
   · exact stateCost_wellFormed h
   · exact callCost_wellFormed h
 
-theorem gasHalt_cases {op : Op} {p : Expr × Expr} (h : gasHalt op = some p) :
-    fixedHalt op = some p ∨ memoryHalt op = some p ∨ stateHalt op = some p ∨
-      callHalt op = some p := by
-  simp only [gasHalt] at h
-  cases h1 : fixedHalt op <;> cases h2 : memoryHalt op <;> cases h3 : stateHalt op <;>
-    simp_all [Option.orElse]
+theorem gasHalt_cases {op : Op} {p : Expr × Expr} (h : gasHalt fork op = some p) :
+    Priced fork op ∧ (fixedHalt fork op = some p ∨ memoryHalt op = some p ∨
+      stateHalt fork op = some p ∨ callHalt fork op = some p) := by
+  unfold gasHalt at h
+  split at h
+  · refine ⟨‹_›, ?_⟩
+    cases h1 : fixedHalt fork op <;> cases h2 : memoryHalt op <;> cases h3 : stateHalt fork op <;>
+      simp_all [Option.orElse]
+  · cases h
 
 /-- Each opcode halts with an error exactly when it lacks the gas it needs or its condition
 holds. -/
-theorem gasHalt_iff {op : Op} {need cond : Expr} (h : gasHalt op = some (need, cond)) :
-    HaltsIff gasFork op need cond := by
-  rcases gasHalt_cases h with h | h | h | h
-  · exact fixedHalt_iff h
-  · exact memoryHalt_iff h
-  · exact stateHalt_iff h
-  · exact callHalt_iff h
+theorem gasHalt_iff {op : Op} {need cond : Expr} (h : gasHalt fork op = some (need, cond)) :
+    HaltsIff fork op need cond := by
+  obtain ⟨⟨since, lt⟩, h⟩ := gasHalt_cases h
+  have : Early fork := ⟨lt⟩
+  rcases h with h | h | h | h
+  · exact fixedHalt_iff since h
+  · exact memoryHalt_iff since h
+  · exact stateHalt_iff since h
+  · exact callHalt_iff since h
 
-theorem gasHalt_wellFormed {op : Op} {need cond : Expr} (h : gasHalt op = some (need, cond)) :
+theorem gasHalt_wellFormed {op : Op} {need cond : Expr}
+    (h : gasHalt fork op = some (need, cond)) :
     need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by
-  rcases gasHalt_cases h with h | h | h | h
+  rcases (gasHalt_cases h).2 with h | h | h | h
   · exact fixedHalt_wellFormed h
   · exact memoryHalt_wellFormed h
   · exact stateHalt_wellFormed h

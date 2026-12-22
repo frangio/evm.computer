@@ -3,15 +3,23 @@ import schema from '../data/opcodes.schema.json' with { type: 'json' }
 
 const validate = new Ajv().compile(schema)
 
+const eraEntry = ({ fork, changes, gas, calculator, halts }) => ({
+  fork,
+  changes,
+  gas,
+  ...(calculator ? { calculator } : {}),
+  ...(halts ? { halts } : {}),
+})
+
 // Builds the v1 catalog from `lean/`'s export. The stack is null for DUPN, SWAPN and EXCHANGE,
 // whose operands depend on their immediate byte.
 // Each gas formula gets a calculator: the WebAssembly function named after the opcode or the
 // precompile, in the export's module, takes the formula's inputs in order. A formula with no
-// inputs shows its value.
+// inputs shows its value. Each era of a history has its own formula, and names its own function.
 export function fromInstructions({ instructions, precompiles = [] }) {
   return {
     version: 1,
-    opcodes: instructions.map(({ code, name, fork, inputs, outputs, gas, gasRange, calculator, halts }) => ({
+    opcodes: instructions.map(({ code, name, fork, inputs, outputs, gas, gasRange, calculator, halts, history }) => ({
       code,
       name,
       fork,
@@ -20,8 +28,9 @@ export function fromInstructions({ instructions, precompiles = [] }) {
       ...(gasRange ? { gasRange } : {}),
       ...(calculator ? { calculator } : {}),
       ...(halts ? { halts } : {}),
+      ...(history ? { history: history.map(eraEntry) } : {}),
     })),
-    precompiles: precompiles.map(({ code, name, fork, gas, calculator, callData, output }) => ({
+    precompiles: precompiles.map(({ code, name, fork, gas, calculator, callData, output, history }) => ({
       code,
       name,
       fork,
@@ -29,6 +38,7 @@ export function fromInstructions({ instructions, precompiles = [] }) {
       ...(calculator ? { calculator } : {}),
       callData,
       output,
+      ...(history ? { history: history.map(eraEntry) } : {}),
     })),
   }
 }

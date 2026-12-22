@@ -47,6 +47,12 @@ without installing Astro. The build also rejects duplicate codes and names.
 - `calculator.inputs` lists the formula's inputs in the order its WebAssembly function takes
   them, each with its text and whether it is a yes/no fact. The function, named after the
   instruction, is in the WAT module at `gas.wat` of `data/instructions.json`.
+- `history` lists the eras of the instruction or the precompile, oldest first. Each has the `fork`
+  that starts it, its `gas`, `halts` and `calculator`, and `changes`: `introduced` for the first, then
+  `gas` when the gas formula changed, `halts` when the error condition `when` did, `refund` when the
+  refund that a step adds did, and `behavior` when what it does apart from gas did. An era's
+  calculator also names its `function`: the instruction for the formula at Fusaka, or a name such
+  as `SLOAD@Istanbul`. The page does not show the history yet.
 
 Astro renders the list and details from `src/components/`. The browser script `src/app.js` handles
 navigation and filtering. CSS follows the system color scheme and defaults to light.
@@ -93,6 +99,21 @@ Each entry's `halts` field gives `need` and `when`, both in the same language: `
 `HaltsIff` says the instruction halts with an error exactly when `gasleft < need` or `when` holds,
 given enough stack, and `Gas/Costs/` proves it for each opcode. `need` is the gas formula except
 for calls and creations, where it leaves out the gas the child uses.
+
+Each entry's `history` comes from the same formulas at every fork. The tables in `Gas/Table.lean`
+take the fork, and `Gas/Costs/` proves them at each fork before Glamsterdam, whose state gas they do
+not cover. `Instructions/Data.lean` evaluates every fork and starts an era where the texts change.
+`DescribesHistory` in `Instructions.lean` says what that means: at each fork that has the
+instruction, the last era that has started gives what EthLib's interpreter pays and when it halts.
+The precompiles have a history of the same form. `gasRange` is for Fusaka only.
+
+The forks tagged `refund` and `behavior` are written by hand in `Behavior/Data.lean` and
+`Precompiles/Data.lean`, and `Behavior.lean` proves the lists exact: a fork is listed if and only if
+EthLib's step there differs from the step at the fork before it. `Behavior/Meaning.lean` says what
+is compared: the steps from any two frames that are equal but for gas, and for a creation also what
+runs before and after its init code. It does not compare how a call's message starts, where before
+Paris an absent target gets an empty account, nor which precompiles exist. If a new EthLib changes an
+instruction's behavior, the proof fails until the list has the fork.
 
 Only the JSON printing is unproved. To move to a newer EthLib, change the commit in the
 lakefile, run `lake update` in `lean/`, and rerun `npm run data`.

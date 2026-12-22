@@ -6,8 +6,8 @@ import EvmComputer.Gas.Syntax
 
 The precompiled contracts that the site shows: each one's address, the fork that adds it, its
 name, the fields of its call data and output, the names of the numbers its gas formula reads
-from the call data, and that formula at `gasFork`. `layout_bytes` in `EvmComputer.Precompiles`
-checks the sizes of the fields against EthLib's.
+from the call data, that formula at each fork, and the forks that change what it does apart from its
+gas. `layout_bytes` in `EvmComputer.Precompiles` checks the sizes of the fields against EthLib's.
 
 The addresses and forks are EthLib's (`addresses_eq` and `since_eq` in `EvmComputer.Precompiles`),
 written out here so that the exporter does not build EthLib's precompiles. That file also gives
@@ -172,38 +172,59 @@ def wordExpr (base perWord : Nat) : Expr :=
 def pairExpr (base perPair pair : Nat) : Expr :=
   .add (.num base) (.mul (.num perPair) (.divFloor size (.num pair)))
 
+/-- The longer of MODEXP's base and modulus: `max(baseLength, modulusLength)`. -/
+def modexpLength : Expr := .max (.term (.operand 0)) (.term (.operand 2))
+
 /-- MODEXP's multiplication complexity at Fusaka, by EIP-7883:
 `max(16, (2 × ⌈max(baseLength, modulusLength) / 8⌉ × ⌈max(baseLength, modulusLength) / 8⌉ if
 32 < max(baseLength, modulusLength)))`. It is 16 up to 32 bytes, and above twice the square of
 the 8-byte words, which is then at least 50. -/
 def complexityExpr : Expr :=
-  let len : Expr := .max (.term (.operand 0)) (.term (.operand 2))
-  let words : Expr := .divCeil len (.num 8)
-  .max (.num 16) (.ite (.mul (.mul (.num 2) words) words) (.lt (.num 32) len))
+  let words : Expr := .divCeil modexpLength (.num 8)
+  .max (.num 16) (.ite (.mul (.mul (.num 2) words) words) (.lt (.num 32) modexpLength))
 
-/-- MODEXP's iterations at Fusaka, by EIP-7883:
-`max(16 × (max(exponentLength, 32) − 32) + ⌊log2(exponentHead)⌋, 1)`. -/
-def iterationsExpr : Expr :=
-  .max (.add (.mul (.num 16) (.sub (.max (.term (.operand 1)) (.num 32)) (.num 32)))
+/-- MODEXP's multiplication complexity before Berlin, by EIP-198: of the longer length `x`, `x × x`
+up to 64 bytes, `⌊x × x / 4⌋ + 96 × x − 3072` up to 1024, and `⌊x × x / 16⌋ + 480 × x − 199680`
+above. -/
+def firstComplexityExpr : Expr :=
+  let x := modexpLength
+  let long (divisor factor less : Nat) : Expr :=
+    .sub (.add (.divFloor (.mul x x) (.num divisor)) (.mul (.num factor) x)) (.num less)
+  .add (.add (.ite (.mul x x) (.le x (.num 64)))
+      (.ite (long 4 96 3072) (.and (.lt (.num 64) x) (.le x (.num 1024)))))
+    (.ite (long 16 480 199680) (.lt (.num 1024) x))
+
+/-- MODEXP's iterations, with `perByte` for each byte of the exponent past the first 32:
+`max(perByte × (max(exponentLength, 32) − 32) + ⌊log2(exponentHead)⌋, 1)`. -/
+def iterationsExpr (perByte : Nat) : Expr :=
+  .max (.add (.mul (.num perByte) (.sub (.max (.term (.operand 1)) (.num 32)) (.num 32)))
     (.log2 (.term (.operand 3)))) (.num 1)
 
-/-- MODEXP's price at Fusaka, by EIP-7883: at least 500, the complexity times the iterations. -/
-def modexpExpr : Expr := .max (.num 500) (.mul complexityExpr iterationsExpr)
+/-- MODEXP's price at a fork: by EIP-7883 from Fusaka, at least 500, the complexity times the
+iterations; by EIP-2565 from Berlin, at least 200, the square of the words times the iterations,
+over 3; and by EIP-198 before, over 20. -/
+def modexpExpr (fork : Fork) : Expr :=
+  if .fusaka ≤ fork then .max (.num 500) (.mul complexityExpr (iterationsExpr 16))
+  else if .berlin ≤ fork then
+    let words : Expr := .divCeil modexpLength (.num 8)
+    .max (.num 200) (.divFloor (.mul (.mul words words) (iterationsExpr 8)) (.num 3))
+  else .divFloor (.mul firstComplexityExpr (iterationsExpr 8)) (.num 20)
 
 /-- BLAKE2F's price: `(rounds if size = 213)`. -/
 def blake2fExpr : Expr := .ite (.term (.operand 1)) (.eq size (.num 213))
 
-/-- The gas formula of the precompile at an address at `gasFork`, or none when it has none yet:
-the multi-scalar multiplications of BLS12-381 take their discount from a table of 128 entries. -/
-def gasCost : Nat → Option Expr
+/-- The gas formula of a precompile from its fork on, by its address. The three of alt_bn128 cost less
+from Istanbul, by EIP-1108. The multi-scalar multiplications of BLS12-381 have none yet: they take
+their discount from a table of 128 entries. -/
+def priceExpr (fork : Fork) : Nat → Option Expr
   | 0x01 => some (.num 3000)
   | 0x02 => some (wordExpr 60 12)
   | 0x03 => some (wordExpr 600 120)
   | 0x04 => some (wordExpr 15 3)
-  | 0x05 => some modexpExpr
-  | 0x06 => some (.num 150)
-  | 0x07 => some (.num 6000)
-  | 0x08 => some (pairExpr 45000 34000 192)
+  | 0x05 => some (modexpExpr fork)
+  | 0x06 => some (.num (if .istanbul ≤ fork then 150 else 500))
+  | 0x07 => some (.num (if .istanbul ≤ fork then 6000 else 40000))
+  | 0x08 => some (if .istanbul ≤ fork then pairExpr 45000 34000 192 else pairExpr 100000 80000 192)
   | 0x09 => some blake2fExpr
   | 0x0a => some (.num 50000)
   | 0x0b => some (.num 375)
@@ -213,5 +234,17 @@ def gasCost : Nat → Option Expr
   | 0x11 => some (.num 23800)
   | 0x100 => some (.num 6900)
   | _ => none
+
+/-- The gas formula of the precompile at an address at a fork, or none when the fork has no such
+precompile or it has no formula yet. -/
+def gasCost (fork : Fork) (a : Nat) : Option Expr :=
+  if (since a).any (· ≤ fork) then priceExpr fork a else none
+
+/-- The forks after the one that adds a precompile that change what it does apart from its gas:
+MODEXP rejects a length above 1024 bytes from Fusaka, by EIP-7823. `EvmComputer.Behavior` proves
+that these are all of them before Glamsterdam. -/
+def behaviorForks : Nat → List Fork
+  | 0x05 => [.fusaka]
+  | _ => []
 
 end EvmComputer.Precompiles

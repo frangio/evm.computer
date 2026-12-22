@@ -41,6 +41,9 @@ inductive Fn where
   | cold
   /-- `dead(a)`: account `a` is absent or empty. A fact. -/
   | dead
+  /-- `exists(a)`: account `a` is in the state, even if it is empty. A fact, which prices a new
+  account before Spurious Dragon. -/
+  | present
   /-- `delegated(a)`: `a`'s code is an EIP-7702 delegation. A fact. -/
   | delegated
   /-- `cold(a, k)`: slot `k` of account `a` is not yet in the accessed set. A fact, of two terms,
@@ -58,12 +61,13 @@ def Fn.name : Fn → String
   | .delegate => "delegate"
   | .cold | .coldSlot => "cold"
   | .dead => "dead"
+  | .present => "exists"
   | .delegated => "delegated"
   | .jumpdest => "jumpdest"
 
 /-- Whether a function is a fact, which the calculator asks as a yes or no. -/
 def Fn.isFact : Fn → Bool
-  | .cold | .dead | .delegated | .coldSlot | .jumpdest => true
+  | .cold | .dead | .present | .delegated | .coldSlot | .jumpdest => true
   | _ => false
 
 /-- What a cost reads from the frame before the step. -/
@@ -214,7 +218,8 @@ def IsName (s : String) : Prop :=
 /-- Words of the language, which no operand may be named. -/
 def reserved : List String :=
   ["this", "msize", "childgas", "max", "mem", "if", "log256", "log2", "balance", "original", "current",
-    "delegate", "cold", "dead", "delegated", "jumpdest", "static", "gasleft", "returndatasize"]
+    "delegate", "cold", "dead", "exists", "delegated", "jumpdest", "static", "gasleft",
+    "returndatasize"]
 
 /-- Operand names that the printer can use: distinct names that are not words of the language. -/
 def NamesOk (names : List String) : Prop :=

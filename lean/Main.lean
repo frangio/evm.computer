@@ -12,20 +12,27 @@ This file only puts them in JSON.
 
 open Lean EvmComputer
 
-/-- The inputs of a calculator, each with its text and whether it is a yes/no fact. -/
-def calculatorJson (inputs : List (String × Bool)) : Json :=
-  Json.mkObj [("inputs", Json.arr
-    (inputs.map fun (name, fact) => Json.mkObj [("name", name), ("fact", fact)]).toArray)]
+/-- The inputs of a calculator function, and the function's name when it is not the mnemonic's. -/
+def calculatorJson (inputs : List (String × Bool)) (function : List (String × Json)) : Json :=
+  Json.mkObj (function ++ [("inputs", Json.arr
+    (inputs.map fun (name, fact) => Json.mkObj [("name", name), ("fact", fact)]).toArray)])
+
+def haltsJson (halts : Option (String × String)) : Json :=
+  Lean.toJson (halts.map fun (need, cond) => Json.mkObj [("need", need), ("when", cond)])
+
+def Era.toJson (e : Era) : Json :=
+  Json.mkObj [("fork", e.fork), ("changes", Lean.toJson e.changes), ("gas", e.gas),
+    ("calculator", Lean.toJson (e.calculator.map (calculatorJson · [("function", e.function)]))),
+    ("halts", haltsJson e.halts)]
 
 def Entry.toJson (e : Entry) : Json :=
-  let calculator := e.calculator.map calculatorJson
   Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
-    ("gas", e.gas), ("calculator", Lean.toJson calculator),
-    ("halts", Lean.toJson (e.halts.map fun (need, cond) =>
-      Json.mkObj [("need", need), ("when", cond)])),
+    ("gas", e.gas), ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
+    ("halts", haltsJson e.halts),
     ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
-      Json.mkObj [("min", lo), ("max", Lean.toJson hi)]))]
+      Json.mkObj [("min", lo), ("max", Lean.toJson hi)])),
+    ("history", Json.arr (e.history.map Era.toJson).toArray)]
 
 /-- A layout's fields, each with its size as a number of bytes or the name of a number, and with
 its note when it has one; whether they repeat; and its note when it has one. -/
@@ -39,8 +46,9 @@ def layoutJson (l : Precompiles.Layout) : Json :=
 def PrecompileEntry.toJson (e : PrecompileEntry) : Json :=
   Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("gas", e.gas),
-    ("calculator", Lean.toJson (e.calculator.map calculatorJson)),
-    ("callData", layoutJson e.callData), ("output", layoutJson e.output)]
+    ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
+    ("callData", layoutJson e.callData), ("output", layoutJson e.output),
+    ("history", Json.arr (e.history.map Era.toJson).toArray)]
 
 /-- The EthLib commit that Lake pinned, from the manifest beside the lakefile. -/
 def ethlibCommit : IO String := do

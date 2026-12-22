@@ -21,6 +21,24 @@ open EvmComputer.Gas.Calls
 
 namespace CallsRange
 
+/-! ## The formulas at Fusaka -/
+
+theorem from_shapella : (.shapella ≤ Fork.fusaka) = True := by decide
+
+/-- What a call pays at Fusaka, with each choice of the fork made. -/
+theorem callPrice_fusaka (kind : CallKind) : callPrice .fusaka kind =
+    let nz : Expr := .ne (opd 2) (.num 0)
+    let base : Expr := .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+    let base : Expr := if kind.sendsValue then .add base (.ite (.num 9000) nz) else base
+    let base : Expr := if kind = .call then
+      .add base (.ite (.num 25000) (.and nz (.term (.app .dead addressT)))) else base
+    let delegated : Expr := .term (.app .delegated addressT)
+    .add (.add (.add base (.ite (.num 100) delegated))
+      (.ite (.num 2500) (.and (.and delegated (.term (.app .cold (.app .delegate addressT))))
+        (.ne (.term (.app .delegate addressT)) (.term addressT))))) (.mem (callRanges kind)) := rfl
+
+theorem callNeed_fusaka (kind : CallKind) : callNeed .fusaka kind = callPrice .fusaka kind := rfl
+
 /-! ## Soundness -/
 
 theorem ite_num_nonneg {env : Env} {n : Nat} {c : Expr} : 0 ≤ (Expr.ite (.num n) c).eval env := by
@@ -94,8 +112,8 @@ private theorem memWords_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u
 end
 
 theorem callExpr_linear (kind : CallKind) (evm : Evm .fusaka Nat) (u : Nat) :
-    (callExpr kind).eval (envOf callAddr evm u) = (callExpr kind).eval (envOf callAddr evm 0) + u := by
-  have hn := eval_noUsed callAddr evm u (callNeed kind) (by cases kind <;> rfl)
+    (callExpr .fusaka kind).eval (envOf callAddr evm u) = (callExpr .fusaka kind).eval (envOf callAddr evm 0) + u := by
+  have hn := eval_noUsed callAddr evm u (callPrice .fusaka kind) (by cases kind <;> rfl)
   have hu : (envOf callAddr evm u) .used = u := rfl
   have hu0 : (envOf callAddr evm 0) .used = 0 := rfl
   cases kind <;>
@@ -109,9 +127,9 @@ theorem callExpr_linear (kind : CallKind) (evm : Evm .fusaka Nat) (u : Nat) :
   · omega
 
 theorem createExpr_linear (create2 : Bool) (evm : Evm .fusaka Nat) (u : Nat) :
-    (createExpr create2).eval (envOf noAddr evm u) =
-      (createExpr create2).eval (envOf noAddr evm 0) + u := by
-  have hn := eval_noUsed noAddr evm u (createNeed create2) (by cases create2 <;> rfl)
+    (createExpr .fusaka create2).eval (envOf noAddr evm u) =
+      (createExpr .fusaka create2).eval (envOf noAddr evm 0) + u := by
+  have hn := eval_noUsed noAddr evm u (createNeed .fusaka create2) (by cases create2 <;> rfl)
   rw [createExpr, eval_add, eval_add, eval_used, eval_used, hn]
   simp only [envOf, Term.value]
   omega
@@ -140,11 +158,11 @@ theorem createMem_nonneg {evm : Evm .fusaka Nat} (aligned : evm.memory.size % 32
 
 /-- A call takes at least a warm access: the price of its value exceeds its stipend. -/
 theorem callExpr_ge (kind : CallKind) {evm : Evm .fusaka Nat} (aligned : evm.memory.size % 32 = 0) :
-    100 ≤ (callExpr kind).eval (envOf callAddr evm 0) := by
+    100 ≤ (callExpr .fusaka kind).eval (envOf callAddr evm 0) := by
   have hm := callMem_nonneg kind aligned 0
   have hu : (envOf callAddr evm 0) .used = 0 := rfl
   cases kind <;>
-    simp only [callExpr, callNeed, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
+    simp only [callExpr, callPrice_fusaka, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
       reduceCtorEq, eval_add, eval_sub, eval_num, eval_used, hu] <;>
     first
     | (have := ite_num_le (env := envOf callAddr evm 0) (c := .ne (opd 2) (.num 0))
@@ -163,7 +181,7 @@ theorem callExpr_ge (kind : CallKind) {evm : Evm .fusaka Nat} (aligned : evm.mem
 /-- A creation takes at least its base price. -/
 theorem createExpr_ge (create2 : Bool) {evm : Evm .fusaka Nat}
     (aligned : evm.memory.size % 32 = 0) :
-    32000 ≤ (createExpr create2).eval (envOf noAddr evm 0) := by
+    32000 ≤ (createExpr .fusaka create2).eval (envOf noAddr evm 0) := by
   have hm := createMem_nonneg aligned 0
   have hu : (envOf noAddr evm 0) .used = 0 := rfl
   have hw : 0 ≤ (Expr.divCeil (opd 2) (.num 32)).eval (envOf noAddr evm 0) := by
@@ -171,7 +189,7 @@ theorem createExpr_ge (create2 : Bool) {evm : Evm .fusaka Nat}
   have hmul (k : Nat) (e : Expr) : (Expr.mul (.num k) e).eval (envOf noAddr evm 0) =
       k * e.eval (envOf noAddr evm 0) := by simp [Expr.eval]
   cases create2 <;>
-    simp only [createExpr, createNeed, ite_true, ite_false, Bool.false_eq_true, eval_add,
+    simp only [createExpr, createNeed, from_shapella, ite_true, ite_false, Bool.false_eq_true, eval_add,
       eval_num, eval_used, hu, hmul] <;> omega
 
 /-! ## Steps at the greatest depth -/
@@ -186,7 +204,7 @@ theorem delegatedAddress_empty : delegatedAddress ByteArray.empty = none := by
 theorem accessDelegation_empty {evm : Evm .fusaka Nat} {a : Address} {known : Nat}
     (h : evm.state.getAccountCode a = .ok .empty) :
     accessDelegation evm a known = .ok (⟨a, .empty, false, 0⟩, evm) := by
-  simp [accessDelegation, bindDelegation, h, Except.mapError, bind, Except.bind, pectra_le,
+  simp [accessDelegation, bindDelegation, h, Except.mapError, bind, Except.bind, show Fork.pectra ≤ .fusaka by decide,
     delegatedAddress_empty, pure, Except.pure]
 
 theorem finishCall_deep {kind : CallKind} {call : CallOperands} {callee : Callee}
@@ -221,12 +239,11 @@ theorem callStep_deep {kind : CallKind} {evm : Evm .fusaka Nat}
   obtain ⟨call, popped, hpop⟩ := popCallOperands_ok hlen
   obtain ⟨s, w, rfl, -, -, -⟩ := popCallOperands_frame hpop
   rw [callStep_eq, hpop]
-  simp only [bind, Except.bind, not_glamsterdam, false_and, ite_false, checkGas_fusaka,
-    show ∀ st, callNewAccountStateGas .fusaka kind st call = 0 from
-      fun st => by simp [callNewAccountStateGas, not_glamsterdam]]
+  simp only [bind, Except.bind, not_glamsterdam, false_and, ite_false, checkGas_eq,
+    callNewAccountStateGas_eq]
   rw [accessDelegation_empty
     (evm := recordAccountRead (accessAddress { evm with stack := s } call.address).2 call.address)
-    (by rw [accessAddress_fusaka]; exact codes call.address)]
+    (by rw [accessAddress_eq]; exact codes call.address)]
   simp only
   generalize hp : payCall (Meter := Nat) kind call _ _ 0 _ = P
   cases P with
@@ -238,7 +255,7 @@ theorem callStep_deep {kind : CallKind} {evm : Evm .fusaka Nat}
     exact ⟨fun _ h => (by cases h), fun _ _ _ h => (by cases h)⟩
   | ok q =>
     obtain ⟨sub, e4⟩ := q
-    obtain ⟨-, -, -, he4⟩ := payCall_fusaka hp
+    obtain ⟨-, -, -, he4⟩ := payCall_grants hp
     simp only
     have hd : e4.message.depth + 1 > STACK_DEPTH_LIMIT := by rw [he4]; exact deep
     obtain ⟨hab, hch⟩ := finishCall_deep (kind := kind) (call := call)
@@ -260,8 +277,8 @@ theorem three_le_if (b : Bool) : 3 ≤ (if b then 4 else 3) := by cases b <;> de
 theorem createStep_deep {create2 : Bool} {evm : Evm .fusaka Nat}
     (hlen : (if create2 then 4 else 3) ≤ evm.stack.val.length)
     (deep : evm.message.depth + 1 > STACK_DEPTH_LIMIT) :
-    (∀ e, createStep create2 evm = .error e → e.aborts = false) ∧
-      ∀ c m r, createStep create2 evm ≠ .ok (.child c m r) := by
+    (∀ e, createStep (kindOf create2) evm = .error e → e.aborts = false) ∧
+      ∀ c m r, createStep (kindOf create2) evm ≠ .ok (.child c m r) := by
   have h3le : 3 ≤ evm.stack.val.length := le_trans (three_le_if create2) hlen
   obtain ⟨value, e1, h1⟩ := Calls.popWord_ok (evm := evm) (by omega)
   have l1 := Calls.popWord_len h1
@@ -269,7 +286,7 @@ theorem createStep_deep {create2 : Bool} {evm : Evm .fusaka Nat}
   have l2 := Calls.popWord_len h2
   obtain ⟨size, e3, h3⟩ := Calls.popWord_ok (evm := e2) (by omega)
   have l3 := Calls.popWord_len h3
-  obtain ⟨salt, e4, h4, -, -, s4, -, -⟩ := popSalt_ok (create2 := create2) (evm := e3)
+  obtain ⟨salt, e4, h4, -, -, s4, -, -⟩ := popScheme_ok (create2 := create2) (evm := e3)
     (by cases create2 with
       | false => exact Nat.zero_le _
       | true => simp only [ite_true] at hlen ⊢; omega)
@@ -333,7 +350,7 @@ theorem deepFrame_stack_val {byte : UInt8} {stack : List U256} {gas : Nat} :
     (deepFrame byte stack gas).stack.val = stack.take STACK_LIMIT := rfl
 
 theorem callNeed_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) :
-    (callNeed kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
+    (callNeed .fusaka kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
       100 + (extendMemory 0 [(o, s), (0, 0)]).cost := by
   have hF : List.Forall₂ (fun r r' =>
       r.1.eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
@@ -348,27 +365,28 @@ theorem callNeed_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) 
     rfl
   rw [hms] at hmem
   cases kind <;> simp only [CallKind.sendsValue] at hmem ⊢ <;>
-    simp only [callNeed, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
+    simp only [callNeed_fusaka, callPrice_fusaka, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
       reduceCtorEq, eval_add, eval_num, hmem] <;>
     simp [Expr.eval, envOf, Term.value, Fn.value, callAddr, STACK_LIMIT,
       callStack, codeAt, deepFrame, frame, baseState_code, bit, ofBool, isValidDelegation,
       delegatedAddress_empty, DELEGATION_SIZE]
 
 theorem callExpr_deep (kind : CallKind) (byte : UInt8) (o s : U256) (gas : Nat) :
-    (callExpr kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
+    (callExpr .fusaka kind).eval (envOf callAddr (deepFrame byte (callStack kind.sendsValue o s) gas) 0) =
       100 + (extendMemory 0 [(o, s), (0, 0)]).cost := by
   have hnd := callNeed_deep kind byte o s gas
+  rw [callNeed_fusaka] at hnd
   cases kind <;> simp only [CallKind.sendsValue] at hnd ⊢ <;>
     simp only [callExpr, CallKind.sendsValue, ite_true, ite_false, Bool.false_eq_true,
       eval_sub, eval_add, eval_used, hnd] <;>
     simp [Expr.eval, envOf, Term.value, callAddr, callStack, deepFrame, frame, STACK_LIMIT, ofBool]
 
 theorem callHalt_kind {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
-    callHalt op = some (callNeed kind, callCond kind) := by
+    callHalt gasFork op = some (callNeed .fusaka kind, callCond kind) := by
   cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;> rfl
 
 theorem callCost_kind {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
-    callCost op = some (callExpr kind) := by
+    callCost gasFork op = some (callExpr .fusaka kind) := by
   cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;> rfl
 
 theorem callStack_length (sends : Bool) (o s : U256) :
@@ -394,8 +412,8 @@ theorem call_charges {op : Op} {kind : CallKind} (hk : callKind op = some kind)
   obtain ⟨hab, hch⟩ := callStep_deep hlen (show (1024 : Nat) + 1 > STACK_DEPTH_LIMIT by decide)
     (fun a => baseState_code a)
   have hstep : step gasFork (deepFrame op.toByte (callStack kind.sendsValue o s) g) =
-      callStep kind (deepFrame op.toByte (callStack kind.sendsValue o s) g) := (step_call hpc hop hk).1
-  refine charges_of_haltsIff (callHalt_iff (callHalt_kind hk)) hpc hop rfl rfl ?_ ?_ ?_ ?_ ?_
+      callStep kind (deepFrame op.toByte (callStack kind.sendsValue o s) g) := (step_call (since_of_ofByte hb) hpc hop hk).1
+  refine charges_of_haltsIff (callHalt_iff (since_of_ofByte hb) (callHalt_kind hk)) hpc hop rfl rfl ?_ ?_ ?_ ?_ ?_
   · refine ⟨if kind.sendsValue then 7 else 6, 1, ?_, hlen, ?_⟩
     · cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;> rfl
     · rw [deepFrame_stack hl, callStack_length]; split <;> omega
@@ -423,7 +441,7 @@ def createPrice (create2 : Bool) (o s : U256) : Int :=
     (extendMemory 0 [(o, s)]).cost
 
 theorem createNeed_deep (create2 : Bool) (byte : UInt8) (o s : U256) (gas : Nat) :
-    (createNeed create2).eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) =
+    (createNeed .fusaka create2).eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) =
       createPrice create2 o s := by
   have hF : List.Forall₂ (fun r r' =>
       r.1.eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) = r'.1.toNat ∧
@@ -446,21 +464,21 @@ theorem createNeed_deep (create2 : Bool) (byte : UInt8) (o s : U256) (gas : Nat)
         k * e.eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) := by
     simp [Expr.eval]
   cases create2 <;>
-    simp only [createNeed, createPrice, ite_true, ite_false, Bool.false_eq_true, eval_add,
+    simp only [createNeed, from_shapella, createPrice, ite_true, ite_false, Bool.false_eq_true, eval_add,
       eval_num, hmul, hw, hmem] <;> omega
 
 theorem createExpr_deep (create2 : Bool) (byte : UInt8) (o s : U256) (gas : Nat) :
-    (createExpr create2).eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) =
+    (createExpr .fusaka create2).eval (envOf noAddr (deepFrame byte (createStack create2 o s) gas) 0) =
       createPrice create2 o s := by
   rw [createExpr, eval_add, createNeed_deep, eval_used]
   simp [envOf, Term.value]
 
 theorem callHalt_create {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
-    callHalt op = some (createNeed create2, createCond) := by
+    callHalt gasFork op = some (createNeed .fusaka create2, createCond .fusaka) := by
   cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;> rfl
 
 theorem callCost_create {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
-    callCost op = some (createExpr create2) := by
+    callCost gasFork op = some (createExpr .fusaka create2) := by
   cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;> rfl
 
 /-- A creation with no value, at the greatest depth, with init code within the limit and gas for
@@ -481,9 +499,9 @@ theorem create_charges {op : Op} {create2 : Bool} (hk : createKind op = some cre
     rw [deepFrame_stack hl, createStack_length]
   obtain ⟨hab, hch⟩ := createStep_deep hlen (show (1024 : Nat) + 1 > STACK_DEPTH_LIMIT by decide)
   have hstep : step gasFork (deepFrame op.toByte (createStack create2 o s) g) =
-      createStep create2 (deepFrame op.toByte (createStack create2 o s) g) :=
-    (step_create hpc hop hk).1
-  refine charges_of_haltsIff (callHalt_iff (callHalt_create hk)) hpc hop rfl rfl ?_ ?_ ?_ ?_ ?_
+      createStep (kindOf create2) (deepFrame op.toByte (createStack create2 o s) g) :=
+    (step_create (since_of_ofByte hb) hpc hop hk).1
+  refine charges_of_haltsIff (callHalt_iff (since_of_ofByte hb) (callHalt_create hk)) hpc hop rfl rfl ?_ ?_ ?_ ?_ ?_
   · refine ⟨if create2 then 4 else 3, 1, ?_, hlen, ?_⟩
     · cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;> rfl
     · rw [deepFrame_stack hl, createStack_length]; split <;> omega
@@ -491,7 +509,7 @@ theorem create_charges {op : Op} {create2 : Bool} (hk : createKind op = some cre
   · rw [addressOperand_create hk]
     exact (createNeed_deep create2 op.toByte o s g).trans_le hg
   · rw [addressOperand_create hk]
-    cases create2 <;> simp [createCond, Expr.eval, envOf, Term.value, noAddr,
+    cases create2 <;> simp [createCond, from_shapella, Expr.eval, envOf, Term.value, noAddr,
       STACK_LIMIT, createStack, deepFrame, frame, baseMessage, bit, ofBool] <;> omega
   · intro c m r h; rw [hstep] at h; exact absurd h (hch c m r)
 
@@ -511,18 +529,18 @@ theorem zero_cost' : (extendMemory 0 [((0 : U256), (0 : U256))]).cost = 0 := by 
 theorem call_gasRange {op : Op} {kind : CallKind} (hk : callKind op = some kind)
     (hb : Op.ofByte gasFork op.toByte = some op) : GasRange gasFork op 100 none := by
   have ha := addressOperand_call hk
-  refine gasRange_of_sound (f := fun evm => (callExpr kind).eval (envOf callAddr evm 0))
+  refine gasRange_of_sound (f := fun evm => (callExpr .fusaka kind).eval (envOf callAddr evm 0))
     (fun evm c hc => ?_) (fun evm c hc => ?_) ?_ ?_
-  · have := charges_eq_of_linear (callCost_means (callCost_kind hk))
+  · have := charges_eq_of_linear (callCost_means (since_of_ofByte hb) (callCost_kind hk))
       (fun evm u => by rw [ha]; exact callExpr_linear kind evm u) hc
     rw [ha] at this; exact this
   · obtain ⟨_, _, hmod, _⟩ := hc
     exact_mod_cast callExpr_ge kind hmod
   · refine ⟨_, call_charges hk hb 0 0 100 (by rw [zero_cost]), ?_⟩
-    show (callExpr kind).eval (envOf callAddr (deepFrame op.toByte (callStack kind.sendsValue 0 0) 100) 0) = _
+    show (callExpr .fusaka kind).eval (envOf callAddr (deepFrame op.toByte (callStack kind.sendsValue 0 0) 100) 0) = _
     rw [callExpr_deep, zero_cost]; rfl
   · refine ⟨_, call_charges hk hb farOffset 1 _ le_rfl, ?_⟩
-    show _ ≤ (callExpr kind).eval
+    show _ ≤ (callExpr .fusaka kind).eval
       (envOf callAddr (deepFrame op.toByte (callStack kind.sendsValue farOffset 1) _) 0)
     rw [callExpr_deep]
     have := far_cost
@@ -531,9 +549,9 @@ theorem call_gasRange {op : Op} {kind : CallKind} (hk : callKind op = some kind)
 theorem create_gasRange {op : Op} {create2 : Bool} (hk : createKind op = some create2)
     (hb : Op.ofByte gasFork op.toByte = some op) : GasRange gasFork op 32000 none := by
   have ha := addressOperand_create hk
-  refine gasRange_of_sound (f := fun evm => (createExpr create2).eval (envOf noAddr evm 0))
+  refine gasRange_of_sound (f := fun evm => (createExpr .fusaka create2).eval (envOf noAddr evm 0))
     (fun evm c hc => ?_) (fun evm c hc => ?_) ?_ ?_
-  · have := charges_eq_of_linear (createExpr_means hk) (fun evm u => by
+  · have := charges_eq_of_linear (createExpr_means (since_of_ofByte hb) hk) (fun evm u => by
       rw [ha]; exact createExpr_linear create2 evm u) hc
     rw [ha] at this; exact this
   · obtain ⟨_, _, hmod, _⟩ := hc
@@ -541,7 +559,7 @@ theorem create_gasRange {op : Op} {create2 : Bool} (hk : createKind op = some cr
   · have hp : createPrice create2 0 0 = 32000 := by
       cases create2 <;> simp only [createPrice, zero_cost'] <;> decide
     refine ⟨_, create_charges hk hb 0 0 32000 (by decide) (by rw [hp]; decide), ?_⟩
-    show (createExpr create2).eval (envOf noAddr (deepFrame op.toByte (createStack create2 0 0) 32000) 0) = _
+    show (createExpr .fusaka create2).eval (envOf noAddr (deepFrame op.toByte (createStack create2 0 0) 32000) 0) = _
     rw [createExpr_deep, hp]; rfl
   · have hp : 2 ^ 64 ≤ createPrice create2 farOffset 1 := by
       have := far_cost'
@@ -549,7 +567,7 @@ theorem create_gasRange {op : Op} {create2 : Bool} (hk : createKind op = some cr
       split <;> omega
     refine ⟨_, create_charges hk hb farOffset 1 (createPrice create2 farOffset 1).toNat
       (by decide) (by omega), ?_⟩
-    show _ ≤ (createExpr create2).eval (envOf noAddr (deepFrame op.toByte (createStack create2 farOffset 1) _) 0)
+    show _ ≤ (createExpr .fusaka create2).eval (envOf noAddr (deepFrame op.toByte (createStack create2 farOffset 1) _) 0)
     rw [createExpr_deep]; exact_mod_cast hp
 
 end CallsRange

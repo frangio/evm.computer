@@ -62,13 +62,13 @@ theorem memoryCost_wellFormed {op : Op} {e : Expr} (h : memoryCost op = some e) 
 /-! ## The growth of memory -/
 
 theorem ceil32_eq (x : Nat) : ceil32 x = 32 * ((x + 31) / 32) := by
-  unfold ceil32 WORD_BYTES; split <;> omega
+  unfold ceil32 wordCount Nat.ceilDiv WORD_BYTES; omega
 
 /-- EthLib's price of a memory of `x` bytes is `C` of its words, rounded up. -/
 theorem memoryGasCost_int (x : Nat) :
     (memoryGasCost x : Int) = memPrice (((x + 31) / 32 : Nat) : Int) := by
   have : wordCount x = (x + 31) / 32 := by
-    unfold wordCount WORD_BYTES; rw [ceil32_eq]; omega
+    unfold wordCount Nat.ceilDiv WORD_BYTES; omega
   simp only [memoryGasCost, this, MEMORY_PER_WORD, memPrice, Nat.pow_two,
     Int.natCast_add, Int.natCast_mul, Int.natCast_ediv]
   rw [Int.mul_comm 3]
@@ -76,7 +76,7 @@ theorem memoryGasCost_int (x : Nat) :
 
 theorem memoryGasCost_mono' {a b : Nat} (h : a ≤ b) : memoryGasCost a ≤ memoryGasCost b := by
   have hw : wordCount a ≤ wordCount b := by
-    unfold wordCount WORD_BYTES; rw [ceil32_eq, ceil32_eq]; omega
+    unfold wordCount Nat.ceilDiv WORD_BYTES; omega
   have := Nat.div_le_div_right (c := 512) (Nat.mul_le_mul hw hw)
   simp only [memoryGasCost, MEMORY_PER_WORD, Nat.pow_two]
   omega
@@ -228,7 +228,7 @@ theorem operand_eval {evm : Evm fork Nat} {i : Nat} {x : U256} (h : evm.stack.va
 theorem divCeil_eval (env : Env) {a : Expr} {n : Nat} (h : a.eval env = n) :
     (Expr.divCeil a (.num 32)).eval env = (wordCount n : Nat) := by
   have : wordCount n = (n + 31) / 32 := by
-    unfold wordCount WORD_BYTES; rw [ceil32_eq]; omega
+    unfold wordCount Nat.ceilDiv WORD_BYTES; omega
   rw [eval_divCeil, h, this, eval_num]
   omega
 
@@ -412,11 +412,11 @@ theorem revert_takes : TakesByAligned (revertStep (fork := fork) (Meter := Nat))
 
 /-! ## The costs are what EthLib charges -/
 
-/-- Each cost is what EthLib's interpreter charges at Fusaka. -/
-theorem memoryCost_means {op : Op} {e : Expr} (h : memoryCost op = some e) :
-    Means gasFork op e := by
+/-- Each cost is what EthLib's interpreter charges at a fork that has the opcode. -/
+theorem memoryCost_means {op : Op} {e : Expr} (since : op.since ≤ fork)
+    (h : memoryCost op = some e) : Means fork op e := by
   cases op <;> simp only [memoryCost, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    refine means_of_aligned (by first | decide | exact show Fork.frontier ≤ gasFork by decide) ⟨_, rfl, ?_⟩
+    refine means_of_aligned since ⟨_, by instruction_from since, ?_⟩
   case keccak256 => exact keccak256_takes
   case mload => exact mload_takes
   case mstore => exact mstore_takes
@@ -814,34 +814,34 @@ theorem haltsIff_of_instruction {op : Op} {need cond : Expr} {k : Nat} (since : 
     · rintro ⟨e, he⟩; cases he
 
 private theorem halts_of {op : Op} {need cond : Expr} {k : Nat}
-    {run : Evm gasFork Nat → Except EvmError (Evm gasFork Nat)}
+    {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
+    (since : op.since ≤ fork) (hrun : instruction (Meter := Nat) fork op = some run)
     (hkeep : KeepsError run) (hfail : FailsIff run k need cond)
-    (since : op.since ≤ gasFork := by first | decide | exact show Fork.frontier ≤ gasFork by decide)
     (haddr : addressOperand op = fun _ => false := by rfl)
-    (hrun : instruction (Meter := Nat) gasFork op = some run := by rfl)
-    (hk : ∀ evm : Evm gasFork Nat, StackFits op evm → k ≤ evm.stack.val.length := by
+    (hk : ∀ evm : Evm fork Nat, StackFits op evm → k ≤ evm.stack.val.length := by
       intro _ ⟨_, _, hw, ht, _⟩; simp [Op.stackWords] at hw; omega) :
-    HaltsIff gasFork op need cond :=
+    HaltsIff fork op need cond :=
   haltsIff_of_instruction since haddr hk ⟨run, hrun, hkeep, hfail⟩
 
-/-- Each opcode that grows memory halts exactly when its gas left is below its cost or its own
-condition holds. -/
-theorem memoryHalt_iff {op : Op} {need cond : Expr} (h : memoryHalt op = some (need, cond)) :
-    HaltsIff gasFork op need cond := by
+/-- Each opcode that grows memory halts, at a fork that has it, exactly when its gas left is
+below its cost or its own condition holds. -/
+theorem memoryHalt_iff {op : Op} {need cond : Expr} (since : op.since ≤ fork)
+    (h : memoryHalt op = some (need, cond)) :
+    HaltsIff fork op need cond := by
   cases op <;> simp only [memoryHalt, memoryCost, Option.map_some, Option.map_none,
     Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
-  case keccak256 => exact halts_of keccak256_keeps keccak256_fails
-  case mload => exact halts_of mload_keeps mload_fails
-  case mstore => exact halts_of mstore_keeps mstore_fails
-  case mstore8 => exact halts_of mstore8_keeps mstore8_fails
+  case keccak256 => exact halts_of since (by instruction_from since) keccak256_keeps keccak256_fails
+  case mload => exact halts_of since (by instruction_from since) mload_keeps mload_fails
+  case mstore => exact halts_of since (by instruction_from since) mstore_keeps mstore_fails
+  case mstore8 => exact halts_of since (by instruction_from since) mstore8_keeps mstore8_fails
   case calldatacopy =>
-    exact halts_of (copyToMemory_keeps (source := fun evm => evm.message.calldata))
+    exact halts_of since (by instruction_from since) (copyToMemory_keeps (source := fun evm => evm.message.calldata))
       (copyToMemory_fails (source := fun evm => evm.message.calldata))
   case codecopy =>
-    exact halts_of (copyToMemory_keeps (source := fun evm => evm.code))
+    exact halts_of since (by instruction_from since) (copyToMemory_keeps (source := fun evm => evm.code))
       (copyToMemory_fails (source := fun evm => evm.code))
-  case returndatacopy => exact halts_of returndatacopy_keeps returndatacopy_fails
-  case mcopy => exact halts_of mcopy_keeps mcopy_fails
-  case log => exact halts_of log_keeps log_fails
-  case «return» => exact halts_of haltWithOutput_keeps haltWithOutput_fails
-  case revert => exact halts_of revert_keeps revert_fails
+  case returndatacopy => exact halts_of since (by instruction_from since) returndatacopy_keeps returndatacopy_fails
+  case mcopy => exact halts_of since (by instruction_from since) mcopy_keeps mcopy_fails
+  case log => exact halts_of since (by instruction_from since) log_keeps log_fails
+  case «return» => exact halts_of since (by instruction_from since) haltWithOutput_keeps haltWithOutput_fails
+  case revert => exact halts_of since (by instruction_from since) revert_keeps revert_fails

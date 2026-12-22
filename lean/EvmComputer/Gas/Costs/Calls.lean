@@ -6,8 +6,9 @@ import EvmComputer.Gas.Costs.Memory
 /-!
 # Costs of the calls and the creations
 
-CALL, CALLCODE, DELEGATECALL, STATICCALL, CREATE and CREATE2 at Fusaka. `used` is the gas that the
-message used, what it was given minus what it gave back, so a cost covers the whole call.
+CALL, CALLCODE, DELEGATECALL, STATICCALL, CREATE and CREATE2 at each fork before Glamsterdam. `used`
+is the gas that the message used, what it was given minus what it gave back, so a cost covers the
+whole call.
 
 A call whose charge fails halts inside `keepReads` and gives `.next` with no gas left, which
 `Means` leaves out; a creation whose address collides burns the gas of its message, which `Means`
@@ -24,11 +25,13 @@ namespace EvmComputer.Gas
 open EthLib.Base (Fork U256 Address toAddressMasked bind_ok_iff)
 open EthLib.Execution.Evm
 
+variable {fork : Fork}
+
 namespace Calls
 
 open GasCosts
 
-variable {fork : Fork} {Meter : Type}
+variable {Meter : Type}
 
 theorem popWord_frame {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) :
@@ -72,52 +75,59 @@ theorem popCallOperands_frame {kind : CallKind} {evm after : Evm fork Meter} {ca
     · simp only [ite_true, List.cons_append, List.nil_append]
       rw [hs1, hs2, hs3, hs4, hs5, hs6, hs7]
 
-/-! ## The parts of a call at Fusaka -/
+/-! ## The parts of a call -/
 
 theorem map_ok_iff {ε α β : Type} {f : α → β} {x : Except ε α} {y : β} :
     f <$> x = .ok y ↔ ∃ a, x = .ok a ∧ f a = y := by
   cases x <;> simp [Functor.map, Except.map]
 
-theorem not_glamsterdam : ¬ (Fork.fusaka ≥ .glamsterdam) := by decide
+/-- What the access to the delegate that `code` names costs, from Pectra. -/
+def delegateCost (evm : Evm fork Nat) (code : ByteArray) : Nat :=
+  if .pectra ≤ fork then
+    match delegatedAddress code with
+    | some d => accountAccessCost fork (coldAccount evm d)
+    | none => 0
+  else 0
 
-theorem pectra_le : Fork.fusaka ≥ .pectra := by decide
-
-theorem checkGas_fusaka (evm : Evm .fusaka Nat) (n : Nat) : checkGas evm n = .ok () := by
+theorem checkGas_eq [Early fork] (evm : Evm fork Nat) (n : Nat) : checkGas evm n = .ok () := by
   simp [checkGas, not_glamsterdam]; rfl
 
 /-- An access to a delegate keeps the gas and the state's accounts, fails only with an error that
 aborts, and costs the access to the delegate that the code of the address names, after the
 address joined the accessed set. -/
-theorem accessDelegation_fusaka {evm after : Evm .fusaka Nat} {a : Address} {known : Nat}
+theorem accessDelegation_ok {evm after : Evm fork Nat} {a : Address} {known : Nat}
     {callee : Callee} (h : accessDelegation evm a known = .ok (callee, after)) :
-    after.gas = evm.gas ∧ after.state.isAccountAlive = evm.state.isAccountAlive ∧
+    after.gas = evm.gas ∧ (after.state.isAccountAlive = evm.state.isAccountAlive ∧
+        after.state.accountExists = evm.state.accountExists) ∧
       ∃ code, evm.state.getAccountCode a = .ok code ∧
-        callee.accessCost = match delegatedAddress code with
-          | some d => accountAccessCost .fusaka (decide (d ∉ evm.substate.accessedAddresses))
-          | none => 0 := by
+        callee.accessCost = delegateCost evm code := by
   unfold accessDelegation bindDelegation at h
   obtain ⟨code, hcode, h⟩ := bind_ok_iff.mp h
   have hcode' : evm.state.getAccountCode a = .ok code := by
     cases hc : evm.state.getAccountCode a with
     | error e => simp [hc, Except.mapError] at hcode
     | ok c => simp [hc, Except.mapError] at hcode; rw [hcode]
-  simp only [pectra_le, ite_true] at h
+  by_cases hp : .pectra ≤ fork
+  case neg =>
+    simp only [hp, ite_false] at h
+    cases h
+    exact ⟨rfl, ⟨rfl, rfl⟩, code, hcode', by simp [delegateCost, hp]⟩
+  simp only [hp, ite_true] at h
   cases hd : delegatedAddress code with
   | none =>
     simp only [hd] at h
     cases h
-    exact ⟨rfl, rfl, code, hcode', by simp [hd]⟩
+    exact ⟨rfl, ⟨rfl, rfl⟩, code, hcode', by simp [delegateCost, hd]⟩
   | some d =>
     simp only [hd] at h
     obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
     obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
+    rw [accessAddress_eq] at h
     cases h
-    refine ⟨rfl, rfl, code, hcode', ?_⟩
-    simp only [hd, accessAddress]
-    simp [show Fork.fusaka ≥ .berlin by decide]
+    exact ⟨rfl, ⟨rfl, rfl⟩, code, hcode', by simp [delegateCost, hp, hd]⟩
 
-/-- An access to a delegate at Fusaka fails only with an error that aborts. -/
-theorem accessDelegation_error {evm : Evm .fusaka Nat} {a : Address} {known : Nat} {e : EvmError}
+/-- An access to a delegate fails only with an error that aborts. -/
+theorem accessDelegation_error [Early fork] {evm : Evm fork Nat} {a : Address} {known : Nat} {e : EvmError}
     (h : accessDelegation evm a known = .error e) : e.aborts = true := by
   unfold accessDelegation bindDelegation at h
   cases hc : evm.state.getAccountCode a with
@@ -125,11 +135,14 @@ theorem accessDelegation_error {evm : Evm .fusaka Nat} {a : Address} {known : Na
     simp [hc, Except.mapError, bind, Except.bind] at h
     subst h; rfl
   | ok code =>
-    simp only [hc, Except.mapError, bind, Except.bind, pectra_le, ite_true] at h
+    simp only [hc, Except.mapError, bind, Except.bind] at h
+    by_cases hp : .pectra ≤ fork
+    case neg => simp [hp, pure, Except.pure] at h
+    simp only [hp, ite_true] at h
     cases hd : delegatedAddress code with
     | none => simp [hd, pure, Except.pure] at h
     | some d =>
-      simp only [hd, checkGas_fusaka] at h
+      simp only [hd, checkGas_eq] at h
       cases hc2 : (recordAccountRead (accessAddress evm d).2 d).state.getAccountCode d with
       | error e' => simp [hc2] at h; subst h; rfl
       | ok c => simp [hc2, pure, Except.pure] at h
@@ -137,10 +150,10 @@ theorem accessDelegation_error {evm : Evm .fusaka Nat} {a : Address} {known : Na
 /-- The stipend of a call with value. -/
 abbrev stipendOf (value : U256) : Nat := if value = 0 then 0 else GasCosts.CALL_STIPEND
 
-/-- A call at Fusaka pays its extra price, the growth of memory and a grant in one charge, and its
+/-- A call pays its extra price, the growth of memory and a grant in one charge, and its
 callee gets the grant and the stipend. -/
-theorem payCall_fusaka {kind : CallKind} {call : CallOperands} {mem extra subCall : Nat}
-    {evm after : Evm .fusaka Nat} (h : payCall kind call mem extra 0 evm = .ok (subCall, after)) :
+theorem payCall_grants [Early fork] {kind : CallKind} {call : CallOperands} {mem extra subCall : Nat}
+    {evm after : Evm fork Nat} (h : payCall kind call mem extra 0 evm = .ok (subCall, after)) :
     ∃ grant, subCall = grant + stipendOf call.value ∧
       (after.gas : Int) = evm.gas - (grant + extra + mem) ∧
       after = { evm with gas := after.gas } := by
@@ -148,7 +161,7 @@ theorem payCall_fusaka {kind : CallKind} {call : CallOperands} {mem extra subCal
   simp only [not_glamsterdam, false_and, ite_false] at h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   cases h
-  refine ⟨(messageCallGas .fusaka call.value call.gas.toNat (GasMeter.gasLeft evm.gas) mem
+  refine ⟨(messageCallGas fork call.value call.gas.toNat (GasMeter.gasLeft evm.gas) mem
     extra).cost - extra, ?_, ?_, ?_⟩
   · simp only [messageCallGas, messageCallGasUsing, stipendOf]
     omega
@@ -172,8 +185,8 @@ theorem chargeGas_error {evm : Evm fork Nat} {n : Nat} {e : EvmError}
     split at h <;> simp_all
   · cases h
 
-theorem payCall_error {kind : CallKind} {call : CallOperands} {mem extra : Nat}
-    {evm : Evm .fusaka Nat} {e : EvmError} (h : payCall kind call mem extra 0 evm = .error e) :
+theorem payCall_error [Early fork] {kind : CallKind} {call : CallOperands} {mem extra : Nat}
+    {evm : Evm fork Nat} {e : EvmError} (h : payCall kind call mem extra 0 evm = .error e) :
     e = .outOfGas := by
   rw [payCall_eq] at h
   simp only [not_glamsterdam, false_and, ite_false] at h
@@ -215,15 +228,15 @@ theorem resumeCall_gas {caller child after : Evm fork Nat} {newAccount : Nat}
   by_cases hc : child.error.isNone <;>
     simp [hc, advance, incorporateChild_eq, refillStateGas, GasMeter.refill, GasMeter.absorb]
 
-/-- What a call that has paid at Fusaka does with the gas: a call that runs no message gets back
+/-- What a call that has paid does with the gas: a call that runs no message gets back
 what it would have given, and a call that runs one gets back what its callee holds at the end. -/
-def FinishGas (paid : Evm .fusaka Nat) (subCall : Nat) : StepResult .fusaka Nat → Prop
+def FinishGas (paid : Evm fork Nat) (subCall : Nat) : StepResult fork Nat → Prop
   | .next after => after.gas = paid.gas + subCall
   | .child _ message resume => message.gas = subCall ∧
       ∀ child after, resume child = .ok after → after.gas = paid.gas + child.gas
 
-theorem finishCall_fusaka {kind : CallKind} {call : CallOperands} {callee : Callee}
-    {subCall expandBy : Nat} {paid : Evm .fusaka Nat} {r : StepResult .fusaka Nat}
+theorem finishCall_gas {kind : CallKind} {call : CallOperands} {callee : Callee}
+    {subCall expandBy : Nat} {paid : Evm fork Nat} {r : StepResult fork Nat}
     (h : finishCall kind call callee subCall 0 expandBy paid = .ok r) : FinishGas paid subCall r := by
   unfold finishCall finishCallUsing at h
   split at h
@@ -242,7 +255,7 @@ theorem finishCall_fusaka {kind : CallKind} {call : CallOperands} {callee : Call
       exact ⟨rfl, fun child after h => (resumeCall_gas h).trans rfl⟩
 
 theorem finishCall_error {kind : CallKind} {call : CallOperands} {callee : Callee}
-    {subCall expandBy : Nat} {paid : Evm .fusaka Nat} {e : EvmError}
+    {subCall expandBy : Nat} {paid : Evm fork Nat} {e : EvmError}
     (h : finishCall kind call callee subCall 0 expandBy paid = .error e) : e ≠ .revert := by
   unfold finishCall finishCallUsing at h
   split at h
@@ -267,22 +280,27 @@ theorem finishCall_error {kind : CallKind} {call : CallOperands} {callee : Calle
 /-- What the step of a call takes from the frame `evm`, for a price `F` in EthLib's terms: a step
 that goes on with no message, and does not halt, takes `F`, and one that runs a message takes `F`
 and what the message used. -/
-def CallTakes (evm : Evm .fusaka Nat) (F : Int) : StepResult .fusaka Nat → Prop
+def CallTakes (evm : Evm fork Nat) (F : Int) : StepResult fork Nat → Prop
   | .next after => (after.error = none ∨ after.error = some .revert) →
       (after.gas : Int) = evm.gas - F
   | .child _ message resume => ∀ child after, child.gas ≤ message.gas → resume child = .ok after →
       (after.gas : Int) = evm.gas - (F + (message.gas - child.gas : Nat))
 
-theorem callStep_takes {kind : CallKind} {evm : Evm .fusaka Nat} {r : StepResult .fusaka Nat}
+theorem callNewAccountStateGas_eq [Early fork] (kind : CallKind)
+    (st : EthLib.Execution.State.TransactionState) (call : CallOperands) :
+    callNewAccountStateGas fork kind st call = 0 := by
+  simp [callNewAccountStateGas, not_glamsterdam]
+
+theorem callStep_takes [Early fork] {kind : CallKind} {evm : Evm fork Nat} {r : StepResult fork Nat}
     (h : callStep kind evm = .ok r) :
     ∃ call popped callee accessed, popCallOperands kind evm = .ok (call, popped) ∧
       let growth := extendMemory popped.memory.size
         [(call.inputStart, call.inputSize), (call.outputStart, call.outputSize)]
       let target := accessAddress popped call.address
       accessDelegation (recordAccountRead target.2 call.address) call.address
-          (callBaseCost .fusaka target.1 + callValueCost .fusaka call.value + growth.cost) =
+          (callBaseCost fork target.1 + callValueCost fork call.value + growth.cost) =
         .ok (callee, accessed) ∧
-      CallTakes evm (callExtraGas .fusaka kind accessed.state call target.1 callee + growth.cost -
+      CallTakes evm (callExtraGas fork kind accessed.state call target.1 callee + growth.cost -
         stipendOf call.value) r := by
   rw [callStep_eq] at h
   obtain ⟨⟨call, e1⟩, h1, h⟩ := bind_ok_iff.mp h
@@ -303,14 +321,13 @@ theorem callStep_takes {kind : CallKind} {evm : Evm .fusaka Nat} {r : StepResult
     refine ⟨call, _, callee, e3, h1, ?_⟩
     simp only [hacc]
     refine ⟨h3, ?_⟩
-    obtain ⟨hg3, -, -⟩ := accessDelegation_fusaka h3
+    obtain ⟨hg3, -, -⟩ := accessDelegation_ok h3
     rcases keepReads_eq_ok_halt h with h | ⟨e, he, -, rfl⟩
     · obtain ⟨⟨subCall, e4⟩, h4, h⟩ := bind_ok_iff.mp h
       have h4' := h4
-      simp only [show callNewAccountStateGas .fusaka kind e3.state call = 0 by
-        simp [callNewAccountStateGas, not_glamsterdam]] at h4' h
-      obtain ⟨grant, rfl, hg4, -⟩ := payCall_fusaka h4'
-      have hf := finishCall_fusaka h
+      simp only [callNewAccountStateGas_eq] at h4' h
+      obtain ⟨grant, rfl, hg4, -⟩ := payCall_grants h4'
+      have hf := finishCall_gas h
       rw [hg3] at hg4
       change e2.gas = evm.gas at hg2
       cases r with
@@ -331,6 +348,7 @@ theorem callStep_takes {kind : CallKind} {evm : Evm .fusaka Nat} {r : StepResult
       simp only [exceptionalHalt] at hne
       have : e = .revert := by rcases hne with hne | hne <;> simp_all
       subst this
+      simp only [callNewAccountStateGas_eq] at he
       rcases bind_error he with he | ⟨_, -, he⟩
       · cases payCall_error he
       · exact finishCall_error he rfl
@@ -344,24 +362,23 @@ theorem callStep_takes {kind : CallKind} {evm : Evm .fusaka Nat} {r : StepResult
         · cases he
       · cases he
 
-/-! ## The prices at Fusaka -/
+/-! ## The prices -/
 
-theorem accountAccessCost_fusaka (c : Bool) :
-    accountAccessCost .fusaka c = if c then 2600 else 100 := by
-  cases c <;> rfl
+theorem accountAccessCost_eq [Early fork] (c : Bool) :
+    accountAccessCost fork c = if c then 2600 else 100 := by
+  cases c <;> simp [accountAccessCost, not_glamsterdam, GasCosts.WARM_ACCESS]
 
-theorem callBaseCost_fusaka (c : Bool) : callBaseCost .fusaka c = if c then 2600 else 100 := by
-  cases c <;> rfl
-
-theorem callValueCost_fusaka (v : U256) : callValueCost .fusaka v = if v = 0 then 0 else 9000 := by
+theorem callValueCost_eq [Early fork] (v : U256) : callValueCost fork v = if v = 0 then 0 else 9000 := by
   simp [callValueCost, not_glamsterdam, GasCosts.CALL_VALUE]
 
-theorem callNewAccountCost_fusaka (st : EthLib.Execution.State.TransactionState) (a : Address)
-    (v : U256) : callNewAccountCost .fusaka st a v =
-      if v ≠ 0 ∧ st.isAccountAlive a = false then 25000 else 0 := by
-  simp only [callNewAccountCost, not_glamsterdam, ite_false,
-    show Fork.fusaka ≥ .spuriousDragon by decide, ite_true, GasCosts.NEW_ACCOUNT]
-  by_cases hv : v = 0 <;> cases st.isAccountAlive a <;> simp [hv]
+theorem callNewAccountCost_eq [Early fork] (st : EthLib.Execution.State.TransactionState)
+    (a : Address) (v : U256) : callNewAccountCost fork st a v =
+      if (if .spuriousDragon ≤ fork then v ≠ 0 ∧ st.isAccountAlive a = false
+        else st.accountExists a = false) then 25000 else 0 := by
+  simp only [callNewAccountCost, not_glamsterdam, ite_false, GasCosts.NEW_ACCOUNT, ge_iff_le]
+  by_cases hs : .spuriousDragon ≤ fork
+  · by_cases hv : v = 0 <;> cases st.isAccountAlive a <;> simp [hv, hs]
+  · cases st.accountExists a <;> simp [hs]
 
 /-! ## Terms -/
 
@@ -377,13 +394,13 @@ theorem toNat_toAddressMasked (w : U256) : (toAddressMasked w).toNat = w.toNat %
 
 /-! ## The formulas -/
 
-theorem value_app {addr : Nat → Bool} {evm : Evm .fusaka Nat} {used : Nat} {f : Fn} {a : Term} :
+theorem value_app {addr : Nat → Bool} {evm : Evm fork Nat} {used : Nat} {f : Fn} {a : Term} :
     Term.value addr evm used (.app f a) = f.value evm (Term.value addr evm used a) 0 := rfl
 
-theorem value_used {addr : Nat → Bool} {evm : Evm .fusaka Nat} {used : Nat} :
+theorem value_used {addr : Nat → Bool} {evm : Evm fork Nat} {used : Nat} :
     Term.value addr evm used .used = used := rfl
 
-theorem value_callAddr_ne {evm : Evm .fusaka Nat} {used i : Nat} (h : i ≠ 1) :
+theorem value_callAddr_ne {evm : Evm fork Nat} {used i : Nat} (h : i ≠ 1) :
     Term.value callAddr evm used (.operand i) = (evm.stack.val.getD i 0).toNat := by
   simp [Term.value, callAddr, h]
 
@@ -395,7 +412,7 @@ theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 
 theorem eval_used {env : Env} : (Expr.term .used).eval env = env .used := rfl
 
-theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOperands} {s : Stack}
+theorem callExpr_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call : CallOperands} {s : Stack}
     {w : U256} {used : Nat} {growth : Int}
     (hstack : evm.stack.val = call.gas :: w :: ((if kind.sendsValue then [call.value] else []) ++
         call.inputStart :: call.inputSize :: call.outputStart :: call.outputSize :: s.val))
@@ -403,27 +420,29 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
     (hmem : (Expr.mem (callRanges kind)).eval (envOf callAddr evm used) = growth)
     {callee : Callee} {code : ByteArray}
     (hcode : evm.state.getAccountCode call.address = .ok code)
-    (hcallee : callee.accessCost = match delegatedAddress code with
-      | some d => accountAccessCost .fusaka
-          (decide (d ∉ evm.substate.accessedAddresses.insert call.address))
-      | none => 0)
+    (hcallee : callee.accessCost =
+      delegateCost { evm with substate := accessedAccount evm call.address } code)
     {st : EthLib.Execution.State.TransactionState}
-    (halive : st.isAccountAlive = evm.state.isAccountAlive) :
-    (callExpr kind).eval (envOf callAddr evm used) =
-      (callExtraGas .fusaka kind st call (decide (call.address ∉ evm.substate.accessedAddresses))
+    (halive : st.isAccountAlive = evm.state.isAccountAlive ∧
+      st.accountExists = evm.state.accountExists) :
+    (callExpr fork kind).eval (envOf callAddr evm used) =
+      (callExtraGas fork kind st call (coldAccount evm call.address)
         callee + growth - stipendOf call.value : Int) + used := by
   have hcodeAt : codeAt evm call.address = code := by simp [codeAt, hcode]
   have hw : (evm.stack.val.getD 1 0) = w := by rw [hstack]; rfl
   have hv1 : Term.value callAddr evm used addressT = call.address.toNat := by
     simp only [Term.value, callAddr, hw, haddr, toNat_toAddressMasked]; simp
   have hv2' := value_callAddr_ne (evm := evm) (used := used) (i := 2) (by decide)
-  -- the delegation part
-  have hdel : (Expr.add (Expr.ite (.num 100) (.term (.app .delegated addressT)))
+  -- The access to a delegate, which only a fork from Pectra prices.
+  have hdel : .pectra ≤ fork → (Expr.add (Expr.ite (.num 100) (.term (.app .delegated addressT)))
       (.ite (.num 2500) (.and (.and (.term (.app .delegated addressT))
         (.term (.app .cold (.app .delegate addressT))))
         (.ne (.term (.app .delegate addressT)) (.term addressT))))).eval (envOf callAddr evm used) =
       callee.accessCost := by
-    simp only [Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this, hcodeAt, hcallee]
+    intro hp
+    have hb : .berlin ≤ fork := from_earlier hp
+    simp only [Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this, hcodeAt, hcallee,
+      delegateCost, hp, ite_true]
     cases hd : delegatedAddress code with
     | none =>
       have : isValidDelegation code = false := by
@@ -433,7 +452,7 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
       have : isValidDelegation code = true := by
         unfold delegatedAddress at hd; split at hd <;> simp_all
       simp only [this, bit, ite_true, Option.map_some, Option.getD_some, addressOf_this,
-        accountAccessCost_fusaka]
+        accountAccessCost_eq, accessedAccount, coldAccount, hb, true_and]
       have hne : ((d.toNat : Int) ≠ (call.address.toNat : Int)) ↔ d ≠ call.address := by
         rw [Ne, Ne, Int.natCast_inj, EthLib.Base.Address.toNat_inj]
       have hins : d ∈ evm.substate.accessedAddresses.insert call.address ↔
@@ -445,19 +464,25 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
       · subst h2; simp [hins, h1, ofBool]
       · have h2' : call.address ≠ d := Ne.symm h2
         simp [hins, h1, h2', hne.mpr h2, ofBool]
-  have hcold : (Expr.ite (.num 2500) (.term (.app .cold addressT))).eval (envOf callAddr evm used) + 100 =
-      callBaseCost .fusaka (decide (call.address ∉ evm.substate.accessedAddresses)) := by
-    simp only [Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this,
-      callBaseCost_fusaka, bit]
-    by_cases h : call.address ∈ evm.substate.accessedAddresses <;> simp [h]
+  have hnodel : ¬.pectra ≤ fork → callee.accessCost = 0 := fun hp => by
+    simp [hcallee, delegateCost, hp]
+  have hbase : (if .berlin ≤ fork then
+        Expr.add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+      else .num (callBaseCost fork false)).eval (envOf callAddr evm used) =
+      callBaseCost fork (coldAccount evm call.address) := by
+    by_cases hb : .berlin ≤ fork
+    · simp only [hb, ite_true, Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this,
+        callBaseCost, ge_iff_le, accountAccessCost_eq, bit, coldAccount, true_and]
+      by_cases h : call.address ∈ evm.substate.accessedAddresses <;> simp [h]
+    · simp [hb, Expr.eval, coldAccount]
   have hv2 : kind.sendsValue = true → (evm.stack.val.getD 2 0) = call.value := by
     intro hk; rw [hstack, hk]; rfl
   have hval' : (Expr.ite (.num 9000) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
-      if kind.sendsValue then (callValueCost .fusaka call.value : Int) else 9000 *
+      if kind.sendsValue then (callValueCost fork call.value : Int) else 9000 *
         (if (evm.stack.val.getD 2 0).toNat ≠ 0 then 1 else 0) := by
     cases hk : kind.sendsValue
     · simp [Expr.eval, envOf, hv2', ofBool]; split_ifs <;> rfl
-    · simp only [Expr.eval, envOf, hv2', hv2 hk, callValueCost_fusaka, ofBool]
+    · simp only [Expr.eval, envOf, hv2', hv2 hk, callValueCost_eq, ofBool]
       by_cases h : call.value = 0
       · simp [h]
       · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
@@ -474,43 +499,63 @@ theorem callExpr_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
       have h0 : call.value ≠ 0#256 := h
       simp [h0, this, GasCosts.CALL_STIPEND]
   have hnew : kind = .call →
-      (Expr.ite (.num 25000) (.and (.ne (opd 2) (.num 0)) (.term (.app .dead addressT)))).eval
-        (envOf callAddr evm used) = (callNewAccountCost .fusaka st call.address call.value : Int) := by
+      (Expr.ite (.num 25000) (if .spuriousDragon ≤ fork then
+        .and (.ne (opd 2) (.num 0)) (.term (.app .dead addressT))
+        else .not (.term (.app .present addressT)))).eval
+        (envOf callAddr evm used) = (callNewAccountCost fork st call.address call.value : Int) := by
     intro hk
     subst hk
-    simp only [Expr.eval, envOf, value_app, hv1, hv2', Fn.value, hv2 rfl, addressOf_this,
-      callNewAccountCost_fusaka, halive, ofBool, bit]
-    by_cases h : call.value = 0
-    · simp [h]
-    · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
-      have h0 : call.value ≠ 0#256 := h
-      cases evm.state.isAccountAlive call.address <;> simp [h0, this]
-  cases kind
-  · simp only [callExpr, callNeed, CallKind.sendsValue, ite_true, eval_add, eval_sub, eval_used, hmem]
-    simp only [CallKind.sendsValue, ite_true] at hval'
-    rw [hstip rfl, hval', hnew rfl]
-    rw [eval_add] at hdel
-    simp only [callExtraGas, callNewAccountExecutionGas, ite_true, envOf, value_used,
-      eval_num] at hdel hcold ⊢
-    push_cast
+    rw [callNewAccountCost_eq, halive.1, halive.2]
+    by_cases hs : .spuriousDragon ≤ fork
+    · simp only [hs, ite_true, Expr.eval, envOf, value_app, hv1, hv2', Fn.value, hv2 rfl,
+        addressOf_this, ofBool, bit]
+      by_cases h : call.value = 0
+      · simp [h]
+      · have : call.value.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq (by simpa using h'))
+        have h0 : call.value ≠ 0#256 := h
+        cases evm.state.isAccountAlive call.address <;> simp [h0, this]
+    · simp only [hs, ite_false, Expr.eval, envOf, value_app, hv1, Fn.value, addressOf_this, ofBool,
+        bit]
+      cases evm.state.accountExists call.address <;> simp
+  -- Past the delegate, the price is the access, the value and the new account.
+  have hsum : (callPrice fork kind).eval (envOf callAddr evm used) =
+      (callExtraGas fork kind st call (coldAccount evm call.address) callee + growth : Int) := by
+    have hd : ∀ b : Expr, (if .pectra ≤ fork then
+        Expr.add (.add b (.ite (.num 100) (.term (.app .delegated addressT))))
+          (.ite (.num 2500) (.and (.and (.term (.app .delegated addressT))
+            (.term (.app .cold (.app .delegate addressT))))
+            (.ne (.term (.app .delegate addressT)) (.term addressT)))) else b).eval
+          (envOf callAddr evm used) = b.eval (envOf callAddr evm used) + callee.accessCost := by
+      intro b
+      by_cases hp : .pectra ≤ fork
+      · have := hdel hp
+        rw [eval_add] at this
+        simp only [hp, ite_true, eval_add]; omega
+      · simp only [hp, ite_false, hnodel hp]; omega
+    simp only [callPrice]
+    rw [eval_add, hd, hmem]
+    cases kind
+    · simp only [CallKind.sendsValue, ite_true] at hval' ⊢
+      rw [eval_add, eval_add, hbase, hval', hnew rfl]
+      simp only [callExtraGas, callNewAccountExecutionGas, ite_true]
+      push_cast; omega
+    · simp only [CallKind.sendsValue, ite_true, reduceCtorEq, ite_false] at hval' ⊢
+      rw [eval_add, hbase, hval']
+      simp only [callExtraGas, callNewAccountExecutionGas, reduceCtorEq, ite_false]
+      push_cast; omega
+    all_goals
+      simp only [CallKind.sendsValue, Bool.false_eq_true, reduceCtorEq, ite_false]
+      rw [hbase]
+      simp only [callExtraGas, callNewAccountExecutionGas, reduceCtorEq, ite_false, hval rfl,
+        callValueCost_eq, ite_true]
+      push_cast; omega
+  have hu : (envOf callAddr evm used) .used = used := rfl
+  unfold callExpr
+  cases hk : kind.sendsValue
+  · simp only [Bool.false_eq_true, ite_false, eval_add, eval_used, hsum, hval hk, stipendOf,
+      ite_true, hu]
     omega
-  · simp only [callExpr, callNeed, CallKind.sendsValue, ite_true, eval_add, eval_sub, eval_used, hmem,
-      reduceCtorEq, ite_false]
-    simp only [CallKind.sendsValue, ite_true] at hval'
-    rw [hstip rfl, hval']
-    rw [eval_add] at hdel
-    simp only [callExtraGas, callNewAccountExecutionGas, reduceCtorEq, ite_false, envOf,
-      value_used, eval_num] at hdel hcold ⊢
-    push_cast
-    omega
-  all_goals
-    simp only [callExpr, callNeed, CallKind.sendsValue, Bool.false_eq_true, ite_false, eval_add, eval_used,
-      hmem, reduceCtorEq]
-    have hv0 := hval rfl
-    rw [eval_add] at hdel
-    simp only [callExtraGas, callNewAccountExecutionGas, reduceCtorEq, ite_false, envOf,
-      value_used, eval_num, hv0, callValueCost_fusaka, stipendOf, ite_true] at hdel hcold ⊢
-    push_cast
+  · simp only [ite_true, eval_sub, eval_add, eval_used, hsum, hstip hk, hu]
     omega
 
 /-! ## Steps of the calls and the creations -/
@@ -519,41 +564,37 @@ theorem none_orElse {α : Type} {b : Option α} : (none <|> b) = b := rfl
 
 theorem some_orElse {α : Type} {a : α} {b : Option α} : (some a <|> b) = some a := rfl
 
-theorem step_call {evm : Evm .fusaka Nat} {op : Op} {kind : CallKind}
-    (hpc : evm.pc < evm.code.size) (hop : Op.ofByte .fusaka evm.code[evm.pc] = some op)
+theorem instruction_call {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
+    instruction (Meter := Nat) fork op = none := by
+  cases op <;> simp only [callKind, reduceCtorEq] at hk <;> rfl
+
+theorem step_call {evm : Evm fork Nat} {op : Op} {kind : CallKind} (since : op.since ≤ fork)
+    (hpc : evm.pc < evm.code.size) (hop : Op.ofByte fork evm.code[evm.pc] = some op)
     (hk : callKind op = some kind) :
-    step .fusaka evm = callStep kind evm ∧ burned (stepWithCharges .fusaka evm).2 = 0 := by
-  cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
-  refine ⟨?_, ?_⟩ <;>
-  simp only [step, stepWith, stepWithCharges, hpc, dite_true, hop]
-  all_goals first
-    | rfl
-    | (simp only [show instruction (Meter := Nat) Fork.fusaka Op.call = none from rfl,
-        show instruction (Meter := Nat) Fork.fusaka Op.callcode = none from rfl,
-        show instruction (Meter := Nat) Fork.fusaka Op.delegatecall = none from rfl,
-        show instruction (Meter := Nat) Fork.fusaka Op.staticcall = none from rfl,
-        stepWithCharges.message, callInstructionWithCharges, callInstructionFor,
-        show (Fork.homestead ≤ .fusaka) by decide, show (Fork.byzantium ≤ .fusaka) by decide,
-        ite_true, Option.map_some, some_orElse]
-       split
-       · rename_i c _; cases c <;> rfl
-       · rfl)
+    step fork evm = callStep kind evm ∧ burned (stepWithCharges fork evm).2 = 0 := by
+  have hnone := instruction_call (fork := fork) hk
+  have hrun : ∀ {α : Type} (run : CallKind → α), callInstructionFor run fork op = some (run kind) := by
+    intro α run
+    cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
+      first | rfl | (simp only [Op.since] at since; simp only [callInstructionFor, since, ite_true])
+  refine ⟨?_, ?_⟩
+  · simp only [step, stepWith, hpc, dite_true, hop, hnone, messageInstruction, callInstruction, hrun,
+      some_orElse]
+  · simp only [stepWithCharges, stepWith, hpc, dite_true, hop, hnone, stepWithCharges.message,
+      callInstructionWithCharges, hrun, Option.map_some, some_orElse]
+    split
+    · rename_i c _; cases c <;> rfl
+    · rfl
 
-theorem accessAddress_fusaka {Meter : Type} (evm : Evm .fusaka Meter) (a : Address) :
-    accessAddress evm a = (decide (a ∉ evm.substate.accessedAddresses),
-      { evm with substate := { evm.substate with
-        accessedAddresses := evm.substate.accessedAddresses.insert a } }) := by
-  simp [accessAddress, show Fork.fusaka ≥ .berlin by decide]
-
-/-- The step of a call at Fusaka takes the value of its formula, less what its message used. -/
-theorem callStep_formula {kind : CallKind} {evm : Evm .fusaka Nat} {r : StepResult .fusaka Nat}
+/-- The step of a call takes the value of its formula, less what its message used. -/
+theorem callStep_formula [Early fork] {kind : CallKind} {evm : Evm fork Nat} {r : StepResult fork Nat}
     (h : callStep kind evm = .ok r) (aligned : evm.memory.size % 32 = 0) :
-    ∃ F : Int, CallTakes evm F r ∧ ∀ used, (callExpr kind).eval (envOf callAddr evm used) = F + used := by
+    ∃ F : Int, CallTakes evm F r ∧ ∀ used, (callExpr fork kind).eval (envOf callAddr evm used) = F + used := by
   obtain ⟨call, popped, callee, accessed, hpop, hacc, htakes⟩ := callStep_takes h
   refine ⟨_, htakes, fun used => ?_⟩
   obtain ⟨s, w, rfl, haddr, hval, hstack⟩ := popCallOperands_frame hpop
-  obtain ⟨-, halive, code, hcode, hcallee⟩ := accessDelegation_fusaka hacc
-  simp only [accessAddress_fusaka] at hcode hcallee halive ⊢
+  obtain ⟨-, halive, code, hcode, hcallee⟩ := accessDelegation_ok hacc
+  simp only [accessAddress_eq] at hcode hcallee halive ⊢
   have hF : List.Forall₂ (fun r r' => r.1.eval (envOf callAddr evm used) = r'.1.toNat ∧
       r.2.eval (envOf callAddr evm used) = r'.2.toNat) (callRanges kind)
       [(call.inputStart, call.inputSize), (call.outputStart, call.outputSize)] := by
@@ -578,7 +619,7 @@ theorem map_keepReads {α β : Type} (f : α → β) (evm : Evm fork Nat)
 
 theorem map_launchCreateUsing {α β : Type} (f : α → β)
     (finish : StepResult fork Nat → Option (Address × Nat) → α) (evm : Evm fork Nat)
-    (value : U256) (initCode : ByteArray) (salt : Option U256) :
+    (value : U256) (initCode : ByteArray) (salt : CreateScheme) :
     f <$> launchCreateUsing finish evm value initCode salt =
       launchCreateUsing (fun result collided => f (finish result collided))
         evm value initCode salt := by
@@ -594,11 +635,20 @@ theorem map_launchCreateUsing {α β : Type} (f : α → β)
     simp only [map_bind, apply_ite]
     rfl
 
+/-- The kind of a creation: CREATE2 when `create2` holds, and CREATE otherwise. -/
+abbrev kindOf : (create2 : Bool) → CreateKind
+  | true => .create2
+  | false => .create
+
+theorem hashCost_eq (create2 : Bool) (size : Nat) : (kindOf create2).hashCost size =
+    if create2 then OPCODE_KECCAK256_PER_WORD * wordCount size else 0 := by
+  cases create2 <;> rfl
+
 theorem map_createStepUsing {α β : Type} (f : α → β)
     (finish : StepResult fork Nat → Option (Address × Nat) → α) (create2 : Bool)
     (evm : Evm fork Nat) :
-    f <$> createStepUsing finish create2 evm =
-      createStepUsing (fun result collided => f (finish result collided)) create2 evm := by
+    f <$> createStepUsing finish (kindOf create2) evm =
+      createStepUsing (fun result collided => f (finish result collided)) (kindOf create2) evm := by
   unfold createStepUsing
   dsimp only
   split
@@ -616,7 +666,7 @@ theorem map_createStepUsing {α β : Type} (f : α → β)
     · exact map_launchCreateUsing f finish evm value _ salt
 
 theorem createStep_eq_fst (create2 : Bool) (evm : Evm fork Nat) :
-    createStep create2 evm = Prod.fst <$> createStepWithCharges create2 evm := by
+    createStep (kindOf create2) evm = Prod.fst <$> createStepWithCharges (kindOf create2) evm := by
   unfold createStepWithCharges createStep
   rw [map_createStepUsing]
 
@@ -627,8 +677,8 @@ theorem accessAddress_gas {Meter : Type} (evm : Evm fork Meter) (a : Address) :
 theorem recordAccountRead_gas {Meter : Type} (evm : Evm fork Meter) (a : Address) :
     (recordAccountRead evm a).gas = evm.gas := rfl
 
-theorem createNewAccountStateGas_fusaka (st : EthLib.Execution.State.TransactionState)
-    (a : Address) : createNewAccountStateGas .fusaka st a = 0 := by
+theorem createNewAccountStateGas_eq [Early fork] (st : EthLib.Execution.State.TransactionState)
+    (a : Address) : createNewAccountStateGas fork st a = 0 := by
   simp [createNewAccountStateGas, not_glamsterdam]
 
 theorem mapError_state_ne {α : Type} {x : Except EthLib.Execution.State.StateError α} :
@@ -643,8 +693,8 @@ def collided : Option (Address × Nat) → Nat
 /-- What the step of a creation takes from the frame `evm`, for a price `F`: a step that goes on
 with no message, and does not halt, takes `F` and the gas that a collision burned, and one that
 runs a message takes `F` and what the message used. -/
-def CreateTakes (evm : Evm .fusaka Nat) (F : Int) :
-    StepResult .fusaka Nat × Option (Address × Nat) → Prop
+def CreateTakes (evm : Evm fork Nat) (F : Int) :
+    StepResult fork Nat × Option (Address × Nat) → Prop
   | (.next after, c) => (after.error = none ∨ after.error = some .revert) →
       (after.gas : Int) = evm.gas - (F + collided c)
   | (.child _ message resume, _) => ∀ child after, child.gas ≤ message.gas →
@@ -685,17 +735,18 @@ theorem chargeStateGas_error {evm : Evm fork Nat} {n : Nat} {e : EvmError}
     split at h <;> simp_all
   · cases h
 
-/-- The step of a creation at Fusaka takes its price, which reads the size of the init code and
+/-- The step of a creation takes its price, which reads the size of the init code and
 the growth of memory, and the gas of its message. -/
-theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
-    {x : StepResult .fusaka Nat × Option (Address × Nat)}
-    (h : createStepWithCharges create2 evm = .ok x) :
+theorem createStep_takes [Early fork] {create2 : Bool} {evm : Evm fork Nat}
+    {x : StepResult fork Nat × Option (Address × Nat)}
+    (h : createStepWithCharges (kindOf create2) evm = .ok x) :
     ∃ (value start size : U256) (s : List U256), evm.stack.val = value :: start :: size :: s ∧
-      CreateTakes evm (createBaseCost .fusaka +
+      CreateTakes evm (createBaseCost fork +
         (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount size.toNat else 0) +
-        initCodeCost size.toNat + (extendMemory evm.memory.size [(start, size)]).cost : Nat) x := by
+        (if .shapella ≤ fork then initCodeCost size.toNat else 0) +
+        (extendMemory evm.memory.size [(start, size)]).cost : Nat) x := by
   unfold createStepWithCharges createStepUsing at h
-  simp only [not_glamsterdam, false_and, ite_false] at h
+  simp only [not_glamsterdam, false_and, ite_false, hashCost_eq] at h
   obtain ⟨⟨value, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨start, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨size, e3⟩, h3, h⟩ := bind_ok_iff.mp h
@@ -705,17 +756,16 @@ theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
   obtain ⟨s2, rfl, hs2⟩ := popWord_frame h2
   obtain ⟨s3, rfl, hs3⟩ := popWord_frame h3
   have he4 : e4.gas = evm.gas ∧ e4.memory = evm.memory := by
-    unfold popSalt at h4
-    split at h4
+    cases create2
+    · cases h4; exact ⟨rfl, rfl⟩
     · obtain ⟨⟨_, e⟩, h4, h⟩ := bind_ok_iff.mp h4
       cases h
       obtain ⟨_, rfl, -⟩ := popWord_frame h4
       exact ⟨rfl, rfl⟩
-    · cases h4; exact ⟨rfl, rfl⟩
   refine ⟨value, start, size, s3.val, by rw [hs1, hs2, hs3], ?_⟩
   have hg5 := chargeGasAndMemory_gas h5
   rw [he4.1, he4.2] at hg5
-  simp only [show Fork.fusaka ≥ .shapella by decide, ite_true] at hg5
+  simp only [ge_iff_le] at hg5
   unfold genericCreateUsing at h
   split at h
   · cases h
@@ -746,7 +796,7 @@ theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
       rw [resumeCreate_gas hres]
       simp only [GasMeter.drain, GasMeter.gasLeft] at hle ⊢
       push_cast [hle]
-      simp only [recordAccountRead_gas, accessAddress_gas, createNewAccountStateGas_fusaka,
+      simp only [recordAccountRead_gas, accessAddress_gas, createNewAccountStateGas_eq,
         GasMeter.gasLeft] at hg6 hg7 hle ⊢
       push_cast [hle] at hg5 hg6 hg7 ⊢
       omega
@@ -754,7 +804,7 @@ theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
       cases h
       intro _
       have hg8 := pushWord_gas h8
-      simp only [recordAccountRead_gas, accessAddress_gas, createNewAccountStateGas_fusaka,
+      simp only [recordAccountRead_gas, accessAddress_gas, createNewAccountStateGas_eq,
         GasMeter.gasLeft, collided] at hg6 hg7 hg8 ⊢
       rw [show (advance e8).gas = e8.gas from rfl, hg8]
       simp only [refillStateGas, GasMeter.refill]
@@ -781,15 +831,16 @@ theorem createStep_takes {create2 : Bool} {evm : Evm .fusaka Nat}
     · cases he
 
 theorem wordCount_eq (x : Nat) : wordCount x = (x + 31) / 32 := by
-  unfold wordCount WORD_BYTES; rw [ceil32_eq]; omega
+  unfold wordCount Nat.ceilDiv WORD_BYTES; omega
 
-theorem createExpr_eval {create2 : Bool} {evm : Evm .fusaka Nat} {value start size : U256}
+theorem createExpr_eval [Early fork] {create2 : Bool} {evm : Evm fork Nat} {value start size : U256}
     {s : List U256} (hstack : evm.stack.val = value :: start :: size :: s)
     (aligned : evm.memory.size % 32 = 0) (used : Nat) :
-    (createExpr create2).eval (envOf noAddr evm used) =
-      ((createBaseCost .fusaka +
+    (createExpr fork create2).eval (envOf noAddr evm used) =
+      ((createBaseCost fork +
         (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount size.toNat else 0) +
-        initCodeCost size.toNat + (extendMemory evm.memory.size [(start, size)]).cost : Nat) : Int)
+        (if .shapella ≤ fork then initCodeCost size.toNat else 0) +
+        (extendMemory evm.memory.size [(start, size)]).cost : Nat) : Int)
         + used := by
   have hF : List.Forall₂ (fun r r' => r.1.eval (envOf noAddr evm used) = r'.1.toNat ∧
       r.2.eval (envOf noAddr evm used) = r'.2.toNat) [(opd 1, opd 2)] [(start, size)] := by
@@ -803,33 +854,44 @@ theorem createExpr_eval {create2 : Bool} {evm : Evm .fusaka Nat} {value start si
     omega
   have hmul {k : Nat} {e : Expr} : (Expr.mul (.num k) e).eval (envOf noAddr evm used) =
       k * e.eval (envOf noAddr evm used) := by simp [Expr.eval]
-  have hb : createBaseCost .fusaka = 32000 := rfl
-  cases create2 <;>
-    simp only [createExpr, createNeed, Bool.false_eq_true, ite_true, ite_false, eval_add, eval_used, eval_num,
+  have hb : createBaseCost fork = 32000 := by
+    simp [createBaseCost, not_glamsterdam, OPCODE_CREATE_BASE]
+  by_cases hs : .shapella ≤ fork <;> cases create2 <;>
+    simp only [createExpr, createNeed, hs, Bool.false_eq_true, ite_true, ite_false, eval_add, eval_used, eval_num,
       hmem, hmul, hwords, hb, initCodeCost, wordCount_eq, CODE_INIT_PER_WORD,
       OPCODE_KECCAK256_PER_WORD] <;>
     simp only [envOf, value_used] <;>
     omega
 
-theorem step_create {evm : Evm .fusaka Nat} {op : Op} {create2 : Bool}
-    (hpc : evm.pc < evm.code.size) (hop : Op.ofByte .fusaka evm.code[evm.pc] = some op)
+theorem instruction_create {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
+    instruction (Meter := Nat) fork op = none := by
+  cases op <;> simp only [createKind, reduceCtorEq] at hk <;> rfl
+
+theorem step_create {evm : Evm fork Nat} {op : Op} {create2 : Bool} (since : op.since ≤ fork)
+    (hpc : evm.pc < evm.code.size) (hop : Op.ofByte fork evm.code[evm.pc] = some op)
     (hk : createKind op = some create2) :
-    step .fusaka evm = createStep create2 evm ∧
-      ∀ r c, createStepWithCharges create2 evm = .ok (r, c) →
-        burned (stepWithCharges .fusaka evm).2 = collided c := by
-  cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
-  refine ⟨?_, ?_⟩ <;>
-  simp only [step, stepWith, stepWithCharges, hpc, dite_true, hop]
-  all_goals first
-    | rfl
-    | (simp only [show instruction (Meter := Nat) Fork.fusaka Op.create = none from rfl,
-        show instruction (Meter := Nat) Fork.fusaka Op.create2 = none from rfl,
-        stepWithCharges.message, callInstructionWithCharges, callInstructionFor,
-        createInstructionWithCharges, show (Fork.constantinople ≤ .fusaka) by decide,
-        ite_true, Option.map_some, Option.map_none, none_orElse]
-       intro r c hc
-       simp only [hc]
-       cases c <;> rfl)
+    step fork evm = createStep (kindOf create2) evm ∧
+      ∀ r c, createStepWithCharges (kindOf create2) evm = .ok (r, c) →
+        burned (stepWithCharges fork evm).2 = collided c := by
+  have hnone := instruction_create (fork := fork) hk
+  have hcall : ∀ {α : Type} (run : CallKind → α), callInstructionFor run fork op = none := by
+    intro α run
+    cases op <;> simp only [createKind, reduceCtorEq] at hk <;> rfl
+  have hrun : createInstruction (Meter := Nat) fork op = some (createStep (kindOf create2)) ∧
+      createInstructionWithCharges (Meter := Nat) fork op =
+        some (createStepWithCharges (kindOf create2)) := by
+    cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
+      first
+      | exact ⟨rfl, rfl⟩
+      | (simp only [Op.since] at since
+         simp only [createInstruction, createInstructionWithCharges, since, ite_true, and_self])
+  refine ⟨?_, ?_⟩
+  · simp only [step, stepWith, hpc, dite_true, hop, hnone, messageInstruction, callInstruction, hcall,
+      hrun.1, none_orElse]
+  · intro r c hc
+    simp only [stepWithCharges, stepWith, hpc, dite_true, hop, hnone, stepWithCharges.message,
+      callInstructionWithCharges, hcall, hrun.2, Option.map_some, Option.map_none, none_orElse, hc]
+    cases c <;> rfl
 
 theorem burned_collision (c : Option (Address × Nat)) :
     burned (c.map fun x => StepCharge.collision x.1 x.2) = collided c := by
@@ -843,15 +905,15 @@ theorem addressOperand_create {op : Op} {c : Bool} (hk : createKind op = some c)
     addressOperand op = noAddr := by
   cases op <;> simp only [createKind, reduceCtorEq] at hk <;> rfl
 
-theorem callExpr_means {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
-    Means .fusaka op (callExpr kind) := by
+theorem callExpr_means [Early fork] {op : Op} {kind : CallKind} (since : op.since ≤ fork)
+    (hk : callKind op = some kind) :
+    Means fork op (callExpr fork kind) := by
   unfold Means
   rw [addressOperand_call hk]
-  refine ⟨?_, ?_, ?_⟩
-  · cases op <;> simp only [callKind, reduceCtorEq] at hk <;> decide
+  refine ⟨since, ?_, ?_⟩
   · intro evm after hpc hop aligned hstep hne
     dsimp only
-    obtain ⟨hs, hb⟩ := step_call hpc hop hk
+    obtain ⟨hs, hb⟩ := step_call since hpc hop hk
     rw [hs] at hstep
     obtain ⟨F, ht, hF⟩ := callStep_formula hstep aligned
     rw [hb, hF 0]
@@ -859,21 +921,21 @@ theorem callExpr_means {op : Op} {kind : CallKind} (hk : callKind op = some kind
     omega
   · intro evm caller message resume hpc hop aligned hstep child after hle hres
     dsimp only
-    obtain ⟨hs, -⟩ := step_call hpc hop hk
+    obtain ⟨hs, -⟩ := step_call since hpc hop hk
     rw [hs] at hstep
     obtain ⟨F, ht, hF⟩ := callStep_formula hstep aligned
     rw [hF]
     exact ht child after hle hres
 
-theorem createExpr_means {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
-    Means .fusaka op (createExpr create2) := by
+theorem createExpr_means [Early fork] {op : Op} {create2 : Bool} (since : op.since ≤ fork)
+    (hk : createKind op = some create2) :
+    Means fork op (createExpr fork create2) := by
   unfold Means
   rw [addressOperand_create hk]
-  refine ⟨?_, ?_, ?_⟩
-  · cases op <;> simp only [createKind, reduceCtorEq] at hk <;> decide
+  refine ⟨since, ?_, ?_⟩
   · intro evm after hpc hop aligned hstep hne
     dsimp only
-    obtain ⟨hs, hb⟩ := step_create hpc hop hk
+    obtain ⟨hs, hb⟩ := step_create since hpc hop hk
     rw [hs, createStep_eq_fst] at hstep
     obtain ⟨⟨r, c⟩, hc, hr⟩ := map_ok_iff.mp hstep
     simp only at hr
@@ -883,7 +945,7 @@ theorem createExpr_means {op : Op} {create2 : Bool} (hk : createKind op = some c
     exact ht hne
   · intro evm caller message resume hpc hop aligned hstep child after hle hres
     dsimp only
-    obtain ⟨hs, -⟩ := step_create hpc hop hk
+    obtain ⟨hs, -⟩ := step_create since hpc hop hk
     rw [hs, createStep_eq_fst] at hstep
     obtain ⟨⟨r, c⟩, hc, hr⟩ := map_ok_iff.mp hstep
     simp only at hr
@@ -976,7 +1038,7 @@ theorem map_error_iff {ε α β : Type} {f : α → β} {x : Except ε α} {e : 
 
 /-- A paid call fails only with the static check of CALL with value, when its stack has room. -/
 theorem finishCall_static {kind : CallKind} {call : CallOperands} {callee : Callee}
-    {sub expandBy : Nat} {paid : Evm .fusaka Nat} {e : EvmError}
+    {sub expandBy : Nat} {paid : Evm fork Nat} {e : EvmError}
     (room : paid.stack.val.length < 1024)
     (h : finishCall kind call callee sub 0 expandBy paid = .error e) :
     kind = .call ∧ paid.message.isStatic = true ∧ call.value ≠ 0 := by
@@ -993,7 +1055,7 @@ theorem finishCall_static {kind : CallKind} {call : CallOperands} {callee : Call
 
 /-- A paid call that goes on passed the static check, and keeps the error of its frame. -/
 theorem finishCall_goes {kind : CallKind} {call : CallOperands} {callee : Callee}
-    {sub expandBy : Nat} {paid : Evm .fusaka Nat} {r : StepResult .fusaka Nat}
+    {sub expandBy : Nat} {paid : Evm fork Nat} {r : StepResult fork Nat}
     (h : finishCall kind call callee sub 0 expandBy paid = .ok r) :
     ¬(kind = .call ∧ paid.message.isStatic = true ∧ call.value ≠ 0) ∧
       ∀ after, r = .next after → after.error = paid.error := by
@@ -1022,24 +1084,37 @@ theorem chargeGas_error_lt {evm : Evm fork Nat} {n : Nat} {e : EvmError}
     · cases h
   · cases h
 
-/-- A call at Fusaka fails to pay exactly when its gas is below its extra price and memory. -/
-theorem payCall_error_lt {kind : CallKind} {call : CallOperands} {mem extra : Nat}
-    {evm : Evm .fusaka Nat} {e : EvmError} (h : payCall kind call mem extra 0 evm = .error e) :
-    evm.gas < extra + mem := by
+/-- What a call must hold to pay, on top of its extra price and memory: before Tangerine Whistle,
+all the gas it asks for, and nothing after, since EIP-150 caps the grant by the gas left. -/
+abbrev askedGas (fork : Fork) (call : CallOperands) : Nat :=
+  if .tangerineWhistle ≤ fork then 0 else call.gas.toNat
+
+/-- A call fails to pay exactly when its gas is below its extra price, memory and `askedGas`. -/
+theorem payCall_error_lt [Early fork] {kind : CallKind} {call : CallOperands} {mem extra : Nat}
+    {evm : Evm fork Nat} {e : EvmError} (h : payCall kind call mem extra 0 evm = .error e) :
+    evm.gas < extra + mem + askedGas fork call := by
   rw [payCall_eq] at h
   simp only [not_glamsterdam, false_and, ite_false] at h
   rcases bind_error h with h | ⟨_, -, h⟩
   · have hl := chargeGas_error_lt h
     simp only [messageCallGas, messageCallGasUsing, maxMessageCallGas, GasMeter.gasLeft,
-      show Fork.fusaka ≥ .tangerineWhistle by decide, true_and] at hl
-    split at hl <;> omega
+      ge_iff_le] at hl
+    by_cases ht : .tangerineWhistle ≤ fork <;> simp only [ht, true_and, false_and, ite_true,
+      ite_false, askedGas] at hl ⊢
+    · split at hl <;> omega
+    · omega
   · cases h
 
-theorem payCall_le {kind : CallKind} {call : CallOperands} {mem extra subCall : Nat}
-    {evm after : Evm .fusaka Nat} (h : payCall kind call mem extra 0 evm = .ok (subCall, after)) :
-    extra + mem ≤ evm.gas := by
-  obtain ⟨grant, -, hg, -⟩ := payCall_fusaka h
-  omega
+theorem payCall_le [Early fork] {kind : CallKind} {call : CallOperands} {mem extra subCall : Nat}
+    {evm after : Evm fork Nat} (h : payCall kind call mem extra 0 evm = .ok (subCall, after)) :
+    extra + mem + askedGas fork call ≤ evm.gas := by
+  rw [payCall_eq] at h
+  simp only [not_glamsterdam, false_and, ite_false] at h
+  obtain ⟨e1, h1, -⟩ := bind_ok_iff.mp h
+  have := chargeGas_nat h1
+  simp only [messageCallGas, messageCallGasUsing, GasMeter.gasLeft, ge_iff_le] at this
+  by_cases ht : .tangerineWhistle ≤ fork <;> simp only [ht, false_and, ite_true, ite_false,
+    askedGas] at this ⊢ <;> omega
 
 theorem halts_halt {x : Evm fork Nat} {e : EvmError} (he : e ≠ .revert) :
     Halts (fork := fork) (.ok (.next (exceptionalHalt x e))) :=
@@ -1051,7 +1126,7 @@ theorem not_halts_ok {r : StepResult fork Nat} (h : ∀ after, r = .next after �
   · cases h1
   · cases h1; rw [h after rfl] at h2; cases h2
 
-theorem stip_eval {evm : Evm .fusaka Nat} {v : U256} {used : Nat}
+theorem stip_eval {evm : Evm fork Nat} {v : U256} {used : Nat}
     (hv2 : evm.stack.val.getD 2 0 = v) :
     (Expr.ite (.num 2300) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
       (stipendOf v : Int) := by
@@ -1063,7 +1138,7 @@ theorem stip_eval {evm : Evm .fusaka Nat} {v : U256} {used : Nat}
     have h0 : v ≠ 0#256 := h
     simp [h0, this, GasCosts.CALL_STIPEND]
 
-theorem callCond_eval {kind : CallKind} {evm : Evm .fusaka Nat} {v : U256} {used : Nat}
+theorem callCond_eval {kind : CallKind} {evm : Evm fork Nat} {v : U256} {used : Nat}
     (hv2 : kind = .call → evm.stack.val.getD 2 0 = v) :
     (callCond kind).eval (envOf callAddr evm used) ≠ 0 ↔
       (kind = .call ∧ evm.message.isStatic = true ∧ v ≠ 0) := by
@@ -1079,7 +1154,7 @@ theorem callCond_eval {kind : CallKind} {evm : Evm .fusaka Nat} {v : U256} {used
       cases evm.message.isStatic <;> simp [this, h0]
   · simp [hk, Expr.eval]
 
-theorem callNeed_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOperands} {s : Stack}
+theorem callNeed_eval [Early fork] {kind : CallKind} {evm : Evm fork Nat} {call : CallOperands} {s : Stack}
     {w : U256} {growth : Int}
     (hstack : evm.stack.val = call.gas :: w :: ((if kind.sendsValue then [call.value] else []) ++
         call.inputStart :: call.inputSize :: call.outputStart :: call.outputSize :: s.val))
@@ -1087,15 +1162,20 @@ theorem callNeed_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
     (hmem : (Expr.mem (callRanges kind)).eval (envOf callAddr evm 0) = growth)
     {callee : Callee} {code : ByteArray}
     (hcode : evm.state.getAccountCode call.address = .ok code)
-    (hcallee : callee.accessCost = match delegatedAddress code with
-      | some d => accountAccessCost .fusaka
-          (decide (d ∉ evm.substate.accessedAddresses.insert call.address))
-      | none => 0)
+    (hcallee : callee.accessCost =
+      delegateCost { evm with substate := accessedAccount evm call.address } code)
     {st : EthLib.Execution.State.TransactionState}
-    (halive : st.isAccountAlive = evm.state.isAccountAlive) :
-    (callNeed kind).eval (envOf callAddr evm 0) =
-      (callExtraGas .fusaka kind st call (decide (call.address ∉ evm.substate.accessedAddresses))
-        callee + growth : Int) := by
+    (halive : st.isAccountAlive = evm.state.isAccountAlive ∧
+      st.accountExists = evm.state.accountExists) :
+    (callNeed fork kind).eval (envOf callAddr evm 0) =
+      (callExtraGas fork kind st call (coldAccount evm call.address)
+        callee + growth + askedGas fork call : Int) := by
+  have hg : (Expr.term (.operand 0)).eval (envOf callAddr evm 0) = call.gas.toNat := by
+    simp [Expr.eval, envOf, Term.value, callAddr, hstack]
+  have hn : (callNeed fork kind).eval (envOf callAddr evm 0) =
+      (callPrice fork kind).eval (envOf callAddr evm 0) + askedGas fork call := by
+    by_cases ht : .tangerineWhistle ≤ fork <;> simp [callNeed, askedGas, ht, eval_add, hg]
+  rw [hn]
   have h := callExpr_eval (used := 0) hstack haddr hval hmem hcode hcallee halive
   unfold callExpr at h
   have hu : (envOf callAddr evm 0) .used = 0 := rfl
@@ -1108,19 +1188,18 @@ theorem callNeed_eval {kind : CallKind} {evm : Evm .fusaka Nat} {call : CallOper
     rw [stip_eval hv2, hu] at h
     push_cast at h; omega
 
-theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
+theorem callStep_halts [Early fork] {kind : CallKind} {evm : Evm fork Nat}
     (aligned : evm.memory.size % 32 = 0) (herr : evm.error = none)
     (hlen : (if kind.sendsValue then 7 else 6) ≤ evm.stack.val.length)
     (hroom : evm.stack.val.length - (if kind.sendsValue then 7 else 6) + 1 ≤ 1024)
     (hab : ∀ e, callStep kind evm = .error e → e.aborts = false) :
     Halts (callStep kind evm) ↔
-      ((evm.gas : Int) < (callNeed kind).eval (envOf callAddr evm 0) ∨
+      ((evm.gas : Int) < (callNeed fork kind).eval (envOf callAddr evm 0) ∨
         (callCond kind).eval (envOf callAddr evm 0) ≠ 0) := by
   obtain ⟨call, popped, hpop⟩ := popCallOperands_ok hlen
   rw [callStep_eq, hpop] at hab ⊢
-  simp only [bind, Except.bind, not_glamsterdam, false_and, ite_false, checkGas_fusaka,
-    show ∀ st, callNewAccountStateGas .fusaka kind st call = 0 from
-      fun st => by simp [callNewAccountStateGas, not_glamsterdam]] at hab ⊢
+  simp only [bind, Except.bind, not_glamsterdam, false_and, ite_false, checkGas_eq,
+    callNewAccountStateGas_eq] at hab ⊢
   split
   · rename_i e hacc
     exfalso
@@ -1137,12 +1216,12 @@ theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
   have hv2 : kind = .call → evm.stack.val.getD 2 0 = call.value := by
     intro hk; subst hk; rw [hstack]; rfl
   rw [callCond_eval hv2]
-  have hg3 := (accessDelegation_fusaka hacc).1
+  have hg3 := (accessDelegation_ok hacc).1
   have he3 : e3.message = evm.message ∧ e3.stack = s ∧ e3.error = evm.error := by
     rcases accessDelegation_steps hacc with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;>
-      simp [accessAddress_fusaka, recordAccountRead]
-  obtain ⟨-, halive, code, hcode, hcallee⟩ := accessDelegation_fusaka hacc
-  simp only [accessAddress_fusaka] at hcode hcallee halive hg3 ⊢
+      simp [accessAddress_eq, recordAccountRead]
+  obtain ⟨-, halive, code, hcode, hcallee⟩ := accessDelegation_ok hacc
+  simp only [accessAddress_eq] at hcode hcallee halive hg3 ⊢
   have hF : List.Forall₂ (fun r r' => r.1.eval (envOf callAddr evm 0) = r'.1.toNat ∧
       r.2.eval (envOf callAddr evm 0) = r'.2.toNat) (callRanges kind)
       [(call.inputStart, call.inputSize), (call.outputStart, call.outputSize)] := by
@@ -1158,7 +1237,7 @@ theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
     subst he
     simp only [keepReads, show EvmError.outOfGas.aborts = false from rfl, Bool.false_eq_true,
       ite_false]
-    simp only [iff_true_intro (halts_halt (fork := .fusaka) (x := e3) (e := .outOfGas) nofun),
+    simp only [iff_true_intro (halts_halt (fork := fork) (x := e3) (e := .outOfGas) nofun),
       true_iff]
     left
     rw [hg3] at hlt
@@ -1166,7 +1245,7 @@ theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
   · rename_i q hpay
     obtain ⟨sub, e4⟩ := q
     have hle := payCall_le hpay
-    obtain ⟨-, -, -, he4⟩ := payCall_fusaka hpay
+    obtain ⟨-, -, -, he4⟩ := payCall_grants hpay
     rw [hg3] at hle
     generalize hfin : finishCall kind call callee sub 0 _ e4 = R
     cases R with
@@ -1178,11 +1257,11 @@ theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
         unfold finishCall finishCallUsing at hfin
         intro h; subst h
         exact finishCall_error hfin rfl
-      rw [hacc] at hab; simp only [accessAddress_fusaka] at hab
+      rw [hacc] at hab; simp only [accessAddress_eq] at hab
       rw [hpay] at hab; simp only at hab; rw [hfin] at hab
       cases ha : e.aborts
       · simp only [keepReads, ha, Bool.false_eq_true, ite_false]
-        simp only [iff_true_intro (halts_halt (fork := .fusaka) (x := e3) hne), true_iff]
+        simp only [iff_true_intro (halts_halt (fork := fork) (x := e3) hne), true_iff]
         exact .inr hst
       · exfalso
         have := hab e (by simp only [keepReads, ha, ite_true])
@@ -1192,22 +1271,22 @@ theorem callStep_halts {kind : CallKind} {evm : Evm .fusaka Nat}
       simp only [keepReads]
       rw [he4] at hst
       simp only [he3.1] at hst
-      simp only [iff_false_intro (not_halts_ok (fork := .fusaka) (r := r) (fun after h => by
+      simp only [iff_false_intro (not_halts_ok (fork := fork) (r := r) (fun after h => by
         rw [hr after h, he4]; simp only [he3.2.2, herr])), false_iff, not_or]
       exact ⟨not_lt.mpr (by exact_mod_cast hle), hst⟩
 
-theorem popSalt_ok {create2 : Bool} {evm : Evm fork Nat}
+theorem popScheme_ok {create2 : Bool} {evm : Evm fork Nat}
     (h : (if create2 then 1 else 0) ≤ evm.stack.val.length) :
-    ∃ salt after, popSalt create2 evm = .ok (salt, after) ∧ after.gas = evm.gas ∧
+    ∃ salt after, (kindOf create2).popScheme evm = .ok (salt, after) ∧ after.gas = evm.gas ∧
       after.memory = evm.memory ∧ after.message = evm.message ∧ after.error = evm.error ∧
       after.stack.val.length + (if create2 then 1 else 0) = evm.stack.val.length := by
   cases create2
-  · exact ⟨none, evm, rfl, rfl, rfl, rfl, rfl, by simp⟩
+  · exact ⟨.create, evm, rfl, rfl, rfl, rfl, rfl, by simp⟩
   · obtain ⟨x, e, hx⟩ := popWord_ok (evm := evm) (by simp at h; omega)
     have hl := popWord_len hx
     obtain ⟨s, he, -⟩ := popWord_frame hx
-    refine ⟨some x, e, ?_, by rw [he], by rw [he], by rw [he], by rw [he], by simpa using hl⟩
-    simp only [popSalt, hx, bind, Except.bind, pure, Except.pure, ite_true]
+    refine ⟨.create2 x, e, ?_, by rw [he], by rw [he], by rw [he], by rw [he], by simpa using hl⟩
+    simp only [CreateKind.popScheme, hx, bind, Except.bind, pure, Except.pure]
 
 theorem size_memoryExtend' (m : ByteArray) (n : Nat) : (memoryExtend m n).size = m.size + n := by
   unfold memoryExtend
@@ -1258,9 +1337,9 @@ theorem chargeGas_frame {evm after : Evm fork Nat} {n : Nat} (h : chargeGas evm 
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
   cases h; rfl
 
-/-- A creation that has paid at Fusaka halts never: it fails only with an error that aborts, and
+/-- A creation that has paid halts never: it fails only with an error that aborts, and
 the frame it goes on with keeps its error. -/
-theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {salt : Option U256}
+theorem launch_cases [Early fork] {e5 : Evm fork Nat} {value : U256} {code : ByteArray} {salt : CreateScheme}
     (room : e5.stack.val.length < 1024) :
     (∃ e, launchCreateUsing (fun r (_ : Option (Address × Nat)) => r) e5 value code salt = .error e ∧
       e.aborts = true) ∨
@@ -1279,22 +1358,22 @@ theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {s
     · left
       rename_i e hadr
       refine ⟨e, rfl, ?_⟩
-      unfold creationAddress at hadr
-      split at hadr
-      · cases hadr
-      · revert hadr
+      cases salt with
+      | create2 => cases hadr
+      | create =>
+        revert hadr
+        simp only [CreateScheme.address]
         cases createAddress _ _ with
         | error _ => simp only [Except.mapError, Except.error.injEq]; intro h; subst h; rfl
         | ok _ => simp only [Except.mapError, reduceCtorEq]; intro h; cases h
     · rename_i address hadr
-      simp only [createNewAccountStateGas_fusaka, chargeStateGas_zero]
+      simp only [createNewAccountStateGas_eq, chargeStateGas_zero]
       split
       · rename_i e hg
         exfalso
         have := chargeGas_error_lt hg
-        simp only [createMessageGas, maxMessageCallGas, GasMeter.gasLeft,
-          show Fork.fusaka ≥ .tangerineWhistle by decide, ite_true] at this
-        omega
+        simp only [createMessageGas, maxMessageCallGas, GasMeter.gasLeft] at this
+        split at this <;> omega
       · rename_i v hg
         have hv := chargeGas_frame hg
         split
@@ -1312,28 +1391,28 @@ theorem launch_cases {e5 : Evm .fusaka Nat} {value : U256} {code : ByteArray} {s
           · exact ⟨_, rfl, fun after h => by cases h⟩
           · obtain ⟨s', hs'⟩ := pushWord_ok
               (evm := refillStateGas { v with state := st } 0) 0
-              (by rw [hv]; simpa [accessAddress_fusaka, recordAccountRead, refillStateGas] using room)
+              (by rw [hv]; simpa [accessAddress_eq, recordAccountRead, refillStateGas] using room)
             rw [hs']
             refine ⟨_, rfl, fun after h => ?_⟩
             cases h
             rw [hv]
-            simp [accessAddress_fusaka, recordAccountRead, refillStateGas, advance]
+            simp [accessAddress_eq, recordAccountRead, refillStateGas, advance]
 
-theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
+theorem createStep_halts [Early fork] {create2 : Bool} {evm : Evm fork Nat}
     (aligned : evm.memory.size % 32 = 0) (herr : evm.error = none)
     (hlen : (if create2 then 4 else 3) ≤ evm.stack.val.length)
     (hroom : evm.stack.val.length - (if create2 then 4 else 3) + 1 ≤ 1024)
-    (hab : ∀ e, createStep create2 evm = .error e → e.aborts = false) :
-    Halts (createStep create2 evm) ↔
-      ((evm.gas : Int) < (createNeed create2).eval (envOf noAddr evm 0) ∨
-        createCond.eval (envOf noAddr evm 0) ≠ 0) := by
+    (hab : ∀ e, createStep (kindOf create2) evm = .error e → e.aborts = false) :
+    Halts (createStep (kindOf create2) evm) ↔
+      ((evm.gas : Int) < (createNeed fork create2).eval (envOf noAddr evm 0) ∨
+        (createCond fork).eval (envOf noAddr evm 0) ≠ 0) := by
   obtain ⟨value, e1, h1⟩ := popWord_ok (evm := evm) (by split at hlen <;> omega)
   have l1 := popWord_len h1
   obtain ⟨start, e2, h2⟩ := popWord_ok (evm := e1) (by split at hlen <;> omega)
   have l2 := popWord_len h2
   obtain ⟨size, e3, h3⟩ := popWord_ok (evm := e2) (by split at hlen <;> omega)
   have l3 := popWord_len h3
-  obtain ⟨salt, e4, h4, g4, m4, s4, r4, l4⟩ := popSalt_ok (create2 := create2) (evm := e3)
+  obtain ⟨salt, e4, h4, g4, m4, s4, r4, l4⟩ := popScheme_ok (create2 := create2) (evm := e3)
     (by cases create2 with
       | false => exact Nat.zero_le _
       | true => simp only [ite_true] at hlen ⊢; omega)
@@ -1347,26 +1426,29 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
     simp only at l1 l2 l3
     cases create2 <;> simp at hlen hroom l4 <;> omega
   -- the formula's terms
-  have hneed : (createNeed create2).eval (envOf noAddr evm 0) =
-      ((createBaseCost .fusaka +
+  have hneed : (createNeed fork create2).eval (envOf noAddr evm 0) =
+      ((createBaseCost fork +
         (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount size.toNat else 0) +
-        initCodeCost size.toNat + (extendMemory evm.memory.size [(start, size)]).cost : Nat) : Int) := by
+        (if .shapella ≤ fork then initCodeCost size.toNat else 0) +
+        (extendMemory evm.memory.size [(start, size)]).cost : Nat) : Int) := by
     have := createExpr_eval (create2 := create2) hstack aligned 0
     have hu : (envOf noAddr evm 0) .used = 0 := rfl
     unfold createExpr at this
     rw [eval_add, eval_used, hu] at this
     simpa using this
-  have hcond : createCond.eval (envOf noAddr evm 0) ≠ 0 ↔
-      (49152 < size.toNat ∨ evm.message.isStatic = true) := by
+  have hcond : (createCond fork).eval (envOf noAddr evm 0) ≠ 0 ↔
+      ((.shapella ≤ fork ∧ 49152 < size.toNat) ∨ evm.message.isStatic = true) := by
     have hs : (envOf noAddr evm 0) (.operand 2) = size.toNat := by
       simp [envOf, Term.value, noAddr, hstack]
-    simp only [createCond, Expr.eval, hs, ofBool]
+    by_cases hf : .shapella ≤ fork
+    case neg => cases h : evm.message.isStatic <;> simp [createCond, hf, Expr.eval, envOf, Term.value, bit, h]
+    simp only [createCond, hf, ite_true, true_and, Expr.eval, hs, ofBool]
     simp only [envOf, Term.value, bit]
     by_cases hs2 : evm.message.isStatic <;> by_cases h : 49152 < size.toNat <;> simp [hs2, h] <;> omega
   rw [hneed, hcond]
   unfold createStep createStepUsing at hab ⊢
-  simp only [not_glamsterdam, false_and, ite_false, h1, h2, h3, h4, bind, Except.bind,
-    show Fork.fusaka ≥ .shapella by decide, ite_true] at hab ⊢
+  simp only [not_glamsterdam, false_and, ite_false, h1, h2, h3, h4, hashCost_eq, bind, Except.bind,
+    ge_iff_le] at hab ⊢
   split
   · rename_i e hc
     obtain ⟨rfl, hlt⟩ := chargeGasAndMemory_error hc
@@ -1388,7 +1470,8 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
       refine iff_of_true (Or.inl ⟨_, rfl, rfl⟩) ?_
       right; left
       rw [hcode] at hsz
-      exact hsz.2
+      by_cases hf : .shapella ≤ fork <;>
+        simpa [maxInitCodeSize, hf, not_glamsterdam] using hsz
     · rename_i hsz
       rw [hcode] at hsz
       split
@@ -1397,10 +1480,8 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
         right; right
         simpa [hmsg] using hst
       · rename_i hst
-        have hsz' : ¬ maxInitCodeSize .fusaka < size.toNat := fun h => hsz ⟨by decide, h⟩
         rw [hc] at hab
-        simp only [hcode, hst, hsz', show Fork.fusaka ≥ .shapella by decide, true_and,
-          Bool.false_eq_true, ite_false] at hab
+        simp only [hcode, hst, hsz, Bool.false_eq_true, ite_false] at hab
         rcases launch_cases (e5 := e5) (value := value)
           (code := memoryReadBytes e5.memory start.toNat size.toNat) (salt := salt)
           (by rw [hs5]; exact hroom4) with ⟨e, he, ha⟩ | ⟨r, hr, hn⟩
@@ -1408,17 +1489,19 @@ theorem createStep_halts {create2 : Bool} {evm : Evm .fusaka Nat}
           have := hab e he
           rw [ha] at this; cases this
         · rw [hr]
-          simp only [iff_false_intro (not_halts_ok (fork := .fusaka) (r := r) (fun after h => by
+          simp only [iff_false_intro (not_halts_ok (fork := fork) (r := r) (fun after h => by
             rw [hn after h, he5, r4]; exact herr)), false_iff, not_or]
-          refine ⟨not_lt.mpr (by push_cast at hg5 ⊢; omega), fun h => hsz' h, by simpa [hmsg] using hst⟩
+          refine ⟨not_lt.mpr (by push_cast at hg5 ⊢; omega), fun h => hsz (by
+            simpa [maxInitCodeSize, h.1, not_glamsterdam] using h.2), by simpa [hmsg] using hst⟩
 
-theorem callExpr_halts {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
-    HaltsIff .fusaka op (callNeed kind) (callCond kind) := by
+theorem callExpr_halts [Early fork] {op : Op} {kind : CallKind} (since : op.since ≤ fork)
+    (hk : callKind op = some kind) :
+    HaltsIff fork op (callNeed fork kind) (callCond kind) := by
   unfold HaltsIff
   rw [addressOperand_call hk]
-  refine ⟨by cases op <;> simp only [callKind, reduceCtorEq] at hk <;> decide, ?_⟩
+  refine ⟨since, ?_⟩
   intro evm hpc hop aligned herr hfits hab
-  obtain ⟨hs, -⟩ := step_call hpc hop hk
+  obtain ⟨hs, -⟩ := step_call since hpc hop hk
   rw [hs] at hab ⊢
   obtain ⟨takes, leaves, hsw, ht, hl⟩ := hfits
   have : takes = (if kind.sendsValue then 7 else 6) ∧ leaves = 1 := by
@@ -1427,13 +1510,14 @@ theorem callExpr_halts {op : Op} {kind : CallKind} (hk : callKind op = some kind
   obtain ⟨rfl, rfl⟩ := this
   exact callStep_halts aligned herr ht hl hab
 
-theorem createExpr_halts {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
-    HaltsIff .fusaka op (createNeed create2) createCond := by
+theorem createExpr_halts [Early fork] {op : Op} {create2 : Bool} (since : op.since ≤ fork)
+    (hk : createKind op = some create2) :
+    HaltsIff fork op (createNeed fork create2) (createCond fork) := by
   unfold HaltsIff
   rw [addressOperand_create hk]
-  refine ⟨by cases op <;> simp only [createKind, reduceCtorEq] at hk <;> decide, ?_⟩
+  refine ⟨since, ?_⟩
   intro evm hpc hop aligned herr hfits hab
-  obtain ⟨hs, -⟩ := step_create hpc hop hk
+  obtain ⟨hs, -⟩ := step_create since hpc hop hk
   rw [hs] at hab ⊢
   obtain ⟨takes, leaves, hsw, ht, hl⟩ := hfits
   have : takes = (if create2 then 4 else 3) ∧ leaves = 1 := by
@@ -1444,30 +1528,35 @@ theorem createExpr_halts {op : Op} {create2 : Bool} (hk : createKind op = some c
 
 end Calls
 
-theorem callCost_means {op : Op} {e : Expr} (h : callCost op = some e) :
-    Means gasFork op e := by
+theorem callCost_means [Early fork] {op : Op} {e : Expr} (since : op.since ≤ fork)
+    (h : callCost fork op = some e) :
+    Means fork op e := by
   cases op <;> simp only [callCost, reduceCtorEq, Option.some.injEq] at h <;> subst h
-  case call | callcode | delegatecall | staticcall => exact Calls.callExpr_means rfl
-  case create | create2 => exact Calls.createExpr_means rfl
+  case call | callcode | delegatecall | staticcall => exact Calls.callExpr_means since rfl
+  case create | create2 => exact Calls.createExpr_means since rfl
 
-theorem callCost_wellFormed {op : Op} {e : Expr} (h : callCost op = some e) :
+theorem callCost_wellFormed {op : Op} {e : Expr} (h : callCost fork op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
   cases op <;> simp only [callCost, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
-    simp [Calls.callExpr, Calls.createExpr, Calls.callNeed, Calls.createNeed, Calls.callRanges, CallKind.sendsValue,
-      Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+    simp only [Calls.callExpr, Calls.createExpr, Calls.callPrice, Calls.createNeed] <;>
+    split_ifs <;>
+    simp_all [Calls.callRanges, CallKind.sendsValue, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
 
-theorem callHalt_iff {op : Op} {need cond : Expr} (h : callHalt op = some (need, cond)) :
-    HaltsIff gasFork op need cond := by
+theorem callHalt_iff [Early fork] {op : Op} {need cond : Expr} (since : op.since ≤ fork)
+    (h : callHalt fork op = some (need, cond)) :
+    HaltsIff fork op need cond := by
   cases op <;> simp only [callHalt, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
     obtain ⟨rfl, rfl⟩ := h
-  case call | callcode | delegatecall | staticcall => exact Calls.callExpr_halts rfl
-  case create | create2 => exact Calls.createExpr_halts rfl
+  case call | callcode | delegatecall | staticcall => exact Calls.callExpr_halts since rfl
+  case create | create2 => exact Calls.createExpr_halts since rfl
 
-theorem callHalt_wellFormed {op : Op} {need cond : Expr} (h : callHalt op = some (need, cond)) :
+theorem callHalt_wellFormed {op : Op} {need cond : Expr} (h : callHalt fork op = some (need, cond)) :
     need.WellFormed ((inputs op).getD []).length ∧ cond.WellFormed ((inputs op).getD []).length := by
   cases op <;> simp only [callHalt, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
     obtain ⟨rfl, rfl⟩ := h <;>
-    simp [Calls.callNeed, Calls.createNeed, Calls.callCond, Calls.createCond, Calls.callRanges,
-      CallKind.sendsValue, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
+    simp only [Calls.callNeed, Calls.callPrice, Calls.createNeed, Calls.callCond,
+      Calls.createCond] <;>
+    split_ifs <;>
+    simp_all [Calls.callRanges, CallKind.sendsValue, Expr.WellFormed, Expr.RangesWellFormed, Term.WellFormed, inputs]
 
 end EvmComputer.Gas

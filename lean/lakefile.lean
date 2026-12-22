@@ -12,7 +12,7 @@ package «evm-computer»
 
 -- The EthLib commit that the data and the proofs describe.
 require EthLib from git "https://github.com/ethereum/EthLib" @
-  "2de0f470cdc75f278d12cf898c5346c888fda8ca"
+  "dae0690919915d0513b072eedde249173f9cd5c4"
 
 -- Talos, the WebAssembly semantics the gas calculator's code is proved against.
 require Interpreter from git "https://github.com/cajal-technologies/talos" @

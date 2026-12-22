@@ -4,7 +4,7 @@ import EvmComputer.Operands
 /-!
 # Fixed costs
 
-The opcodes that pay one price at `gasFork`, whatever the frame, and EXP, which pays a price for
+The opcodes that pay one price at a fork, whatever the frame, and EXP, which pays a price for
 each byte of its exponent. Each price is read from EthLib's tables, and the proofs show that the
 interpreter charges exactly that.
 
@@ -194,7 +194,7 @@ theorem tstoreStep_takes :
 
 /-- EthLib's count of the bytes of a word is `⌈log256(x + 1)⌉`. -/
 theorem exponentBytes_eq_clog (x : U256) : exponentBytes x = Nat.clog 256 (x.toNat + 1) := by
-  unfold exponentBytes
+  unfold exponentBytes Nat.ceilDiv
   generalize x.toNat = n
   have pow (k : Nat) : (256 : Nat) ^ k = 2 ^ (8 * k) := by rw [Nat.pow_mul]
   apply Nat.le_antisymm
@@ -207,7 +207,7 @@ theorem exponentBytes_eq_clog (x : U256) : exponentBytes x = Nat.clog 256 (x.toN
       intro hlt
       have below := (Nat.clog_le_iff_le_pow (by decide)).mp (Nat.le_pred_of_lt hlt)
       rw [pow, Nat.pred_eq_sub_one] at below
-      have h1 : 2 ^ (8 * ((n.log2 + 1 + 7) / 8 - 1)) ≤ 2 ^ n.log2 :=
+      have h1 : 2 ^ (8 * ((n.log2 + 1 + 8 - 1) / 8 - 1)) ≤ 2 ^ n.log2 :=
         Nat.pow_le_pow_right (by decide) (by omega)
       have h2 := Nat.log2_self_le hn
       omega
@@ -218,7 +218,7 @@ theorem exponentBytes_eq_clog (x : U256) : exponentBytes x = Nat.clog 256 (x.toN
       split
       · simp [*]
       · exact Nat.lt_log2_self
-    have : 2 ^ bitLength n ≤ 2 ^ (8 * ((bitLength n + 7) / 8)) :=
+    have : 2 ^ bitLength n ≤ 2 ^ (8 * ((bitLength n + 8 - 1) / 8)) :=
       Nat.pow_le_pow_right (by decide) (by omega)
     omega
 
@@ -248,28 +248,30 @@ theorem takes_of_eq {run : Evm fork Nat → Except EvmError (Evm fork Nat)} {n m
 /-! ## The costs -/
 
 /-- Each fixed cost names only operands of its opcode. -/
-theorem fixedCost_wellFormed {op : Op} {e : Expr} (h : fixedCost op = some e) :
+theorem fixedCost_wellFormed {op : Op} {e : Expr} (h : fixedCost fork op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
   cases op <;> cases h
   case exp => simp [Expr.WellFormed, Term.WellFormed, expCost, inputs]
   all_goals exact trivial
 
-private theorem fixedCost_since {op : Op} {e : Expr} (h : fixedCost op = some e) :
-    op.since ≤ gasFork := by
-  cases op <;> cases h <;> first | decide | (rename_i n; revert n; decide)
-
-/-- Each fixed cost is what EthLib's interpreter takes at `gasFork`. -/
-theorem fixedCost_means {op : Op} {e : Expr} (h : fixedCost op = some e) : Means gasFork op e := by
-  have hsince := fixedCost_since h
-  cases op <;> cases h <;>
-    refine means_of_instruction hsince ⟨_, rfl, ?_⟩ <;>
+/-- Each fixed cost is what EthLib's interpreter takes at a fork that has the opcode. -/
+theorem fixedCost_means {op : Op} {e : Expr} (since : op.since ≤ fork)
+    (h : fixedCost fork op = some e) : Means fork op e := by
+  cases op <;> cases h
+  case prevrandao =>
+    -- It reads the difficulty before Paris, at the same price.
+    by_cases paris : .paris ≤ fork
+    · exact means_of_instruction since ⟨_, by instruction_from paris, readFrame_takes⟩
+    · exact means_of_instruction since ⟨_, by instruction_from paris, readNumber_takes⟩
+  all_goals
+    refine means_of_instruction since ⟨_, by instruction_from since, ?_⟩
     first
     | with_reducible exact expStep_takes
     | (simp only [Expr.eval]
        -- Each lemma is tried reducibly, so that a lemma about another instruction fails fast.
        --
        -- BLOBHASH's instruction holds a proof that the fork is from Dencun, whose type matches
-       -- only up to unfolding `gasFork`, so its lemma comes last, at default transparency.
+       -- only up to unfolding `Op.since`, so its lemma comes last, at default transparency.
        first
        | with_reducible first
          | apply takes_of_eq binaryOp_takes
@@ -801,12 +803,12 @@ theorem fixed_haltsIff_of_instruction {op : Op} {need cond : Expr} {k l : Nat} (
     · rintro ⟨e, he⟩; cases he
 
 /-- Both expressions of each opcode's error condition name only operands of the opcode. -/
-theorem fixedHalt_wellFormed {op : Op} {need cond : Expr} (h : fixedHalt op = some (need, cond)) :
+theorem fixedHalt_wellFormed {op : Op} {need cond : Expr} (h : fixedHalt fork op = some (need, cond)) :
     need.WellFormed ((inputs op).getD []).length ∧
       cond.WellFormed ((inputs op).getD []).length := by
-  have hneed : fixedCost op = some need := by
+  have hneed : fixedCost fork op = some need := by
     unfold fixedHalt at h
-    cases hc : fixedCost op with
+    cases hc : fixedCost fork op with
     | none => rw [hc] at h; cases h
     | some x => rw [hc] at h; cases h; rfl
   have hcond : cond = fixedCond op := by
@@ -820,18 +822,20 @@ theorem fixedHalt_wellFormed {op : Op} {need cond : Expr} (h : fixedHalt op = so
   | tstore => simp [fixedCond, Expr.WellFormed, Term.WellFormed, inputs]
   | _ => exact trivial
 
-/-- Each opcode of `fixedCost` halts at `gasFork` exactly when its gas left is below its cost or
-its own error condition holds. -/
-theorem fixedHalt_iff {op : Op} {need cond : Expr} (h : fixedHalt op = some (need, cond)) :
-    HaltsIff gasFork op need cond := by
-  have hsince : op.since ≤ gasFork := by
-    unfold fixedHalt at h
-    cases hc : fixedCost op with
-    | none => rw [hc] at h; cases h
-    | some _ => exact fixedCost_since hc
-  cases op <;> cases h <;>
-    refine fixed_haltsIff_of_instruction hsince rfl
-      ⟨_, rfl, ?_, ?_⟩ (fun _ => rfl)
+/-- Each opcode of `fixedCost` halts, at a fork that has it, exactly when its gas left is below its
+cost or its own error condition holds. -/
+theorem fixedHalt_iff {op : Op} {need cond : Expr} (since : op.since ≤ fork)
+    (h : fixedHalt fork op = some (need, cond)) : HaltsIff fork op need cond := by
+  cases op <;> cases h
+  case prevrandao =>
+    by_cases paris : .paris ≤ fork
+    · exact fixed_haltsIff_of_instruction since rfl
+        ⟨_, by instruction_from paris, readFrame_keeps, readFrame_fails⟩ (fun _ => rfl)
+    · exact fixed_haltsIff_of_instruction since rfl
+        ⟨_, by instruction_from paris, readNumber_keeps, readNumber_fails⟩ (fun _ => rfl)
+  all_goals
+    refine fixed_haltsIff_of_instruction since rfl
+      ⟨_, by instruction_from since, ?_, ?_⟩ (fun _ => rfl)
   all_goals
     first
     | (with_reducible first

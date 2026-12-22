@@ -71,7 +71,7 @@ theorem charges_mframe {op : Op} {e cond : Expr}
   have hst : (mframe op.toByte stack memory rd gas).stack.val = stack :=
     List.take_of_length_le (by simp [STACK_LIMIT]; omega)
   have hlen : k ≤ (mframe op.toByte stack memory rd gas).stack.val.length := by rw [hst]; omega
-  refine charges_of_haltsIff_instruction hrun (memoryHalt_iff hhalt) Nat.zero_lt_one hb hmod rfl
+  refine charges_of_haltsIff_instruction hrun (memoryHalt_iff (since_of_ofByte hb) hhalt) Nat.zero_lt_one hb hmod rfl
     ⟨k, l, hw _, hlen, by rw [hst]; omega⟩ ?_ (by rw [haddr]; exact hneed) (by rw [haddr]; exact hcond)
   intro err herr
   rcases (hf _ hmod hlen).mp ⟨err, herr⟩ with h | h
@@ -100,7 +100,7 @@ theorem gasRange_memory {op : Op} {e cond : Expr}
     GasRange gasFork op lo none := by
   refine gasRange_of_sound (f := fun evm => e.eval (envOf (fun _ => false) evm 0))
     (fun _ _ hc => by
-      have := charges_eq_of_instruction hrun (memoryCost_means hcost) hc
+      have := charges_eq_of_instruction hrun (memoryCost_means (since_of_ofByte hb) hcost) hc
       rwa [haddr] at this)
     (fun _ _ _ => lower _) ⟨_, ?_, vlo⟩ ⟨_, ?_, vhi⟩
   · exact charges_mframe hhalt hrun hf haddr hb hw hl (by simp) (by omega) rfl

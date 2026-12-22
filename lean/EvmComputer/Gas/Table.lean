@@ -4,7 +4,11 @@ import EvmComputer.Gas.Syntax
 /-!
 # Gas tables
 
-The gas formulas, error conditions, and gas ranges of each opcode at `gasFork`.
+The gas formulas and error conditions of each opcode at each fork before Glamsterdam, and its gas
+range at `gasFork`.
+
+A table of one group gives the formula that the group's opcodes have at a fork, and does not check
+that the fork has the opcode. `gasCost` and `gasHalt` do, and give none for a fork that lacks it.
 -/
 
 namespace EvmComputer.Gas
@@ -23,17 +27,24 @@ def addressOperand : Op → Nat → Bool
 the EVM. BPO1 to BPO5 change only blob parameters. -/
 def gasFork : Fork := .fusaka
 
+/-- The fork has the opcode, and meters gas with one number: Glamsterdam adds state gas, which
+these formulas do not cover. -/
+def Priced (fork : Fork) (op : Op) : Prop := op.since ≤ fork ∧ fork < .glamsterdam
+
+instance (fork : Fork) (op : Op) : Decidable (Priced fork op) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
 /-! ## Fixed costs -/
 
 /-- The cost of EXP at `fork`: the base price, and the price per byte of the exponent, the second
 operand. -/
 def expCost (fork : Fork) : Expr :=
   .add (.num OPCODE_EXP_BASE)
-    (.mul (.num (gasSchedule fork).OPCODE_EXP_PER_BYTE)
+    (.mul (.num (expPerByteCost fork))
       (.log256 (.add (.term (.operand 1)) (.num 1))))
 
-/-- The cost at `gasFork` of each opcode that pays one price, or EXP, and none for the others. -/
-def fixedCost (op : Op) : Option Expr :=
+/-- The cost at `fork` of each opcode that pays one price, or EXP, and none for the others. -/
+def fixedCost (fork : Fork) (op : Op) : Option Expr :=
   match op with
   | .stop | .add | .mul | .sub | .div | .sdiv | .mod | .smod | .addmod | .mulmod | .signextend
   | .lt | .gt | .slt | .sgt | .eq | .iszero | .and | .or | .xor | .not | .byte
@@ -42,8 +53,8 @@ def fixedCost (op : Op) : Option Expr :=
   | .timestamp | .number | .prevrandao | .gaslimit | .chainid | .selfbalance | .basefee
   | .blobhash | .blobbasefee | .pop | .jump | .jumpi | .pc | .msize | .gas | .jumpdest
   | .tload | .tstore | .push _ | .dup _ | .swap _ =>
-    some (.num (op.constantGas gasFork))
-  | .exp => some (expCost gasFork)
+    some (.num (op.constantGas fork))
+  | .exp => some (expCost fork)
   | _ => none
 
 /-- The error condition of each opcode of `fixedCost`: JUMP to a position that is no jump
@@ -54,10 +65,10 @@ def fixedCond : Op → Expr
   | .tstore => .term .static
   | _ => .num 0
 
-/-- The gas that each opcode of `fixedCost` needs at `gasFork`, its cost, and its own error
+/-- The gas that each opcode of `fixedCost` needs at `fork`, its cost, and its own error
 condition, and none for the other opcodes. -/
-def fixedHalt (op : Op) : Option (Expr × Expr) :=
-  (fixedCost op).map fun need => (need, fixedCond op)
+def fixedHalt (fork : Fork) (op : Op) : Option (Expr × Expr) :=
+  (fixedCost fork op).map fun need => (need, fixedCond op)
 
 /-- The least and greatest gas at `gasFork` of each opcode of `fixedCost`, and none for the other
 opcodes: its price for the opcodes that pay one, and for EXP its base price, and that plus 32
@@ -65,8 +76,8 @@ times its price per byte. -/
 def fixedRange (op : Op) : Option (Nat × Option Nat) :=
   match op with
   | .exp =>
-    some (OPCODE_EXP_BASE, some (OPCODE_EXP_BASE + (gasSchedule gasFork).OPCODE_EXP_PER_BYTE * 32))
-  | _ => (fixedCost op).map fun _ => (op.constantGas gasFork, some (op.constantGas gasFork))
+    some (OPCODE_EXP_BASE, some (OPCODE_EXP_BASE + expPerByteCost gasFork * 32))
+  | _ => (fixedCost gasFork op).map fun _ => (op.constantGas gasFork, some (op.constantGas gasFork))
 
 /-! ## Memory costs -/
 
@@ -77,7 +88,7 @@ private abbrev memOpd (i : Nat) : Expr := .term (.operand i)
 private abbrev perWord (base per : Nat) (size : Expr) : Expr :=
   .add (.num base) (.mul (.num per) (.divCeil size (.num 32)))
 
-/-- The cost of an opcode that grows memory, or none for another opcode. -/
+/-- The cost of an opcode that grows memory, the same at every fork, or none for another opcode. -/
 def memoryCost : Op → Option Expr
   | .keccak256 =>
     some (.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (memOpd 1))
@@ -121,45 +132,77 @@ def memoryRange (op : Op) : Option (Nat × Option Nat) :=
 
 namespace StateCosts
 
-/-- `100 + (2500 if cold(address))`, the price of an access to the account of the top operand. -/
+/-- `100 + (2500 if cold(address))`, the price from Berlin of an access to the account of the top
+operand. -/
 def accountAccess : Expr :=
   .add (.num 100) (.ite (.num 2500) (.term (.app .cold (.operand 0))))
 
-/-- `100 + (2000 if cold(this, key))`, the price of SLOAD. -/
+/-- The price of an access to the account of the top operand: `accountAccess` from Berlin, and
+before it `price false`, EthLib's price of an access that is not cold, as none is then. -/
+def accountPrice (fork : Fork) (price : Bool → Nat) : Expr :=
+  if .berlin ≤ fork then accountAccess else .num (price false)
+
+/-- `100 + (2000 if cold(this, key))`, the price of SLOAD from Berlin. -/
 def slotAccess : Expr :=
   .add (.num 100) (.ite (.num 2000) (.term (.app2 .coldSlot .this (.operand 0))))
+
+/-- The price of SLOAD at `fork`: `slotAccess` from Berlin, and one price before it. -/
+def slotPrice (fork : Fork) : Expr :=
+  if .berlin ≤ fork then slotAccess else .num (sloadCost fork false)
 
 /-- `original(key)`, `current(key)` and `value` of SSTORE. -/
 abbrev original : Expr := .term (.app .original (.operand 0))
 abbrev current : Expr := .term (.app .current (.operand 0))
 abbrev value : Expr := .term (.operand 1)
 
-/-- `100 + (2100 if cold(this, key)) + (19900 if original(key) = 0 ∧ current(key) = 0 ∧
-value ≠ 0) + (2800 if original(key) ≠ 0 ∧ original(key) = current(key) ∧ current(key) ≠ value)`,
-the price of SSTORE at Fusaka. -/
-def sstoreExpr : Expr :=
-  .add (.add (.add (.num 100) (.ite (.num 2100) (.term (.app2 .coldSlot .this (.operand 0)))))
-      (.ite (.num 19900) (.and (.and (.eq original (.num 0)) (.eq current (.num 0)))
-        (.ne value (.num 0)))))
-    (.ite (.num 2800) (.and (.and (.ne original (.num 0)) (.eq original current))
-      (.ne current value)))
+/-- `original(key) = 0 ∧ current(key) = 0 ∧ value ≠ 0`: from Istanbul, the write fills a slot that
+the transaction found empty. -/
+abbrev fillsSlot : Expr :=
+  .and (.and (.eq original (.num 0)) (.eq current (.num 0))) (.ne value (.num 0))
 
-/-- `5000 + (2600 if cold(address)) + (25000 if dead(address) ∧ balance(this) ≠ 0)`, the price of
-SELFDESTRUCT at Fusaka. -/
-def selfdestructExpr : Expr :=
-  .add (.add (.num 5000) (.ite (.num 2600) (.term (.app .cold (.operand 0)))))
-    (.ite (.num 25000) (.and (.term (.app .dead (.operand 0)))
-      (.ne (.term (.app .balance .this)) (.num 0))))
+/-- `original(key) ≠ 0 ∧ original(key) = current(key) ∧ current(key) ≠ value`: from Istanbul, the
+write is the first that changes a slot with a value. -/
+abbrev changesSlot : Expr :=
+  .and (.and (.ne original (.num 0)) (.eq original current)) (.ne current value)
 
-/-- `100 + (2500 if cold(address)) + 3 × ⌈size / 32⌉ + mem(destOffset, size)`, the price of
-EXTCODECOPY at Fusaka. -/
-def extcodecopyExpr : Expr :=
-  .add (.add accountAccess (.mul (.num 3) (.divCeil (.term (.operand 3)) (.num 32))))
+/-- The price of SSTORE at `fork`.
+
+Before Istanbul, `5000 + (15000 if current(key) = 0 ∧ value ≠ 0)`. From Istanbul, EIP-2200 prices
+the write by the value that the transaction found too, and from Berlin a cold slot costs more. -/
+def sstoreExpr (fork : Fork) : Expr :=
+  if .berlin ≤ fork then
+    .add (.add (.add (.num 100) (.ite (.num 2100) (.term (.app2 .coldSlot .this (.operand 0)))))
+      (.ite (.num 19900) fillsSlot)) (.ite (.num 2800) changesSlot)
+  else if .istanbul ≤ fork then
+    .add (.add (.num 800) (.ite (.num 19200) fillsSlot)) (.ite (.num 4200) changesSlot)
+  else .add (.num 5000) (.ite (.num 15000) (.and (.eq current (.num 0)) (.ne value (.num 0))))
+
+/-- The price of SELFDESTRUCT at `fork`.
+
+Nothing at first. From Tangerine Whistle, 5000, and 25000 for a beneficiary with no account; from
+Spurious Dragon, for a dead beneficiary that gets ether. From Berlin, a cold one costs 2600. -/
+def selfdestructExpr (fork : Fork) : Expr :=
+  if .spuriousDragon ≤ fork then
+    .add (if .berlin ≤ fork then
+        .add (.num 5000) (.ite (.num 2600) (.term (.app .cold (.operand 0)))) else .num 5000)
+      (.ite (.num 25000) (.and (.term (.app .dead (.operand 0)))
+        (.ne (.term (.app .balance .this)) (.num 0))))
+  else if .tangerineWhistle ≤ fork then
+    .add (.num 5000) (.ite (.num 25000) (.not (.term (.app .present (.operand 0)))))
+  else .num 0
+
+/-- `3 × ⌈size / 32⌉ + mem(destOffset, size)` on top of the price of an access to the account, the
+price of EXTCODECOPY at `fork`. -/
+def extcodecopyExpr (fork : Fork) : Expr :=
+  .add (.add (accountPrice fork (externalBaseCost fork))
+      (.mul (.num 3) (.divCeil (.term (.operand 3)) (.num 32))))
     (.mem [(.term (.operand 1), .term (.operand 3))])
 
-/-- `gasleft ≤ 2300 ∨ static`: SSTORE's own error condition, the stipend check of EIP-2200 and
-the static check of EIP-214. -/
-def sstoreCond : Expr := .or (.le (.term .gasleft) (.num 2300)) (.term .static)
+/-- SSTORE's own error condition: `static`, the check of EIP-214, and from Istanbul
+`gasleft ≤ 2300 ∨ static`, with the stipend check of EIP-2200. -/
+def sstoreCond (fork : Fork) : Expr :=
+  if .istanbul ≤ fork then .or (.le (.term .gasleft) (.num 2300)) (.term .static)
+  else .term .static
 
 /-- `static`: SELFDESTRUCT's own error condition, the static check of EIP-214. -/
 def selfdestructCond : Expr := .term .static
@@ -167,25 +210,25 @@ def selfdestructCond : Expr := .term .static
 end StateCosts
 
 open StateCosts in
-/-- The gas cost of an opcode that reads an account or storage, at Fusaka. -/
-def stateCost : Op → Option Expr
-  | .balance | .extcodesize | .extcodehash => some accountAccess
-  | .extcodecopy => some extcodecopyExpr
-  | .sload => some slotAccess
-  | .sstore => some sstoreExpr
-  | .selfdestruct => some selfdestructExpr
+/-- The gas cost at `fork` of an opcode that reads an account or storage. -/
+def stateCost (fork : Fork) : Op → Option Expr
+  | .balance => some (accountPrice fork (balanceCost fork))
+  | .extcodesize => some (accountPrice fork (externalBaseCost fork))
+  | .extcodehash => some (accountPrice fork (extcodehashCost fork))
+  | .extcodecopy => some (extcodecopyExpr fork)
+  | .sload => some (slotPrice fork)
+  | .sstore => some (sstoreExpr fork)
+  | .selfdestruct => some (selfdestructExpr fork)
   | _ => none
 
 open StateCosts in
-/-- The gas that an opcode that reads an account or storage needs to go on, its gas cost, and its
-own error condition, at Fusaka. -/
-def stateHalt : Op → Option (Expr × Expr)
-  | .balance | .extcodesize | .extcodehash => some (accountAccess, .num 0)
-  | .extcodecopy => some (extcodecopyExpr, .num 0)
-  | .sload => some (slotAccess, .num 0)
-  | .sstore => some (sstoreExpr, sstoreCond)
-  | .selfdestruct => some (selfdestructExpr, selfdestructCond)
-  | _ => none
+/-- The gas that an opcode that reads an account or storage needs at `fork` to go on, its gas
+cost, and its own error condition. -/
+def stateHalt (fork : Fork) (op : Op) : Option (Expr × Expr) :=
+  (stateCost fork op).map fun need => (need, match op with
+    | .sstore => sstoreCond fork
+    | .selfdestruct => selfdestructCond
+    | _ => .num 0)
 
 /-- The least and greatest gas at `gasFork` of each opcode of `stateCost`, and none for the other
 opcodes. EXTCODECOPY grows with the size it copies, so it has no useful greatest gas. -/
@@ -218,23 +261,34 @@ def callRanges (kind : CallKind) : List (Expr × Expr) :=
   let i := if kind.sendsValue then 3 else 2
   [(opd i, opd (i + 1)), (opd (i + 2), opd (i + 3))]
 
-/-- What a call of kind `kind` charges before it can go on: its formula without `used` and without
-the stipend that its callee gets back. -/
-def callNeed (kind : CallKind) : Expr :=
+/-- What a call of kind `kind` pays at `fork` besides the gas of its callee: the access, the value,
+the account that CALL may create, the access to a delegate from Pectra, and memory. -/
+def callPrice (fork : Fork) (kind : CallKind) : Expr :=
   let nz : Expr := .ne (opd 2) (.num 0)
-  let base : Expr := .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+  let base : Expr := if .berlin ≤ fork then
+    .add (.num 100) (.ite (.num 2500) (.term (.app .cold addressT)))
+    else .num (callBaseCost fork false)
   let base : Expr := if kind.sendsValue then .add base (.ite (.num 9000) nz) else base
+  -- Before Spurious Dragon, a call to an absent account pays for it even when it sends no value.
   let base : Expr := if kind = .call then
-    .add base (.ite (.num 25000) (.and nz (.term (.app .dead addressT)))) else base
+    .add base (.ite (.num 25000) (if .spuriousDragon ≤ fork then
+      .and nz (.term (.app .dead addressT)) else .not (.term (.app .present addressT)))) else base
   let delegated : Expr := .term (.app .delegated addressT)
-  let base : Expr := .add (.add base (.ite (.num 100) delegated))
-    (.ite (.num 2500) (.and (.and delegated (.term (.app .cold (.app .delegate addressT))))
-      (.ne (.term (.app .delegate addressT)) (.term addressT))))
+  let base : Expr := if .pectra ≤ fork then
+    .add (.add base (.ite (.num 100) delegated))
+      (.ite (.num 2500) (.and (.and delegated (.term (.app .cold (.app .delegate addressT))))
+        (.ne (.term (.app .delegate addressT)) (.term addressT)))) else base
   .add base (.mem (callRanges kind))
 
-/-- The cost of a call of kind `kind` at Fusaka. -/
-def callExpr (kind : CallKind) : Expr :=
-  let total : Expr := .add (callNeed kind) (.term .used)
+/-- What a call of kind `kind` charges at `fork` before it can go on: its price, and before
+Tangerine Whistle all the gas that it asks for, which EIP-150 then caps by the gas left. -/
+def callNeed (fork : Fork) (kind : CallKind) : Expr :=
+  if .tangerineWhistle ≤ fork then callPrice fork kind else .add (callPrice fork kind) (opd 0)
+
+/-- The cost of a call of kind `kind` at `fork`: its price and what its callee used, without the
+stipend that the callee gets. -/
+def callExpr (fork : Fork) (kind : CallKind) : Expr :=
+  let total : Expr := .add (callPrice fork kind) (.term .used)
   if kind.sendsValue then .sub total (.ite (.num 2300) (.ne (opd 2) (.num 0))) else total
 
 /-- The kind of call of an opcode. -/
@@ -245,15 +299,18 @@ def callKind : Op → Option CallKind
   | .staticcall => some .staticcall
   | _ => none
 
-/-- What a creation charges before it can go on: its formula without `used`. -/
-def createNeed (create2 : Bool) : Expr :=
+/-- What a creation charges at `fork` before it can go on: its formula without `used`. The words of
+init code cost 2 each from Shapella. -/
+def createNeed (fork : Fork) (create2 : Bool) : Expr :=
   let words : Expr := .divCeil (opd 2) (.num 32)
-  let base : Expr := .add (.num 32000) (.mul (.num 2) words)
+  let base : Expr := .num 32000
+  let base : Expr := if .shapella ≤ fork then .add base (.mul (.num 2) words) else base
   let base : Expr := if create2 then .add base (.mul (.num 6) words) else base
   .add base (.mem [(opd 1, opd 2)])
 
-/-- The cost of CREATE, or of CREATE2 when `create2` holds, at Fusaka. -/
-def createExpr (create2 : Bool) : Expr := .add (createNeed create2) (.term .used)
+/-- The cost at `fork` of CREATE, or of CREATE2 when `create2` holds. -/
+def createExpr (fork : Fork) (create2 : Bool) : Expr :=
+  .add (createNeed fork create2) (.term .used)
 
 /-- Whether an opcode is CREATE2, for the two creations. -/
 def createKind : Op → Option Bool
@@ -265,31 +322,33 @@ def createKind : Op → Option Bool
 def callCond (kind : CallKind) : Expr :=
   if kind = .call then .and (.term .static) (.ne (opd 2) (.num 0)) else .num 0
 
-/-- The error condition of a creation: init code over EIP-3860's limit, or a static frame. -/
-def createCond : Expr := .or (.lt (.num 49152) (opd 2)) (.term .static)
+/-- The error condition of a creation at `fork`: a static frame, or from Shapella init code over
+EIP-3860's limit. -/
+def createCond (fork : Fork) : Expr :=
+  if .shapella ≤ fork then .or (.lt (.num 49152) (opd 2)) (.term .static) else .term .static
 
 end Calls
 
 open Calls in
-/-- The gas cost of a call or a creation at Fusaka, or none for another opcode. -/
-def callCost : Op → Option Expr
-  | .call => some (callExpr .call)
-  | .callcode => some (callExpr .callcode)
-  | .delegatecall => some (callExpr .delegatecall)
-  | .staticcall => some (callExpr .staticcall)
-  | .create => some (createExpr false)
-  | .create2 => some (createExpr true)
+/-- The gas cost of a call or a creation at `fork`, or none for another opcode. -/
+def callCost (fork : Fork) : Op → Option Expr
+  | .call => some (callExpr fork .call)
+  | .callcode => some (callExpr fork .callcode)
+  | .delegatecall => some (callExpr fork .delegatecall)
+  | .staticcall => some (callExpr fork .staticcall)
+  | .create => some (createExpr fork false)
+  | .create2 => some (createExpr fork true)
   | _ => none
 
 open Calls in
-/-- What a call or a creation needs to go on, and its own error condition, at Fusaka. -/
-def callHalt : Op → Option (Expr × Expr)
-  | .call => some (callNeed .call, callCond .call)
-  | .callcode => some (callNeed .callcode, callCond .callcode)
-  | .delegatecall => some (callNeed .delegatecall, callCond .delegatecall)
-  | .staticcall => some (callNeed .staticcall, callCond .staticcall)
-  | .create => some (createNeed false, createCond)
-  | .create2 => some (createNeed true, createCond)
+/-- What a call or a creation needs to go on, and its own error condition, at `fork`. -/
+def callHalt (fork : Fork) : Op → Option (Expr × Expr)
+  | .call => some (callNeed fork .call, callCond .call)
+  | .callcode => some (callNeed fork .callcode, callCond .callcode)
+  | .delegatecall => some (callNeed fork .delegatecall, callCond .delegatecall)
+  | .staticcall => some (callNeed fork .staticcall, callCond .staticcall)
+  | .create => some (createNeed fork false, createCond fork)
+  | .create2 => some (createNeed fork true, createCond fork)
   | _ => none
 
 /-- The least and greatest gas at `gasFork` of each call and creation, not counting the gas of the
@@ -302,16 +361,21 @@ def callRange : Op → Option (Nat × Option Nat)
 
 /-! ## Combined tables -/
 
-/-- The gas formula of an opcode, from the first group that has one. -/
-def gasCost (op : Op) : Option Expr :=
-  (fixedCost op).orElse fun _ => (memoryCost op).orElse fun _ =>
-    (stateCost op).orElse fun _ => callCost op
+/-- The gas formula of an opcode at `fork`, from the first group that has one, or none when the fork
+lacks the opcode or is not covered. -/
+def gasCost (fork : Fork) (op : Op) : Option Expr :=
+  if Priced fork op then
+    (fixedCost fork op).orElse fun _ => (memoryCost op).orElse fun _ =>
+      (stateCost fork op).orElse fun _ => callCost fork op
+  else none
 
-/-- The gas an opcode needs to go on, and its own error condition, from the first group that has
-them. -/
-def gasHalt (op : Op) : Option (Expr × Expr) :=
-  (fixedHalt op).orElse fun _ => (memoryHalt op).orElse fun _ =>
-    (stateHalt op).orElse fun _ => callHalt op
+/-- The gas an opcode needs at `fork` to go on, and its own error condition, from the first group
+that has them, or none as for `gasCost`. -/
+def gasHalt (fork : Fork) (op : Op) : Option (Expr × Expr) :=
+  if Priced fork op then
+    (fixedHalt fork op).orElse fun _ => (memoryHalt op).orElse fun _ =>
+      (stateHalt fork op).orElse fun _ => callHalt fork op
+  else none
 
 /-- The least and greatest gas of an opcode, from the first group that has them. -/
 def gasRange (op : Op) : Option (Nat × Option Nat) :=

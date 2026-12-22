@@ -10,10 +10,42 @@ opcode pays its cost. Every proof of an instruction that runs no child ends with
 
 namespace EvmComputer.Gas
 
-open EthLib.Base (Fork U256 bind_ok_iff)
+open EthLib.Base (Fork U256 Address bind_ok_iff)
 open EthLib.Execution.Evm
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
+
+/-- The fork is before Glamsterdam, so it charges no state gas and checks no price before a read. -/
+class Early (fork : Fork) : Prop where
+  lt : fork < .glamsterdam
+
+instance : Early .fusaka := ⟨by decide⟩
+
+instance : Early gasFork := ⟨by decide⟩
+
+theorem not_glamsterdam [Early fork] : ¬fork ≥ .glamsterdam := Nat.not_le.mpr Early.lt
+
+/-- A byte decodes at a fork only to an opcode that the fork has. -/
+theorem since_of_ofByte {byte : UInt8} {op : Op} (h : Op.ofByte fork byte = some op) :
+    op.since ≤ fork := by
+  simp only [Op.ofByte, Option.filter_eq_some_iff, decide_eq_true_eq] at h
+  exact h.2
+
+/-- A fork is from every fork that an earlier bound names. -/
+theorem from_earlier {a b : Fork} (h : b ≤ fork) (hab : a ≤ b := by decide) : a ≤ fork :=
+  Nat.le_trans hab h
+
+/-- Closes `instruction fork op = some _` from `since : op.since ≤ fork`, for one opcode `op`: a
+group that adds the opcode at a fork gives its instruction from that fork on. PREVRANDAO has two
+instructions, and takes instead whether the fork is from Paris. -/
+macro "instruction_from " since:ident : tactic => `(tactic|
+  first
+  | rfl
+  | (try simp only [Op.since] at $since:ident
+     simp only [instruction, stackOnlyStep, controlFlowStep, memoryDataStep, returnOpStep,
+       environmentStep, accountStep, storageStep, transientStorageStep, $since:ident, ↓reduceIte,
+       ↓reduceDIte]
+     rfl))
 
 /-- A charge of the `Nat` meter takes the amount from the gas left. -/
 theorem charge_nat {gas after amount : Nat} (h : GasMeter.charge gas amount = .ok after) :
@@ -81,6 +113,22 @@ theorem chargeGas_gas {evm after : Evm fork Meter} {n : Nat}
 theorem chargeGas_nat {evm after : Evm fork Nat} {n : Nat}
     (h : chargeGas evm n = .ok after) : (after.gas : Int) = evm.gas - n :=
   charge_nat (chargeGas_gas h)
+
+/-! ## Accesses to accounts -/
+
+/-- Whether an access to an account is cold: never before Berlin. -/
+abbrev coldAccount (evm : Evm fork Meter) (a : Address) : Bool :=
+  decide (.berlin ≤ fork ∧ a ∉ evm.substate.accessedAddresses)
+
+/-- The substate after an access to an account, which joins the accessed set from Berlin. -/
+abbrev accessedAccount (evm : Evm fork Meter) (a : Address) : Substate :=
+  if .berlin ≤ fork then
+    { evm.substate with accessedAddresses := evm.substate.accessedAddresses.insert a }
+  else evm.substate
+
+theorem accessAddress_eq (evm : Evm fork Meter) (a : Address) :
+    accessAddress evm a = (coldAccount evm a, { evm with substate := accessedAccount evm a }) := by
+  by_cases h : .berlin ≤ fork <;> simp [accessAddress, coldAccount, accessedAccount, h]
 
 /-! ## Instructions that pay one price -/
 

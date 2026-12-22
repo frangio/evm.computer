@@ -38,6 +38,7 @@ def fnOf (id : List Char) : Option Fn :=
   else if id = "delegate".toList then some .delegate
   else if id = "cold".toList then some .cold
   else if id = "dead".toList then some .dead
+  else if id = "exists".toList then some .present
   else if id = "delegated".toList then some .delegated
   else if id = "jumpdest".toList then some .jumpdest
   else none
@@ -796,11 +797,12 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
     have h12 := hne "static" (by simp [reserved])
     have h13 := hne "gasleft" (by simp [reserved])
     have h14 := hne "returndatasize" (by simp [reserved])
-    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
+    have h15 := hne "exists" (by simp [reserved])
+    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
     refine ⟨1, fun m hm => ?_⟩
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
     rw [htext]
-    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
+    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
       String.ofList_toList,
       List.Nodup.idxOf_getElem hn.1 i hi, hi]
   | .this, _, rest, hr => ⟨1, fun m hm => by

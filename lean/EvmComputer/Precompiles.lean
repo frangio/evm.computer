@@ -14,15 +14,18 @@ The addresses and forks of `EvmComputer.Precompiles.Data` are EthLib's (`address
 A formula reads numbers from the call data, not from the stack: its operand `i` is the `i`th
 number that `read` takes from the call data, each with a name in `inputs`. The readers use
 EthLib's own readers of the call data, such as `Modexp.parseLengths`, so that a name says which
-part of the call data it is. `PriceIs` says that at `gasFork` EthLib's price of every call data is
+part of the call data it is. `PriceIs` says that at a fork EthLib's price of every call data is
 the formula's value on the numbers that `read` takes from it, and `gasCost_priceIs` proves it of
-each formula.
+each formula at every fork that has the precompile.
 -/
 
 namespace EvmComputer.Precompiles
 
+open EthLib.Base (Fork)
 open EthLib.Execution.Evm.Precompiles
 open Gas (Expr Env)
+
+variable {fork : Fork}
 
 /-- The addresses are EthLib's. -/
 theorem addresses_eq : addresses = ADDRESSES := rfl
@@ -81,19 +84,18 @@ def envOf (xs : List Nat) : Env
 
 /-! ## What a formula means -/
 
-/-- At `gasFork`, the fork has a precompile at `address`, and for every call data EthLib's price
-of the call is the value of `e` on the numbers that `read address` takes from the call data. -/
-def PriceIs (address : Nat) (e : Expr) : Prop :=
-  isPrecompile Gas.gasFork address = true ∧
-    ∀ data, (price Gas.gasFork address data).map (fun n : Nat => (n : Int)) =
+/-- The fork has a precompile at `address`, and for every call data EthLib's price of the call at
+the fork is the value of `e` on the numbers that `read address` takes from the call data. -/
+def PriceIs (fork : Fork) (address : Nat) (e : Expr) : Prop :=
+  isPrecompile fork address = true ∧
+    ∀ data, (price fork address data).map (fun n : Nat => (n : Int)) =
       some (e.eval (envOf (read address data)))
 
 /-- `⌈n / 32⌉` is EthLib's count of words. -/
 theorem wordCount_eq (n : Nat) :
     ((EthLib.Execution.Evm.wordCount n : Nat) : Int) = -(-(n : Int) / ((32 : Nat) : Int)) := by
-  simp only [EthLib.Execution.Evm.wordCount, EthLib.Execution.Evm.ceil32,
-    EthLib.Execution.Evm.WORD_BYTES]
-  by_cases h : n % 32 = 0 <;> simp only [h, ↓reduceIte] <;> omega
+  simp only [EthLib.Execution.Evm.wordCount, Nat.ceilDiv, EthLib.Execution.Evm.WORD_BYTES]
+  omega
 
 /-- `base + perWord × ⌈size / 32⌉` is EthLib's price per word. -/
 theorem wordExpr_eval (base perWord n : Nat) :
@@ -111,23 +113,34 @@ theorem pairExpr_eval (base perPair pair n : Nat) :
   push_cast
   rfl
 
-theorem fusaka_ge : EthLib.Base.Fork.fusaka ≥ .fusaka := Nat.le_refl _
+theorem modexpLength_eval (b e m h : Nat) :
+    modexpLength.eval (envOf [b, e, m, h]) = ((max b m : Nat) : Int) := by
+  simp only [modexpLength, Expr.eval, envOf, List.getD_cons_zero, List.getD_cons_succ]
+  omega
 
-theorem complexityExpr_eval (b e m h : Nat) :
-    complexityExpr.eval (envOf [b, e, m, h]) = ((Modexp.complexity .fusaka b m : Nat) : Int) := by
-  simp only [complexityExpr, Expr.eval, envOf, List.getD_cons_zero, List.getD_cons_succ,
-    Gas.ofBool, Modexp.complexity, fusaka_ge, ↓reduceIte]
-  rw [show max (b : Int) m = ((max b m : Nat) : Int) by omega]
-  generalize max b m = M
-  have hw : -(-(M : Int) / ((8 : Nat) : Int)) = (((M + 8 - 1) / 8 : Nat) : Int) := by omega
+/-- `⌈x / 8⌉` is EthLib's count of 8-byte words. -/
+theorem modexpWords_eval (b e m h : Nat) :
+    (Expr.divCeil modexpLength (.num 8)).eval (envOf [b, e, m, h]) =
+      (((max b m).ceilDiv Modexp.WORD_BYTES : Nat) : Int) := by
+  rw [Expr.eval, modexpLength_eval]
+  simp only [Expr.eval, Nat.ceilDiv, Modexp.WORD_BYTES]
+  omega
+
+theorem complexityExpr_eval (hf : .fusaka ≤ fork) (b e m h : Nat) :
+    complexityExpr.eval (envOf [b, e, m, h]) = ((Modexp.complexity fork b m : Nat) : Int) := by
+  simp only [complexityExpr, Expr.eval, modexpLength_eval, Gas.ofBool, Modexp.complexity,
+    ge_iff_le, hf, ↓reduceIte]
+  have hw := modexpWords_eval b e m h
+  simp only [Expr.eval, modexpLength_eval] at hw
   rw [hw]
-  simp only [Modexp.WORD_BYTES]
+  generalize max b m = M
   by_cases hM : 32 < M
   · simp only [show M > Modexp.SMALL_LENGTH_BYTES from hM, ↓reduceIte]
     have hlt : ((32 : Nat) : Int) < (M : Int) := by exact_mod_cast hM
-    have h5 : 5 ≤ (M + 8 - 1) / 8 := by omega
+    have h5 : 5 ≤ M.ceilDiv Modexp.WORD_BYTES := by
+      simp only [Nat.ceilDiv, Modexp.WORD_BYTES]; omega
     simp only [hlt, decide_true, ↓reduceIte]
-    generalize (M + 8 - 1) / 8 = W at h5 ⊢
+    generalize M.ceilDiv Modexp.WORD_BYTES = W at h5 ⊢
     -- Above 32 bytes there are at least 5 words, so twice their square is above 16.
     have h16 : 16 ≤ 2 * W * W :=
       Nat.le_trans (by decide : 16 ≤ 2 * 5 * 5) (Nat.mul_le_mul (Nat.mul_le_mul_left 2 h5) h5)
@@ -141,23 +154,68 @@ theorem complexityExpr_eval (b e m h : Nat) :
       ↓reduceIte, Modexp.MIN_COMPLEXITY]
     omega
 
+theorem firstComplexityExpr_eval (hf : ¬.berlin ≤ fork) (b e m h : Nat) :
+    firstComplexityExpr.eval (envOf [b, e, m, h]) =
+      ((Modexp.complexity fork b m : Nat) : Int) := by
+  have hf' : ¬.fusaka ≤ fork := fun h => hf (Nat.le_trans (by decide) h)
+  simp only [firstComplexityExpr, Expr.eval, modexpLength_eval, Gas.ofBool, Modexp.complexity,
+    ge_iff_le, hf, hf', ↓reduceIte]
+  generalize max b m = M
+  rw [show (M : Int) * M = ((M ^ 2 : Nat) : Int) by rw [Nat.pow_two]; push_cast; rfl]
+  generalize M ^ 2 = S
+  by_cases h1 : M ≤ 64
+  · have : ¬(1024 : Int) < M := by omega
+    have : ¬(64 : Int) < M := by omega
+    have : (M : Int) ≤ 64 := by omega
+    simp [*]
+  · by_cases h2 : M ≤ 1024
+    · have : ¬(1024 : Int) < M := by omega
+      have : (64 : Int) < M := by omega
+      have : ¬(M : Int) ≤ 64 := by omega
+      have : (M : Int) ≤ 1024 := by omega
+      simp [*]
+      omega
+    · have : (1024 : Int) < M := by omega
+      have : ¬(M : Int) ≤ 64 := by omega
+      have : ¬(M : Int) ≤ 1024 := by omega
+      simp [*]
+      omega
+
 theorem iterationsExpr_eval (b e m h : Nat) :
-    iterationsExpr.eval (envOf [b, e, m, h]) = ((Modexp.iterations .fusaka e h : Nat) : Int) := by
+    (iterationsExpr (if .fusaka ≤ fork then 16 else 8)).eval (envOf [b, e, m, h]) =
+      ((Modexp.iterations fork e h : Nat) : Int) := by
   simp only [iterationsExpr, Expr.eval, envOf, List.getD_cons_zero, List.getD_cons_succ,
-    Modexp.iterations, fusaka_ge, ↓reduceIte, Int.toNat_natCast, Nat.log2_eq_log_two,
+    Modexp.iterations, ge_iff_le, Int.toNat_natCast, Nat.log2_eq_log_two,
     Modexp.ITERATIONS_PER_EXTRA_EXPONENT_BYTE, Modexp.EXPONENT_HEAD_BYTES]
   generalize Nat.log 2 h = L
-  by_cases he : e ≤ 32 <;> simp only [he, ↓reduceIte] <;> omega
+  by_cases hf : .fusaka ≤ fork <;> by_cases he : e ≤ 32 <;>
+    simp only [hf, he, ↓reduceIte] <;> omega
 
-/-- MODEXP's formula is EthLib's price at Fusaka. -/
+/-- MODEXP's formula at a fork is EthLib's price there. -/
 theorem modexpExpr_eval (b e m h : Nat) :
-    modexpExpr.eval (envOf [b, e, m, h]) = ((Modexp.gasCost .fusaka b m e h : Nat) : Int) := by
-  rw [modexpExpr, Expr.eval, Expr.eval, Expr.eval, complexityExpr_eval, iterationsExpr_eval]
-  simp only [Modexp.gasCost, fusaka_ge, ↓reduceIte, Modexp.MIN_GAS]
-  rw [show ((Modexp.complexity .fusaka b m : Int) * Modexp.iterations .fusaka e h) =
-    ((Modexp.complexity .fusaka b m * Modexp.iterations .fusaka e h : Nat) : Int) by norm_cast]
-  generalize Modexp.complexity .fusaka b m * Modexp.iterations .fusaka e h = c
-  omega
+    (modexpExpr fork).eval (envOf [b, e, m, h]) =
+      ((Modexp.gasCost fork b m e h : Nat) : Int) := by
+  have hi := iterationsExpr_eval (fork := fork) b e m h
+  by_cases hf : .fusaka ≤ fork
+  · simp only [hf, ↓reduceIte] at hi
+    simp only [modexpExpr, hf, ↓reduceIte, Expr.eval, complexityExpr_eval hf, hi, Modexp.gasCost,
+      ge_iff_le, Modexp.MIN_GAS]
+    rw [← Int.natCast_mul]
+    omega
+  · simp only [hf, ↓reduceIte] at hi
+    by_cases hb : .berlin ≤ fork
+    · have hw := modexpWords_eval b e m h
+      simp only [modexpExpr, hf, hb, ↓reduceIte]
+      rw [Expr.eval, Expr.eval, Expr.eval, Expr.eval, Expr.eval, Expr.eval, hw, hi]
+      simp only [Expr.eval, Modexp.gasCost, Modexp.complexity, ge_iff_le, hf, hb, ↓reduceIte,
+        Nat.pow_two]
+      rw [← Int.natCast_mul, ← Int.natCast_mul]
+      omega
+    · simp only [modexpExpr, hf, hb, ↓reduceIte]
+      rw [Expr.eval, Expr.eval, Expr.eval, firstComplexityExpr_eval hb, hi]
+      simp only [Expr.eval, Modexp.gasCost, ge_iff_le, hf, hb, ↓reduceIte]
+      rw [← Int.natCast_mul]
+      omega
 
 /-- BLAKE2F's formula is EthLib's price. -/
 theorem blake2fExpr_eval (data : ByteArray) :
@@ -170,14 +228,29 @@ theorem blake2fExpr_eval (data : ByteArray) :
   · rw [EthLib.Base.exactBytes?_of_size_ne h]
     simp [show ¬ (data.size : Int) = 213 by omega]
 
-/-- Each formula is EthLib's price at `gasFork`. -/
+/-- A fork has the precompile of a formula. -/
+theorem isPrecompile_of_gasCost {address : Nat} {e : Expr} (h : gasCost fork address = some e) :
+    isPrecompile fork address = true := by
+  unfold gasCost at h
+  split at h
+  · rename_i hs
+    unfold isPrecompile
+    rw [← since_eq]
+    cases hf : since address <;> simp_all
+  · cases h
+
+/-- Each formula is EthLib's price at its fork. -/
 theorem gasCost_priceIs {address : Nat} {e : Expr} (ha : address ∈ ADDRESSES)
-    (h : gasCost address = some e) : PriceIs address e := by
+    (h : gasCost fork address = some e) : PriceIs fork address e := by
+  have hp := isPrecompile_of_gasCost h
+  refine ⟨hp, fun data => ?_⟩
+  unfold gasCost at h
+  split at h
+  case isFalse => cases h
   simp only [ADDRESSES, List.mem_cons, List.not_mem_nil, or_false] at ha
   rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl <;>
-    simp only [gasCost, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    refine (fun hp => ⟨hp, fun data => ?_⟩) (by decide) <;>
+    simp only [priceExpr, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
     simp only [price, hp, read, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.map_some,
       Option.some.injEq]
   -- ECRECOVER
@@ -192,10 +265,8 @@ theorem gasCost_priceIs {address : Nat} {e : Expr} (ha : address ∈ ADDRESSES)
   · rfl
   · rfl
   -- ECPAIRING
-  · rw [pairExpr_eval]
-    simp only [AltBn128.ecpairingGas, show Gas.gasFork ≥ EthLib.Base.Fork.istanbul by decide,
-      ↓reduceIte]
-    congr 1; omega
+  · simp only [AltBn128.ecpairingGas, ge_iff_le]
+    split <;> rw [pairExpr_eval] <;> congr 1 <;> omega
   -- BLAKE2F
   · rw [blake2fExpr_eval]
   -- POINT_EVALUATION, BLS12_G1ADD and BLS12_G2ADD
