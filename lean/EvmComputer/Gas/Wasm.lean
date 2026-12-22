@@ -79,7 +79,7 @@ theorem Expr.induction_mem {P : Expr → Prop}
     (mul : ∀ a b, P a → P b → P (.mul a b))
     (divFloor : ∀ a b, P a → P b → P (.divFloor a b))
     (divCeil : ∀ a b, P a → P b → P (.divCeil a b))
-    (log256 : ∀ a, P a → P (.log256 a))
+    (log256 : ∀ a, P a → P (.log256 a)) (log2 : ∀ a, P a → P (.log2 a))
     (max : ∀ a b, P a → P b → P (.max a b)) (ite : ∀ a b, P a → P b → P (.ite a b))
     (eq : ∀ a b, P a → P b → P (.eq a b)) (ne : ∀ a b, P a → P b → P (.ne a b))
     (lt : ∀ a b, P a → P b → P (.lt a b)) (le : ∀ a b, P a → P b → P (.le a b))
@@ -97,6 +97,7 @@ theorem Expr.induction_mem {P : Expr → Prop}
   | divFloor a b ha hb => exact divFloor a b ha hb
   | divCeil a b ha hb => exact divCeil a b ha hb
   | log256 a ha => exact log256 a ha
+  | log2 a ha => exact log2 a ha
   | max a b ha hb => exact max a b ha hb
   | ite a b ha hb => exact ite a b ha hb
   | eq a b ha hb => exact eq a b ha hb
@@ -185,6 +186,7 @@ def fitsAlg (addr : Nat → Bool) (env : Env) : Alg (Option Nat) where
   divCeil a b := bind2 a b fun x y =>
     if y = 0 then none else some (x / y + natOfBool (x % y ≠ 0))
   log256 a := a.bind fun x => some (Nat.clog 256 x)
+  log2 a := a.bind fun x => some (Nat.log 2 x)
   max a b := bind2 a b fun x y => some (Max.max x y)
   ite a c := bind2 a c fun x y => some (if y ≠ 0 then x else 0)
   eq ea eb a b := match Expr.addressPair addr ea eb with
@@ -253,6 +255,12 @@ theorem Expr.fits_lt {addr : Nat → Bool} {env : Env} {e : Expr} {v : Nat}
     have : Nat.clog 256 x ≤ 8 :=
       Nat.clog_le_of_le_pow (Nat.le_trans (Nat.le_of_lt (ha hx)) hpow)
     exact Nat.lt_of_le_of_lt this h8
+  | log2 a ha =>
+    dsimp only [Expr.fits, Expr.fold, fitsAlg] at h
+    rw [Option.bind_eq_some_iff] at h
+    obtain ⟨x, hx, h⟩ := h
+    cases h
+    exact Nat.lt_of_le_of_lt (Nat.log_le_self 2 x) (ha hx)
   | not a ha =>
     dsimp only [Expr.fits, Expr.fold, fitsAlg] at h
     rw [Option.bind_eq_some_iff] at h
@@ -339,6 +347,12 @@ theorem Expr.eval_of_fits {addr : Nat → Bool} {env : Env} {e : Expr} {v : Nat}
     simp only [Expr.eval, ha hx, hb hy]
     exact neg_ediv_neg x y ‹_›
   | log256 a ha =>
+    dsimp only [Expr.fits, Expr.fold, fitsAlg] at h
+    rw [Option.bind_eq_some_iff] at h
+    obtain ⟨x, hx, h⟩ := h
+    cases h
+    simp only [Expr.eval, ha hx, Int.toNat_natCast]
+  | log2 a ha =>
     dsimp only [Expr.fits, Expr.fold, fitsAlg] at h
     rw [Option.bind_eq_some_iff] at h
     obtain ⟨x, hx, h⟩ := h
@@ -780,6 +794,31 @@ theorem tail_log256 (F : Frame α) (hn : F.params.length = n) (a : Nat) (x y : V
       toNat_of_lt (by omega), toNat_of_lt (by omega)]
     simp
 
+theorem tail_log2 (F : Frame α) (hn : F.params.length = n) (a : Nat) (x y : Value)
+    (s : List Value) (ha : a < 2 ^ 63) :
+    Outcome F x y (nat64 a :: s) (log2Tail n) s (some (Nat.log 2 a)) := by
+  refine ⟨_, _, fun k => ⟨_, .cons (step_setX hn) (.cons Step.constI64 (.cons (step_getX hn)
+    (.cons Step.clzI64 (.cons Step.subI64 (.cons Step.constI64 (.cons (step_getX hn)
+    (.cons Step.constI64 (.cons (Step.neI64 rfl) (.cons (Step.select rfl) (fin ?_))))))))))⟩⟩
+  by_cases h : a = 0
+  · subst h; simp
+  · have hu := (ofNat_eq_zero_iff ha).not.2 h
+    simp only [hu, ne_eq, not_false_eq_true, ite_true, nat64]
+    have hlog := log2_eq_clz (UInt64.ofNat a) hu
+    rw [toNat_of_limit ha] at hlog
+    rw [hlog]
+    have hc : Wasm.clz64 64 (UInt64.ofNat a) ≤ 63 := by
+      rw [clz64_eq, toNat_of_limit ha]
+      have := Nat.size_pos.2 (Nat.pos_of_ne_zero h)
+      omega
+    generalize Wasm.clz64 64 (UInt64.ofNat a) = c at hc ⊢
+    simp only [show ¬ (1 : UInt32) = 0 by decide, not_false_eq_true, ite_true, Value.i64.injEq]
+    have hc' : UInt64.ofNat c ≤ 63 := by
+      rw [UInt64.le_iff_toNat_le, toNat_of_lt (by omega)]; simp; omega
+    rw [← UInt64.toNat_inj, UInt64.toNat_sub_of_le _ _ hc', toNat_of_lt (by omega),
+      toNat_of_lt (by omega)]
+    simp
+
 end
 
 
@@ -901,6 +940,19 @@ theorem good_log256 {a : Expr} (ha : Good addr ix n env a) : Good addr ix n env 
     obtain ⟨x2, y2, rt⟩ := tail_log256 F hn va x1 y1 s (Expr.fits_lt hfa)
     exact ⟨x2, y2, ra.trans rt⟩
 
+theorem good_log2 {a : Expr} (ha : Good addr ix n env a) : Good addr ix n env (.log2 a) := by
+  intro α F hn hav x y s
+  have oa := ha α F hn hav x y s
+  show Outcome F x y s (compileCode addr ix n a ++ log2Tail n) s
+    ((a.fits addr env).bind fun x => some (Nat.log 2 x))
+  cases hfa : a.fits addr env with
+  | none => rw [hfa] at oa; exact Traps.append oa _
+  | some va =>
+    rw [hfa] at oa
+    obtain ⟨x1, y1, ra⟩ := oa
+    obtain ⟨x2, y2, rt⟩ := tail_log2 F hn va x1 y1 s (Expr.fits_lt hfa)
+    exact ⟨x2, y2, ra.trans rt⟩
+
 theorem good_not {a : Expr} (ha : Good addr ix n env a) : Good addr ix n env (.not a) := by
   intro α F hn hav x y s
   have oa := ha α F hn hav x y s
@@ -964,6 +1016,7 @@ theorem good (e : Expr) : Good addr ix n env e := by
   | num v => exact good_num v
   | term t => exact good_term t
   | log256 a ha => exact good_log256 ha
+  | log2 a ha => exact good_log2 ha
   | mem ranges h => exact good_mem h
   | eq a b ha hb =>
     exact good_cmp false (cmp := fun u w => decide (u = w)) (fun _ _ => rfl)

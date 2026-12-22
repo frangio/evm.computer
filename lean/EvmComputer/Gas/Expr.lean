@@ -27,6 +27,7 @@ def Expr.eval (env : Env) : Expr → Int
   | .divFloor a b => a.eval env / b.eval env
   | .divCeil a b => -(-a.eval env / b.eval env)
   | .log256 a => Nat.clog 256 (a.eval env).toNat
+  | .log2 a => Nat.log 2 (a.eval env).toNat
   | .max a b => Max.max (a.eval env) (b.eval env)
   | .ite a c => if c.eval env ≠ 0 then a.eval env else 0
   | .eq a b => ofBool (a.eval env = b.eval env)

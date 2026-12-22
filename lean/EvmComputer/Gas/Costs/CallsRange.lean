@@ -43,7 +43,7 @@ private def exprNoUsed : Expr → Bool
   | .term t => termNoUsed t
   | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
   | .eq a b | .ne a b | .lt a b | .le a b | .and a b | .or a b => exprNoUsed a && exprNoUsed b
-  | .log256 a | .not a => exprNoUsed a
+  | .log256 a | .log2 a | .not a => exprNoUsed a
   | .mem rs => rangesNoUsed rs
 
 private def rangesNoUsed : List (Expr × Expr) → Bool
@@ -73,7 +73,7 @@ private theorem eval_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : N
   | .and a b, h | .or a b, h => by
     simp only [exprNoUsed, Bool.and_eq_true] at h
     simp only [Expr.eval, eval_noUsed addr evm u a h.1, eval_noUsed addr evm u b h.2]
-  | .log256 a, h | .not a, h => by
+  | .log256 a, h | .log2 a, h | .not a, h => by
     simp only [Expr.eval, eval_noUsed addr evm u a h]
   | .mem rs, h => by
     have hmw := memWords_noUsed addr evm u rs h ((envOf addr evm u .msize : Int) / 32)

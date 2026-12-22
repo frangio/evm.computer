@@ -31,6 +31,7 @@ structure Alg (β : Type) where
   divFloor : β → β → β
   divCeil : β → β → β
   log256 : β → β
+  log2 : β → β
   max : β → β → β
   ite : β → β → β
   eq : Expr → Expr → β → β → β
@@ -64,6 +65,7 @@ def Expr.fold {β : Type} (A : Alg β) : Expr → β
   | .divFloor a b => A.divFloor (a.fold A) (b.fold A)
   | .divCeil a b => A.divCeil (a.fold A) (b.fold A)
   | .log256 a => A.log256 (a.fold A)
+  | .log2 a => A.log2 (a.fold A)
   | .max a b => A.max (a.fold A) (b.fold A)
   | .ite a c => A.ite (a.fold A) (c.fold A)
   | .eq a b => A.eq a b (a.fold A) (b.fold A)
@@ -126,6 +128,10 @@ def divCeilTail : Program :=
 def log256Tail : Program :=
   [.localSet n, .constI64 71, .localGet n, .constI64 1, .subI64, .clzI64, .subI64, .constI64 8,
     .divUI64, .constI64 0, .localGet n, .constI64 0, .neI64, .select]
+/-- `63 − clz(x)` when `x ≠ 0`, and 0 when `x = 0`. -/
+def log2Tail : Program :=
+  [.localSet n, .constI64 63, .localGet n, .clzI64, .subI64, .constI64 0, .localGet n,
+    .constI64 0, .neI64, .select]
 def maxTail : Program :=
   saveXY n ++ ([.localGet n, .localGet (n + 1), .localGet n, .localGet (n + 1), .gtUI64, .select] : Program)
 def iteTail : Program :=
@@ -167,6 +173,7 @@ def compileAlg (addr : Nat → Bool) (ix : Input → Nat) : Alg Program where
   divFloor a b := a ++ b ++ divFloorTail
   divCeil a b := a ++ b ++ divCeilTail n
   log256 a := a ++ log256Tail n
+  log2 a := a ++ log2Tail n
   max a b := a ++ b ++ maxTail n
   ite a c := a ++ c ++ iteTail n
   eq ea eb a b := cmpCode addr ix false ea eb a b

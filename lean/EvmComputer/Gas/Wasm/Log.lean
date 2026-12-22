@@ -3,10 +3,11 @@ import Mathlib.Data.Nat.Size
 import Interpreter.Wasm.Semantics
 
 /-!
-# `⌈log256(a)⌉` in WebAssembly
+# `⌈log256(a)⌉` and `⌊log2(a)⌋` in WebAssembly
 
 The compiled code computes `⌈log256(a)⌉` of a nonzero 64-bit `a` as `(71 − clz(a − 1)) / 8`:
 `a − 1` has `64 − clz(a − 1)` significant bits, and `⌈log256(a)⌉` is the bytes that hold them.
+It computes `⌊log2(a)⌋` as `63 − clz(a)`, the index of the highest of `a`'s `64 − clz(a)` bits.
 `clz64 64` is Talos's `i64.clz`.
 -/
 
@@ -83,5 +84,15 @@ theorem clog256_eq_clz (a : UInt64) (h : a ≠ 0) :
   have e : 71 - (64 - (a.toNat - 1).size) = (a.toNat - 1).size + 7 := by omega
   rw [e]
   exact Nat.le_antisymm ((key _).2 (Nat.le_refl _)) ((key _).1 (Nat.le_refl _))
+
+/-- `⌊log2(a)⌋` of a nonzero 64-bit number, as the compiled code computes it. -/
+theorem log2_eq_clz (a : UInt64) (h : a ≠ 0) : Nat.log 2 a.toNat = 63 - Wasm.clz64 64 a := by
+  have hpos : a.toNat ≠ 0 := fun h' => h (UInt64.toNat_inj.1 (by simpa using h'))
+  have hs : a.toNat.size ≤ 64 := Nat.size_le.2 a.toNat_lt
+  have h1 : 1 ≤ a.toNat.size := Nat.size_pos.2 (Nat.pos_of_ne_zero hpos)
+  rw [clz64_eq, show 63 - (64 - a.toNat.size) = a.toNat.size - 1 by omega]
+  refine Nat.log_eq_of_pow_le_of_lt_pow (Nat.lt_size.1 (by omega)) ?_
+  rw [show a.toNat.size - 1 + 1 = a.toNat.size by omega]
+  exact Nat.lt_size_self _
 
 end EvmComputer.Gas

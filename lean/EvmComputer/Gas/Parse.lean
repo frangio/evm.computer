@@ -85,11 +85,19 @@ def atom : Nat → List Char → Option (Expr × List Char)
         some (.num (Nat.ofDigitChars 10 (span (c :: s)).1 0), (span (c :: s)).2)
       else none
     else if c = '⌊' then
-      (e0 n s).bind fun (a, s1) =>
-      (eat " / ".toList s1).bind fun s2 =>
-      (e0 n s2).bind fun (b, s3) =>
-      (eat "⌋".toList s3).bind fun s4 =>
-      some (.divFloor a b, s4)
+      let floor :=
+        (e0 n s).bind fun (a, s1) =>
+        (eat " / ".toList s1).bind fun s2 =>
+        (e0 n s2).bind fun (b, s3) =>
+        (eat "⌋".toList s3).bind fun s4 =>
+        some (.divFloor a b, s4)
+      match floor with
+      | some r => some r
+      | none =>
+        (eat "log2(".toList s).bind fun s1 =>
+        (e0 n s1).bind fun (a, s2) =>
+        (eat ")⌋".toList s2).bind fun s3 =>
+        some (.log2 a, s3)
     else if c = '⌈' then
       let ceil :=
         (e0 n s).bind fun (a, s1) =>
@@ -687,6 +695,46 @@ theorem rt5_log256 (hl : "log256" ∉ names) {a : Expr} (ha : RT0 names a) :
   rw [this]
   simp [atom, eat, e0_log256 hl, hNa k hk]
 
+/-- No expression starts with `log2(`, as `log2` is not an operand name. -/
+theorem e0_log2 (hl : "log2" ∉ names) (k : Nat) (s : List Char) :
+    e0 names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+  have hs : String.ofList ['l', 'o', 'g', '2'] = "log2" := by
+    rw [← String.ofList_toList (s := "log2")]
+    simp
+  have ht : ∀ k, term names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+    intro k
+    cases k with
+    | zero => rfl
+    | succ k =>
+      simp [term, span, fnOf, hs, List.idxOf_eq_length hl]
+  have ha : ∀ k, atom names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+    intro k
+    cases k with
+    | zero => rfl
+    | succ k => simp [atom, span, ht]
+  have h3 : ∀ k, e4 names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e4, ha]
+  have h2 : ∀ k, e3 names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e3, h3]
+  have h1 : ∀ k, e2 names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e2, h2]
+  have h0 : ∀ k, e1 names k ('l' :: 'o' :: 'g' :: '2' :: '(' :: s) = none := by
+    intro k; cases k <;> simp [e1, h1]
+  cases k <;> simp [e0, h0]
+
+theorem rt5_log2 (hl : "log2" ∉ names) {a : Expr} (ha : RT0 names a) :
+    RT5 names (.log2 a) := by
+  intro rest hr
+  obtain ⟨Na, hNa⟩ := ha (')' :: '⌋' :: rest) (s0_of (by decide) (by decide))
+  simp only [P_zero] at hNa
+  refine ⟨Na + 1, fun n hn => ?_⟩
+  obtain ⟨k, rfl, hk⟩ := succ_of_ge hn
+  have : P names 5 (.log2 a) ++ rest =
+      '⌊' :: 'l' :: 'o' :: 'g' :: '2' :: '(' :: ((a.text names).toList ++ ')' :: '⌋' :: rest) := by
+    simp [P, paren, Expr.prec, Expr.text]
+  rw [this]
+  simp [atom, eat, e0_log2 hl, hNa k hk]
+
 theorem rt5_num (n : Nat) : RT5 names (.num n) := by
   intro rest hr
   refine ⟨1, fun m hm => ?_⟩
@@ -970,6 +1018,10 @@ theorem good (hn : NamesOk names) :
       simp only [Expr.WellFormed] at hw; simp at hs
       have hl : "log256" ∉ names := fun h => (hn.2 _ h).2 (by simp [reserved])
       exact good_of_rt5 rfl (rt5_log256 hl (ih a (by omega) hw).rt0)
+    | log2 a =>
+      simp only [Expr.WellFormed] at hw; simp at hs
+      have hl : "log2" ∉ names := fun h => (hn.2 _ h).2 (by simp [reserved])
+      exact good_of_rt5 rfl (rt5_log2 hl (ih a (by omega) hw).rt0)
     | max a b =>
       simp only [Expr.WellFormed] at hw; simp at hs
       exact good_of_rt5 rfl (rt5_max (ih a (by omega) hw.1).rt0 (ih b (by omega) hw.2).rt0)

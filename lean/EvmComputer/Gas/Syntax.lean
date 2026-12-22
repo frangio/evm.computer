@@ -4,7 +4,7 @@
 Gas costs are expressions in a small arithmetic language:
 
 ```text
-e ::= c | t | e + e | e − e | e × e | ⌊e / e⌋ | ⌈e / e⌉ | ⌈log256(e)⌉ | max(e, e)
+e ::= c | t | e + e | e − e | e × e | ⌊e / e⌋ | ⌈e / e⌉ | ⌈log256(e)⌉ | ⌊log2(e)⌋ | max(e, e)
     | (e if e) | e = e | e ≠ e | e < e | e ≤ e | e ∧ e | e ∨ e | ¬e | mem(e, e; …)
 t ::= name | this | msize | childgas | static | gasleft | returndatasize | f(t) | cold(t, t)
 ```
@@ -110,6 +110,8 @@ inductive Expr where
   | divCeil (a b : Expr)
   /-- `⌈log256(a)⌉`. -/
   | log256 (a : Expr)
+  /-- `⌊log2(a)⌋`, the index of the highest set bit of `a`, and 0 when `a` is 0. -/
+  | log2 (a : Expr)
   | max (a b : Expr)
   /-- `(a if c)`: `a` when `c` is not 0, and 0 otherwise. -/
   | ite (a c : Expr)
@@ -188,7 +190,7 @@ def Expr.atoms (addr : Nat → Bool) : Expr → List Input
     | none => a.atoms addr ++ b.atoms addr
   | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
   | .lt a b | .le a b | .and a b | .or a b => a.atoms addr ++ b.atoms addr
-  | .log256 a | .not a => a.atoms addr
+  | .log256 a | .log2 a | .not a => a.atoms addr
   | .mem ranges => .term .msize :: Expr.rangeAtoms addr ranges
 
 /-- The inputs that the ranges of a `mem` read. -/
@@ -211,7 +213,7 @@ def IsName (s : String) : Prop :=
 
 /-- Words of the language, which no operand may be named. -/
 def reserved : List String :=
-  ["this", "msize", "childgas", "max", "mem", "if", "log256", "balance", "original", "current",
+  ["this", "msize", "childgas", "max", "mem", "if", "log256", "log2", "balance", "original", "current",
     "delegate", "cold", "dead", "delegated", "jumpdest", "static", "gasleft", "returndatasize"]
 
 /-- Operand names that the printer can use: distinct names that are not words of the language. -/
@@ -262,6 +264,7 @@ def Expr.text (names : List String) : Expr → String
   | .divFloor a b => "⌊" ++ a.text names ++ " / " ++ b.text names ++ "⌋"
   | .divCeil a b => "⌈" ++ a.text names ++ " / " ++ b.text names ++ "⌉"
   | .log256 a => "⌈log256(" ++ a.text names ++ ")⌉"
+  | .log2 a => "⌊log2(" ++ a.text names ++ ")⌋"
   | .max a b => "max(" ++ a.text names ++ ", " ++ b.text names ++ ")"
   | .ite a c => "(" ++ a.text names ++ " if " ++ c.text names ++ ")"
   | .eq a b => paren 3 a (a.text names) ++ " = " ++ paren 3 b (b.text names)
@@ -298,7 +301,7 @@ def Expr.WellFormed (arity : Nat) : Expr → Prop
   | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
   | .eq a b | .ne a b | .lt a b | .le a b | .and a b | .or a b =>
     a.WellFormed arity ∧ b.WellFormed arity
-  | .log256 a | .not a => a.WellFormed arity
+  | .log256 a | .log2 a | .not a => a.WellFormed arity
   | .mem ranges => ranges ≠ [] ∧ Expr.RangesWellFormed arity ranges
 
 /-- Each range of a `mem` is well formed. -/
