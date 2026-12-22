@@ -1,0 +1,29 @@
+/* Component styles are CSS modules outside any layer, so they always override these. */
+@layer reset, theme, base;
+
+@import './reset.css' layer(reset);
+@import './theme.css' layer(theme);
+
+@font-face {
+  font-family: 'Paper Mono';
+  font-weight: 100 800;
+  src: url(/fonts/PaperMono.woff2);
+}
+
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Paper Mono', monospace;
+    font-feature-settings: 'ss02', 'ss03', 'zero';
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}

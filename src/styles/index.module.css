@@ -1,0 +1,51 @@
+.page {
+  --header-height: clamp(5.5rem, 9.6vw, 8rem);
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  width: min(100% - 2.5rem, 62.5rem);
+  margin-inline: auto;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: var(--header-height);
+  font-size: calc(var(--header-height) / 4);
+  font-weight: 620;
+  letter-spacing: -0.03em;
+  line-height: 1;
+
+  & span {
+    flex: 1;
+    height: 0.09em;
+    background: currentColor;
+    /* Center the line on the lowercase letters. */
+    translate: 0 0.08em;
+  }
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem 3rem;
+}
+.details {
+  padding-bottom: 1.25rem;
+}
+/* Side by side, the list and the details scroll separately. */
+@media (width > 740px) {
+  .page {
+    height: 100dvh;
+  }
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+  .details {
+    /* Start at the top of the page, with the card padded down to below the header, so that it
+       scrolls over the header. */
+    margin-top: calc(-1 * var(--header-height));
+    padding-top: var(--header-height);
+    overflow: auto;
+    scrollbar-width: none;
+    z-index: 1;
+  }
+}

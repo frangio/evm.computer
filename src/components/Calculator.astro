@@ -1,0 +1,23 @@
+---
+import surface from '../styles/surface.module.css'
+import styles from './Calculator.module.css'
+
+const { name, inputs } = Astro.props
+---
+
+<form class={styles.calculator} data-function={name}>
+  {inputs.map(({ name, fact }) =>
+    fact ? (
+      <label class={styles.fact}>
+        <input type="checkbox" />
+        {name}
+      </label>
+    ) : (
+      <label class={styles.number}>
+        {name}
+        <input class={surface.field} inputmode="numeric" value="0" autocomplete="off" spellcheck="false" />
+      </label>
+    ),
+  )}
+  <output>…</output>
+</form>

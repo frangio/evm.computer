@@ -1,8 +1,10 @@
 ---
-import '../style.css'
-import '../theme.css'
+import '../styles/global.css'
 import instructions from '../../data/instructions.json'
-import { fromInstructions, readCatalog, sidebarGroups } from '../catalog.js'
+import { fromInstructions, readCatalog } from '../catalog.js'
+import Instruction from '../components/Instruction.astro'
+import Sidebar from '../components/Sidebar.astro'
+import styles from '../styles/index.module.css'
 import wabt from 'wabt'
 
 const opcodes = readCatalog(fromInstructions(instructions))
@@ -20,143 +22,14 @@ const gasWasm = instructions.gas?.wat
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>EVM Instruction Reference</title>
   </head>
-  <body>
+  <body class={styles.page}>
     <header>
-      <h1>
-        evm<span></span>computer
-      </h1>
+      <h1 class={styles.heading}>evm<span></span>computer</h1>
     </header>
-    <main>
-      <aside>
-        <label>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="10" cy="10" r="7" />
-            <path d="M15 15l6 6" />
-          </svg>
-          <input
-            type="search"
-            placeholder=""
-            aria-label="Search opcodes"
-            aria-keyshortcuts="/"
-            autocomplete="off"
-          />
-          <kbd>/</kbd>
-        </label>
-        <nav aria-label="Opcodes">
-          {sidebarGroups(opcodes).map(({ family, items }) => (
-            <div class:list={{ family: items.length > 1 }}>
-              {items.length > 1 && (
-                <button aria-label={`${family} variants`} aria-expanded="false" aria-controls={family}>
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M5.5 3l5 5-5 5" />
-                  </svg>
-                </button>
-              )}
-              <div id={family ?? undefined}>
-                {items.map((op) => (
-                  <a
-                    href={`#${op.name}`}
-                    aria-current={op === initial ? 'true' : undefined}
-                    tabindex={op === initial ? 0 : -1}
-                  >
-                    <b>{op.code}</b>
-                    <span>{family ?? op.name}{family && <span class="variant">{op.name.slice(family.length)}</span>}</span>
-                  </a>
-                ))}
-              </div>
-            </div>
-          ))}
-          <p hidden>No matching opcodes.</p>
-        </nav>
-      </aside>
-      <section aria-live="polite">
-        {opcodes.map((op) => (
-          <article id={`details-${op.name}`} hidden={op !== initial}>
-            <h2 style={`font-size:min(36px,${125 / (op.name.length + 3.4)}cqw)`}>
-              {op.name}
-              <b>{op.code}</b>
-            </h2>
-            <dl>
-              <div>
-                <dt>Stack</dt>
-                <dd class="stack">
-                  {!op.stack ? (
-                    <span class="none">Depends on the immediate byte</span>
-                  ) : op.stack.before.length + op.stack.after.length === 0 ? (
-                    <span class="none">No stack effect</span>
-                  ) : (
-                    <span class="cells">
-                      <span></span>
-                      <span class="top">top</span>
-                      {[['pops', op.stack.before], ['pushes', op.stack.after]]
-                        .filter(([, words]) => words.length > 0)
-                        .map(([label, words]) => (
-                          <>
-                            <span class="label">{label}</span>
-                            <span class="words">
-                              {words.map((word) => <span>{word}</span>)}
-                              <span class="rest" title="The rest of the stack">…</span>
-                            </span>
-                          </>
-                        ))}
-                    </span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>Gas cost</dt>
-                <dd class="gas">
-                  {op.gas}
-                </dd>
-              </div>
-              {op.gasRange && String(op.gasRange.max) !== op.gas && (
-                <div>
-                  <dt>Gas range</dt>
-                  <dd>
-                    {op.gasRange.min === op.gasRange.max
-                      ? op.gasRange.min
-                      : `${op.gasRange.min} – ${op.gasRange.max ?? 'unbounded'}`}
-                  </dd>
-                </div>
-              )}
-              {op.halts && op.halts.when !== '0' && (
-                <div>
-                  <dt>Halts when</dt>
-                  <dd class="halts">{op.halts.when}</dd>
-                </div>
-              )}
-              <div>
-                <dt>Calculate</dt>
-                <dd>
-                  {op.calculator ? (
-                    <form class="calculator" data-function={op.name}>
-                      {op.calculator.inputs.map(({ name, fact }) =>
-                        fact ? (
-                          <label class="fact">
-                            <input type="checkbox" />
-                            {name}
-                          </label>
-                        ) : (
-                          <label>
-                            {name}
-                            <input inputmode="numeric" value="0" autocomplete="off" spellcheck="false" />
-                          </label>
-                        ),
-                      )}
-                      <output>…</output>
-                    </form>
-                  ) : (
-                    <span class="unavailable">Not available until the gas formula is known</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>Introduced</dt>
-                <dd>{op.fork}</dd>
-              </div>
-            </dl>
-          </article>
-        ))}
+    <main class={styles.layout}>
+      <Sidebar opcodes={opcodes} initial={initial} />
+      <section class={styles.details} aria-live="polite">
+        {opcodes.map((op) => <Instruction op={op} hidden={op !== initial} />)}
       </section>
     </main>
     {gasWasm && <script type="application/octet-stream" id="gas-wasm" set:text={gasWasm} />}

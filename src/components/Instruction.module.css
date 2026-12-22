@@ -1,0 +1,68 @@
+.instruction {
+  container-type: inline-size;
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+}
+.title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1ch;
+  /* The longest names fit on one line with the code. */
+  font-size: clamp(1.5rem, 9cqi, 2.25rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+.code {
+  color: var(--muted);
+  font-weight: 400;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1rem 8cqi;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-md);
+
+  & > div {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
+  & dt,
+  & .none {
+    color: var(--muted);
+    font-weight: 450;
+  }
+  & dd {
+    font-weight: 500;
+    overflow-wrap: break-word;
+  }
+  /* Narrow cards put each label above its value. */
+  @container (width < 24rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A slice of the stack as a row of cells, from the top to the unchanged rest. */
+.words {
+  display: flex;
+  flex-wrap: wrap;
+  /* Neighboring cells share a border. */
+  padding: 0 0 1px 1px;
+  font-size: var(--text-sm);
+  list-style: none;
+
+  & li {
+    margin: 0 0 -1px -1px;
+    padding: 1px 0.5rem;
+    border: 1px solid var(--rule);
+  }
+  & .rest {
+    border-style: dashed;
+    color: var(--muted);
+    font-weight: 450;
+  }
+}

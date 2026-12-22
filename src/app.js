@@ -7,7 +7,7 @@ const initial = nav.querySelector('[aria-current]')
 let selected = initial
 
 function select(link) {
-  const toggle = link.closest('.family')?.querySelector('button')
+  const toggle = link.closest('[data-family]')?.querySelector('button')
   if (toggle) toggle.ariaExpanded = 'true'
   selected.removeAttribute('aria-current')
   selected.tabIndex = -1
@@ -30,10 +30,10 @@ let pointer = null
 let hovered = null
 let hoveredToggle = null
 function trackRow(target) {
-  const toggle = target?.closest('.family button')
+  const toggle = target?.closest('nav button')
   if (toggle !== hoveredToggle) {
-    hoveredToggle?.classList.remove('hovered')
-    toggle?.classList.add('hovered')
+    hoveredToggle?.removeAttribute('data-hovered')
+    toggle?.setAttribute('data-hovered', '')
     hoveredToggle = toggle
   }
   let row = target?.closest('nav a')
@@ -42,8 +42,8 @@ function trackRow(target) {
     row = toggle.ariaExpanded === 'false' && group.contains(selected) ? selected : group.firstElementChild
   }
   if (row === hovered) return
-  hovered?.classList.remove('hovered')
-  row?.classList.add('hovered')
+  hovered?.removeAttribute('data-hovered')
+  row?.setAttribute('data-hovered', '')
   hovered = row
 }
 
@@ -81,7 +81,7 @@ for (const link of rows) {
 
 function showRows(q) {
   trackRow()
-  nav.classList.toggle('filtering', !!q)
+  nav.toggleAttribute('data-filtering', !!q)
   const code = q.replace(/^0X/, '')
   matches = rows.filter((link) => {
     link.hidden = !link.hash.slice(1).includes(q) && !link.firstElementChild.textContent.startsWith(code)
@@ -108,7 +108,7 @@ function followHash() {
 }
 window.onhashchange = followHash
 document.onkeydown = (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('.calculator')) return
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('form')) return
   if (event.key === '/') {
     event.preventDefault()
     search.select()
@@ -137,7 +137,7 @@ const wasm = document.getElementById('gas-wasm')
 if (wasm) {
   const bytes = Uint8Array.from(atob(wasm.textContent.trim()), (c) => c.charCodeAt(0))
   WebAssembly.instantiate(bytes).then(({ instance }) => {
-    for (const form of document.querySelectorAll('.calculator')) {
+    for (const form of document.querySelectorAll('form')) {
       const run = instance.exports[form.dataset.function]
       const output = form.querySelector('output')
       const update = () => {

@@ -1,0 +1,158 @@
+.sidebar {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.search {
+  /* Keep the focus ring above the rows that scroll under it. */
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 2.5rem;
+  padding-inline: 0.8rem;
+  color: var(--muted);
+  font-size: var(--text-md);
+
+  & svg {
+    flex: none;
+    width: 1.1em;
+    stroke-width: 1.8;
+  }
+  & input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    outline: none;
+  }
+  & kbd {
+    width: 1.55em;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    font-family: inherit;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-align: center;
+  }
+  &:focus-within kbd,
+  & input:not(:placeholder-shown) + kbd {
+    display: none;
+  }
+  @media (width <= 740px) {
+    & kbd {
+      display: none;
+    }
+  }
+}
+.list {
+  --row-height: 2.25rem;
+  overflow: auto;
+  padding-block: 1rem 2.5rem;
+  scrollbar-width: none;
+
+  @media (width <= 740px) {
+    height: 36dvh;
+    padding-bottom: 0;
+  }
+}
+.group {
+  position: relative;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 1.4ch;
+  height: var(--row-height);
+  padding-inline: 0.8rem;
+  border-radius: var(--radius);
+  color: inherit;
+  font-size: var(--text-md);
+  font-weight: 450;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+
+  &[hidden] {
+    display: none;
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+  &[data-hovered] {
+    background: var(--hover);
+    font-weight: 500;
+  }
+  &[aria-current] {
+    background: var(--selection);
+    color: var(--selection-text);
+    font-weight: 650;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([aria-current]) {
+      transition: 150ms ease-out;
+      transition-property: background-color, font-weight;
+    }
+  }
+}
+.code {
+  color: var(--muted);
+  font-weight: 400;
+
+  [aria-current] > & {
+    color: inherit;
+    font-weight: 500;
+  }
+}
+.toggle {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: grid;
+  place-items: center;
+  width: var(--row-height);
+  height: var(--row-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  outline: none;
+
+  & svg {
+    width: 1.5rem;
+    padding: 0.3125rem;
+    border-radius: 50%;
+    stroke-width: 1.6;
+  }
+  &[aria-expanded='true'] svg {
+    rotate: 90deg;
+  }
+  &:is([data-hovered], :focus-visible) svg {
+    background: var(--toggle-fill);
+    color: var(--ink);
+  }
+  &:focus-visible svg {
+    outline: 2px solid var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & svg {
+      transition: 150ms ease-out;
+      transition-property: background-color, color;
+    }
+  }
+}
+/* Searching lists every match, so families have nothing to collapse. */
+.list[data-filtering] .toggle {
+  display: none;
+}
+/* A collapsed family is one row named after it: the selected variant, or else the first. */
+.list:not([data-filtering]) .toggle[aria-expanded='false'] + div {
+  & .variant,
+  &:has([aria-current]) .row:not([aria-current]),
+  &:not(:has([aria-current])) .row:not(:first-child) {
+    display: none;
+  }
+}

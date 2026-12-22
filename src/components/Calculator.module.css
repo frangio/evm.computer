@@ -1,0 +1,41 @@
+.calculator {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 0.75rem;
+
+  & > * {
+    grid-column: 1 / -1;
+  }
+  & label {
+    color: var(--muted);
+    font-weight: 450;
+    overflow-wrap: anywhere;
+  }
+}
+.number {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+
+  & input {
+    width: min(14ch, 100%);
+    padding: 0.2em 0.5em;
+    color: var(--ink);
+
+    &[aria-invalid='true'] {
+      border-color: var(--invalid);
+    }
+  }
+}
+.fact {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  & input {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    accent-color: var(--accent);
+  }
+}

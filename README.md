@@ -44,9 +44,11 @@ without installing Astro. The build also rejects duplicate codes and names.
   them, each with its text and whether it is a yes/no fact. The function, named after the
   instruction, is in the WAT module at `gas.wat` of `data/instructions.json`.
 
-Astro renders the list and details in `src/pages/index.astro`. The browser script handles
+Astro renders the list and details from `src/components/`. The browser script `src/app.js` handles
 navigation and filtering. CSS follows the system color scheme and defaults to light.
-Palette values live in `src/theme.css`.
+Palette values live in `src/styles/theme.css`. `src/styles/global.css` puts the reset
+([Josh Comeau's](https://www.joshwcomeau.com/css/custom-css-reset/)), theme and base styles in
+cascade layers. Component styles are CSS modules outside any layer, so they override those.
 
 ## Instruction data from EthLib
 
@@ -84,19 +86,3 @@ for calls and creations, where it leaves out the gas the child uses.
 
 Only the JSON printing is unproved. To move to a newer EthLib, change the commit in the
 lakefile, run `lake update` in `lean/`, and rerun `npm run data`.
-
-## Lime formula
-
-The `/lime/` demo uses [`lime(shade)`](src/lime.js) to approximate the published
-[Harmony Lime swatches](https://github.com/evilmartians/harmony/blob/main/source.json).
-It returns a CSS `oklch()` color from white (0) to black (1000). For the mirrored
-shade, use `lime(1000 - shade)`. The correction term `d` peaks near shade 53.
-Its coefficients fit Harmony 50 without moving the white or black endpoints.
-
-```text
-x = shade / 1000
-d = x²(1 − x)³⁶
-L = √(1 − x) × (1 + 0.16x(1 − 2x)) + 16.691d
-C = min(0.54(1 − L) − 4.16d, 0.222L)
-H = 106.667°
-```

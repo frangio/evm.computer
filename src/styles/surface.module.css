@@ -1,0 +1,11 @@
+.card,
+.field {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+/* A field is an input, or a label that wraps one with an icon. */
+.field:is(:focus-visible, :has(:focus-visible)) {
+  border-color: var(--focus-border);
+  outline: 2px solid var(--focus-outline);
+}

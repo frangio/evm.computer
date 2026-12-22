@@ -1,0 +1,56 @@
+---
+import { sidebarGroups } from '../catalog.js'
+import surface from '../styles/surface.module.css'
+import styles from './Sidebar.module.css'
+
+const { opcodes, initial } = Astro.props
+---
+
+<aside class={styles.sidebar}>
+  <label class:list={[surface.field, styles.search]}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="10" cy="10" r="7"></circle>
+      <path d="M15 15l6 6"></path>
+    </svg>
+    <input
+      type="search"
+      placeholder=" "
+      aria-label="Search opcodes"
+      aria-keyshortcuts="/"
+      autocomplete="off"
+    />
+    <kbd>/</kbd>
+  </label>
+  <nav class={styles.list} aria-label="Opcodes">
+    {sidebarGroups(opcodes).map(({ family, items }) => (
+      <div class={styles.group} data-family={items.length > 1 ? family : undefined}>
+        {items.length > 1 && (
+          <button
+            class={styles.toggle}
+            aria-label={`${family} variants`}
+            aria-expanded="false"
+            aria-controls={family}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M5.5 3l5 5-5 5" />
+            </svg>
+          </button>
+        )}
+        <div id={family ?? undefined}>
+          {items.map((op) => (
+            <a
+              class={styles.row}
+              href={`#${op.name}`}
+              aria-current={op === initial ? 'true' : undefined}
+              tabindex={op === initial ? 0 : -1}
+            >
+              <span class={styles.code}>{op.code}</span>
+              <span>{family ?? op.name}{family && <span class={styles.variant}>{op.name.slice(family.length)}</span>}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    ))}
+    <p hidden>No matching opcodes.</p>
+  </nav>
+</aside>

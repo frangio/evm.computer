@@ -1,0 +1,68 @@
+---
+import surface from '../styles/surface.module.css'
+import Calculator from './Calculator.astro'
+import styles from './Instruction.module.css'
+
+const { op, hidden } = Astro.props
+const { stack, gasRange, halts } = op
+const stackRows = [
+  { label: 'Pops', words: stack?.before ?? [] },
+  { label: 'Pushes', words: stack?.after ?? [] },
+].filter(({ words }) => words.length > 0)
+---
+
+<article id={`details-${op.name}`} class:list={[surface.card, styles.instruction]} hidden={hidden}>
+  <h2 class={styles.title}>
+    {op.name}
+    <span class={styles.code}>{op.code}</span>
+  </h2>
+  <dl class={styles.facts}>
+    {stackRows.map(({ label, words }) => (
+      <div>
+        <dt>{label}</dt>
+        <dd>
+          <ol class={styles.words}>
+            {words.map((word) => <li>{word}</li>)}
+            <li class={styles.rest} title="The rest of the stack">…</li>
+          </ol>
+        </dd>
+      </div>
+    ))}
+    {stackRows.length === 0 && (
+      <div>
+        <dt>Stack</dt>
+        <dd class={styles.none}>{stack ? 'No stack effect' : 'Depends on the immediate byte'}</dd>
+      </div>
+    )}
+    <div>
+      <dt>Gas cost</dt>
+      <dd>{op.gas}</dd>
+    </div>
+    {gasRange && String(gasRange.max) !== op.gas && (
+      <div>
+        <dt>Gas range</dt>
+        <dd>
+          {gasRange.min === gasRange.max ? gasRange.min : `${gasRange.min} – ${gasRange.max ?? 'unbounded'}`}
+        </dd>
+      </div>
+    )}
+    {halts && halts.when !== '0' && (
+      <div>
+        <dt>Halts when</dt>
+        <dd>{halts.when}</dd>
+      </div>
+    )}
+    <div>
+      <dt>Calculate</dt>
+      {op.calculator ? (
+        <dd><Calculator name={op.name} inputs={op.calculator.inputs} /></dd>
+      ) : (
+        <dd class={styles.none}>Not available until the gas formula is known</dd>
+      )}
+    </div>
+    <div>
+      <dt>Introduced</dt>
+      <dd>{op.fork}</dd>
+    </div>
+  </dl>
+</article>
