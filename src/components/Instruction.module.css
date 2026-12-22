@@ -66,3 +66,38 @@
     font-weight: 450;
   }
 }
+/* A precompile's fields: the size of each under its name, and a dashed group for repeats. */
+.words {
+  & small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 450;
+  }
+  & .group {
+    display: flex;
+    align-items: center;
+    padding: 0;
+    border-style: dashed;
+
+    & ol {
+      display: flex;
+      padding: 0 0 1px 1px;
+      list-style: none;
+    }
+    & li {
+      margin: -1px 0 -2px -2px;
+    }
+    & span {
+      padding: 0 0.5rem;
+      color: var(--muted);
+      font-weight: 450;
+    }
+  }
+}
+.note {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 450;
+}

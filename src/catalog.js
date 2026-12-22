@@ -21,12 +21,14 @@ export function fromInstructions({ instructions, precompiles = [] }) {
       ...(calculator ? { calculator } : {}),
       ...(halts ? { halts } : {}),
     })),
-    precompiles: precompiles.map(({ code, name, fork, gas, calculator }) => ({
+    precompiles: precompiles.map(({ code, name, fork, gas, calculator, callData, output }) => ({
       code,
       name,
       fork,
       gas,
       ...(calculator ? { calculator } : {}),
+      callData,
+      output,
     })),
   }
 }

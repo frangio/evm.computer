@@ -82,7 +82,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["code", "name", "fork", "gas"],
+        "required": ["code", "name", "fork", "gas", "callData", "output"],
         "properties": {
           "code": {
             "description": "The address in uppercase hex without 0x, at least two digits.",
@@ -95,7 +95,9 @@
             "description": "The text of the gas formula from lean/EvmComputer/Precompiles.lean, on numbers read from the call data, or ? when unknown.",
             "$ref": "#/definitions/text"
           },
-          "calculator": { "$ref": "#/properties/opcodes/items/properties/calculator" }
+          "calculator": { "$ref": "#/properties/opcodes/items/properties/calculator" },
+          "callData": { "description": "The fields of the call data.", "$ref": "#/definitions/layout" },
+          "output": { "description": "The fields of a successful call's output.", "$ref": "#/definitions/layout" }
         }
       }
     }
@@ -106,6 +108,30 @@
       "description": "Symbolic stack slice, top first. Omit the unchanged tail.",
       "type": "array",
       "items": { "$ref": "#/definitions/text" }
+    },
+    "layout": {
+      "description": "Fields in order, each sized in bytes or by the name of the number that sets it. When repeated, the fields are one group that repeats.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields", "repeated"],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "size"],
+            "properties": {
+              "name": { "$ref": "#/definitions/text" },
+              "size": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "$ref": "#/definitions/text" }] },
+              "note": { "$ref": "#/definitions/text" }
+            }
+          }
+        },
+        "repeated": { "type": "boolean" },
+        "note": { "$ref": "#/definitions/text" }
+      }
     }
   }
 }

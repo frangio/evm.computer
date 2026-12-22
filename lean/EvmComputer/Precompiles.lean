@@ -32,6 +32,29 @@ theorem since_eq (a : Nat) : since a = addedAt a := by
   unfold since addedAt
   split <;> first | rfl | (split <;> simp_all)
 
+open Bls12381 in
+/-- The fields of the call data and the output add up to EthLib's sizes: BLAKE2F's 213 bytes in
+and 64 out, POINT_EVALUATION's 192 bytes, P256VERIFY's 160 bytes in and its 32-byte answer, the
+digests of SHA256 and RIPEMD160, the encodings of BLS12-381 and the pairs of its precompiles, and
+MODEXP's three 32-byte lengths. -/
+theorem layout_bytes :
+    (callData 0x09).bytes = some Blake2f.INPUT_BYTES ∧
+    (output 0x09).bytes = some Blake2f.OUTPUT_BYTES ∧
+    (callData 0x0a).bytes = some PointEvaluation.INPUT_BYTES ∧
+    (callData 0x100).bytes = some P256Verify.INPUT_BYTES ∧
+    (output 0x100).bytes = some P256Verify.VALID.size ∧
+    (output 0x02).bytes = some Sha256.OUTPUT_BYTES ∧
+    (output 0x03).bytes = some Ripemd160.OUTPUT_BYTES ∧
+    blsFp.size = .bytes (PAD_BYTES + FP_BYTES) ∧
+    blsFp2.size = .bytes (2 * (PAD_BYTES + FP_BYTES)) ∧
+    blsG1.size = .bytes G1_BYTES ∧ blsG2.size = .bytes G2_BYTES ∧
+    (callData 0x0c).bytes = some LENGTH_PER_PAIR_G1 ∧
+    (callData 0x0e).bytes = some LENGTH_PER_PAIR_G2 ∧
+    (callData 0x0f).bytes = some LENGTH_PER_PAIRING_PAIR ∧
+    ((callData 0x05).fields.take 3).map (·.size) =
+      List.replicate 3 (.bytes Modexp.LENGTH_HEADER_BYTES) := by
+  decide +kernel
+
 /-- The number of rounds of a BLAKE2F call: EthLib's reading of the rounds field of a 213-byte
 input, and 0 for call data of another size, which BLAKE2F rejects before it charges. -/
 def blake2fRounds (data : ByteArray) : Nat :=

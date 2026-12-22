@@ -5,8 +5,9 @@ import EvmComputer.Gas.Syntax
 # Precompile data
 
 The precompiled contracts that the site shows: each one's address, the fork that adds it, its
-name, the names of the numbers its gas formula reads from the call data, and that formula at
-`gasFork`.
+name, the fields of its call data and output, the names of the numbers its gas formula reads
+from the call data, and that formula at `gasFork`. `layout_bytes` in `EvmComputer.Precompiles`
+checks the sizes of the fields against EthLib's.
 
 The addresses and forks are EthLib's (`addresses_eq` and `since_eq` in `EvmComputer.Precompiles`),
 written out here so that the exporter does not build EthLib's precompiles. That file also gives
@@ -62,6 +63,101 @@ def inputs : Nat → List String
   | 0x05 => ["baseLength", "exponentLength", "modulusLength", "exponentHead"]
   | 0x09 => ["size", "rounds"]
   | _ => ["size"]
+
+/-! ## Call data and output -/
+
+/-- The size of a field: a number of bytes, or the name of a number that sets it, such as
+MODEXP's `baseLength`, or `size` for the whole call data. -/
+inductive Size where
+  | bytes (n : Nat)
+  | named (name : String)
+  deriving DecidableEq
+
+/-- One field of the call data or the output, with what it holds when its name does not say. -/
+structure Field where
+  name : String
+  size : Size
+  note : String := ""
+  deriving DecidableEq
+
+/-- The fields of the call data or the output, in order. When `repeated`, the fields are one
+group that the call data repeats. `note` says what the fields do not, such as which sizes fail. -/
+structure Layout where
+  fields : List Field
+  repeated : Bool := false
+  note : String := ""
+  deriving DecidableEq
+
+/-- The bytes of the fields, once over, when each has a number of bytes. -/
+def Layout.bytes (l : Layout) : Option Nat :=
+  l.fields.foldr (fun f acc => match f.size, acc with
+    | .bytes n, some m => some (n + m)
+    | _, _ => none) (some 0)
+
+/-- A field of `n` bytes. -/
+def field (name : String) (n : Nat) (note := "") : Field := { name, size := .bytes n, note }
+
+/-- Fields of exactly as many bytes as the call data must have, else `otherwise` happens. -/
+def exactly (fields : List Field) (otherwise := "the call fails") : Layout :=
+  { fields, note := s!"Exactly {({ fields } : Layout).bytes.getD 0} bytes, or {otherwise}." }
+
+/-- Fields that a short call data fills with zero bytes. -/
+def padded (fields : List Field) : Layout := { fields, note := "Missing bytes read as zero." }
+
+/-- One group of fields that the call data repeats, with a note on the number of groups. -/
+def pairs (fields : List Field) (note : String) : Layout := { fields, repeated := true, note }
+
+/-- Points of BLS12-381 and its field elements, as EIP-2537 encodes them. -/
+def blsFp : Field := field "Fp" 64
+def blsFp2 : Field := field "Fp2" 128
+def blsG1 : Field := field "G1" 128
+def blsG2 : Field := field "G2" 256
+
+/-- The call data of the precompile at an address. -/
+def callData : Nat → Layout
+  | 0x01 => padded [field "hash" 32, field "v" 32 "27 or 28", field "r" 32, field "s" 32]
+  | 0x02 | 0x03 | 0x04 => { fields := [{ name := "data", size := .named "size" }] }
+  | 0x05 =>
+    { fields := [field "baseLength" 32, field "exponentLength" 32, field "modulusLength" 32,
+        { name := "base", size := .named "baseLength" },
+        { name := "exponent", size := .named "exponentLength" },
+        { name := "modulus", size := .named "modulusLength" }],
+      note := "Each field starts where the last ends. Missing bytes read as zero." }
+  | 0x06 => padded [field "x1" 32, field "y1" 32, field "x2" 32, field "y2" 32]
+  | 0x07 => padded [field "x" 32, field "y" 32, field "s" 32]
+  | 0x08 => pairs [field "G1" 64, field "G2" 128] "Whole pairs only, or the call fails."
+  | 0x09 => exactly [field "rounds" 4, field "h" 64, field "m" 128, field "t" 16,
+      field "f" 1 "1 or 0"]
+  | 0x0a => exactly [field "versionedHash" 32, field "z" 32, field "y" 32, field "commitment" 48,
+      field "proof" 48]
+  | 0x0b => exactly [blsG1, blsG1]
+  | 0x0c => pairs [blsG1, field "scalar" 32] "One or more whole pairs, or the call fails."
+  | 0x0d => exactly [blsG2, blsG2]
+  | 0x0e => pairs [blsG2, field "scalar" 32] "One or more whole pairs, or the call fails."
+  | 0x0f => pairs [blsG1, blsG2] "One or more whole pairs, or the call fails."
+  | 0x10 => exactly [blsFp]
+  | 0x11 => exactly [blsFp2]
+  | 0x100 => exactly [field "hash" 32, field "r" 32, field "s" 32, field "qx" 32, field "qy" 32]
+      "the output is empty"
+  | _ => { fields := [] }
+
+/-- The output of a successful call to the precompile at an address. -/
+def output : Nat → Layout
+  | 0x01 =>
+    { fields := [field "zeros" 12, field "address" 20],
+      note := "Empty when the signature is invalid." }
+  | 0x02 => { fields := [field "digest" 32] }
+  | 0x03 => { fields := [field "zeros" 12, field "digest" 20] }
+  | 0x04 => { fields := [{ name := "data", size := .named "size" }] }
+  | 0x05 => { fields := [{ name := "result", size := .named "modulusLength" }] }
+  | 0x06 | 0x07 => { fields := [field "x" 32, field "y" 32] }
+  | 0x08 | 0x0f => { fields := [field "success" 32 "1 or 0"] }
+  | 0x09 => { fields := [field "h" 64] }
+  | 0x0a => { fields := [field "FIELD_ELEMENTS_PER_BLOB" 32, field "BLS_MODULUS" 32] }
+  | 0x0b | 0x0c | 0x10 => { fields := [blsG1] }
+  | 0x0d | 0x0e | 0x11 => { fields := [blsG2] }
+  | 0x100 => { fields := [field "valid" 32 "1"], note := "Empty when the signature is invalid." }
+  | _ => { fields := [] }
 
 /-! ## The formulas -/
 

@@ -99,6 +99,9 @@ structure PrecompileEntry where
   gas : String
   /-- The inputs of the gas formula, as for an instruction; none when it has no formula. -/
   calculator : Option (List (String × Bool))
+  /-- The fields of the call data and of the output. -/
+  callData : Precompiles.Layout
+  output : Precompiles.Layout
 
 /-- An address in uppercase hex, at least two digits. -/
 def addressHex (a : Nat) : String :=
@@ -106,14 +109,15 @@ def addressHex (a : Nat) : String :=
   String.ofList (List.replicate (2 - digits.length) '0' ++ digits)
 
 /-- The entry of the precompile at an address: its address, its EIP name, the fork that adds it,
-and its gas formula. A precompile reads no address, so no input is an address. -/
+its gas formula, and the fields of its call data and output. A precompile reads no address, so no input is an address. -/
 def precompileEntry (a : Nat) : PrecompileEntry :=
   let names := Precompiles.inputs a
   { code := addressHex a, name := Precompiles.name a,
     fork := ((Precompiles.since a).map forkName).getD "", inputs := names,
     gas := ((Precompiles.gasCost a).map (·.text names)).getD "?",
     calculator := (Precompiles.gasCost a).map fun g =>
-      (g.inputs fun _ => false).map fun i => (i.text names, i.isFact) }
+      (g.inputs fun _ => false).map fun i => (i.text names, i.isFact),
+    callData := Precompiles.callData a, output := Precompiles.output a }
 
 /-- The precompiles that the exporter writes, one per address of EthLib's table. -/
 def precompileEntries : List PrecompileEntry := Precompiles.addresses.map precompileEntry

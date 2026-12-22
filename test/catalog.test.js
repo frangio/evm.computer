@@ -60,7 +60,8 @@ test('rejects incompatible catalogs and presentation strings in structured field
 })
 
 test('sorts precompiles by address, past one byte, and keeps names unique across both lists', () => {
-  const precompile = (code, name) => ({ code, name, fork: 'Frontier', gas: '?' })
+  const layout = { fields: [{ name: 'data', size: 'size' }], repeated: false }
+  const precompile = (code, name) => ({ code, name, fork: 'Frontier', gas: '?', callData: layout, output: layout })
   const precompiles = [precompile('100', 'P256VERIFY'), precompile('11', 'BLS12_MAP_FP2_TO_G2'), precompile('01', 'ECRECOVER')]
   const catalog = readCatalog(fromInstructions({ instructions: [{ ...stop, inputs: [], outputs: [] }], precompiles }))
   assert.deepEqual(
@@ -74,4 +75,7 @@ test('sorts precompiles by address, past one byte, and keeps names unique across
     /duplicate name STOP/,
   )
   assert.throws(() => readCatalog({ version: 1, opcodes: [stop], precompiles: [precompile('0x01', 'X')] }), /precompiles\/0/)
+  assert.deepEqual(catalog.precompiles[0].callData, layout)
+  const { callData, ...noCallData } = precompile('01', 'X')
+  assert.throws(() => readCatalog({ version: 1, opcodes: [stop], precompiles: [noCallData] }), /precompiles\/0/)
 })

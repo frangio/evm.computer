@@ -272,13 +272,15 @@ theorem names_nodup : (entries.map Entry.name).Nodup := by
 open EthLib.Execution.Evm.Precompiles (ADDRESSES addedAt)
 
 /-- What a precompile entry means: EthLib's lookup of a fork by name reads its fork back as the
-fork that adds the precompile at the address, its name is the address's name, and its gas
+fork that adds the precompile at the address, its name is the address's name, its call data and
+output are the address's (`Precompiles.layout_bytes` checks their sizes), and its gas
 fields describe a formula on the numbers that it reads from the call data that is EthLib's price
 at `gasFork` (`Precompiles.PriceIs`). The text names one formula, by
 `precompile_gas_names_one_formula`. -/
 def DescribesPrecompile (e : PrecompileEntry) (a : Nat) : Prop :=
   (∃ f, addedAt a = some f ∧ Fork.ofName? e.fork.decapitalize = some f) ∧
     e.name = Precompiles.name a ∧ e.inputs = Precompiles.inputs a ∧
+    e.callData = Precompiles.callData a ∧ e.output = Precompiles.output a ∧
     ((e.gas = "?" ∧ e.calculator = none) ∨
       ∃ g : Expr, g.WellFormed (Precompiles.inputs a).length ∧
         g.text (Precompiles.inputs a) = e.gas ∧ Precompiles.PriceIs a g ∧
@@ -301,7 +303,7 @@ theorem describes_precompileEntry {a : Nat} (ha : a ∈ ADDRESSES) :
     DescribesPrecompile (precompileEntry a) a := by
   obtain ⟨f, hf⟩ := Option.isSome_iff_exists.mp
     ((EthLib.Execution.Evm.Precompiles.addedAt_isSome_iff a).mpr ha)
-  refine ⟨⟨f, hf, by simp [precompileEntry, Precompiles.since_eq, hf, forkName_spec]⟩, rfl, rfl, ?_⟩
+  refine ⟨⟨f, hf, by simp [precompileEntry, Precompiles.since_eq, hf, forkName_spec]⟩, rfl, rfl, rfl, rfl, ?_⟩
   cases h : Precompiles.gasCost a with
   | none => exact .inl ⟨by simp [precompileEntry, h], by simp [precompileEntry, h]⟩
   | some g =>

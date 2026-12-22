@@ -27,10 +27,20 @@ def Entry.toJson (e : Entry) : Json :=
     ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
       Json.mkObj [("min", lo), ("max", Lean.toJson hi)]))]
 
+/-- A layout's fields, each with its size as a number of bytes or the name of a number, and with
+its note when it has one; whether they repeat; and its note when it has one. -/
+def layoutJson (l : Precompiles.Layout) : Json :=
+  let field (f : Precompiles.Field) := Json.mkObj ([("name", Json.str f.name),
+    ("size", match f.size with | .bytes n => Lean.toJson n | .named n => Json.str n)] ++
+    (if f.note.isEmpty then [] else [("note", Json.str f.note)]))
+  Json.mkObj ([("fields", Json.arr (l.fields.map field).toArray), ("repeated", Json.bool l.repeated)] ++
+    (if l.note.isEmpty then [] else [("note", Json.str l.note)]))
+
 def PrecompileEntry.toJson (e : PrecompileEntry) : Json :=
   Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("gas", e.gas),
-    ("calculator", Lean.toJson (e.calculator.map calculatorJson))]
+    ("calculator", Lean.toJson (e.calculator.map calculatorJson)),
+    ("callData", layoutJson e.callData), ("output", layoutJson e.output)]
 
 /-- The EthLib commit that Lake pinned, from the manifest beside the lakefile. -/
 def ethlibCommit : IO String := do

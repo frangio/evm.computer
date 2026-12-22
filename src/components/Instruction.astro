@@ -9,6 +9,13 @@ const stackRows = [
   { label: 'Pops', words: stack?.before ?? [] },
   { label: 'Pushes', words: stack?.after ?? [] },
 ].filter(({ words }) => words.length > 0)
+// A precompile's call data and output, each a row of fields with their sizes in bytes.
+const layoutRows = op.callData
+  ? [
+      { label: 'Input', layout: op.callData },
+      { label: 'Output', layout: op.output },
+    ]
+  : []
 ---
 
 <article id={`details-${op.name}`} class:list={[surface.card, styles.instruction]} hidden={hidden}>
@@ -28,6 +35,33 @@ const stackRows = [
         </dd>
       </div>
     ))}
+    {layoutRows.map(({ label, layout }) => {
+      const cells = layout.fields.map((field) => (
+        <li>
+          {field.name}
+          <small>{field.size}</small>
+          {field.note && <small>{field.note}</small>}
+        </li>
+      ))
+      return (
+        <div>
+          <dt>{label}</dt>
+          <dd>
+            <ol class={styles.words}>
+              {layout.repeated ? (
+                <li class={styles.group} title="A group that repeats">
+                  <ol>{cells}</ol>
+                  <span>× k</span>
+                </li>
+              ) : (
+                cells
+              )}
+            </ol>
+            {layout.note && <p class={styles.note}>{layout.note}</p>}
+          </dd>
+        </div>
+      )
+    })}
     {stackRows.length === 0 && stack !== undefined && (
       <div>
         <dt>Stack</dt>
