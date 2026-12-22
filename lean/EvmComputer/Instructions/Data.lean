@@ -3,13 +3,14 @@ import EthLib.Execution.Evm.Op
 import EthLib.Base.Hex
 import EvmComputer.Operands.Data
 import EvmComputer.Gas.Table
+import EvmComputer.Precompiles.Data
 
 /-!
 # Instruction data
 
 The list of EVM instructions that the site shows, read from EthLib's `Op`, together with each
 opcode's mnemonic, hex code, introducing fork, operands, gas formula, error condition, gas range,
-and calculator inputs.
+and calculator inputs; and the precompiles that the site shows, from EthLib's table.
 -/
 
 namespace EvmComputer
@@ -84,8 +85,44 @@ def entry (op : Op) : Entry :=
 /-- The entries that the exporter writes, one per opcode. -/
 def entries : List Entry := all.map entry
 
-/-- The formulas that the calculator's module compiles, each named by its opcode's mnemonic. -/
+/-! ## Precompiles -/
+
+/-- One precompile as the site shows it, with each field as the JSON writes it. -/
+structure PrecompileEntry where
+  /-- The address, in uppercase hex without `0x`, at least two digits, such as `0A` or `100`. -/
+  code : String
+  name : String
+  fork : String
+  /-- The names of the numbers that the gas formula reads from the call data. -/
+  inputs : List String
+  /-- The text of the gas formula, or `?` when the precompile has none yet. -/
+  gas : String
+  /-- The inputs of the gas formula, as for an instruction; none when it has no formula. -/
+  calculator : Option (List (String × Bool))
+
+/-- An address in uppercase hex, at least two digits. -/
+def addressHex (a : Nat) : String :=
+  let digits := (Nat.toDigits 16 a).map Char.toUpper
+  String.ofList (List.replicate (2 - digits.length) '0' ++ digits)
+
+/-- The entry of the precompile at an address: its address, its EIP name, the fork that adds it,
+and its gas formula. A precompile reads no address, so no input is an address. -/
+def precompileEntry (a : Nat) : PrecompileEntry :=
+  let names := Precompiles.inputs a
+  { code := addressHex a, name := Precompiles.name a,
+    fork := ((Precompiles.since a).map forkName).getD "", inputs := names,
+    gas := ((Precompiles.gasCost a).map (·.text names)).getD "?",
+    calculator := (Precompiles.gasCost a).map fun g =>
+      (g.inputs fun _ => false).map fun i => (i.text names, i.isFact) }
+
+/-- The precompiles that the exporter writes, one per address of EthLib's table. -/
+def precompileEntries : List PrecompileEntry := Precompiles.addresses.map precompileEntry
+
+/-- The formulas that the calculator's module compiles: each opcode's, named by its mnemonic,
+then each precompile's, named by its name. -/
 def gasFormulas : List (String × (Nat → Bool) × Expr) :=
-  all.filterMap fun op => (gasCost op).map (mnemonic op, Gas.addressOperand op, ·)
+  all.filterMap (fun op => (gasCost op).map (mnemonic op, Gas.addressOperand op, ·)) ++
+    Precompiles.addresses.filterMap fun a =>
+      (Precompiles.gasCost a).map (Precompiles.name a, fun _ => false, ·)
 
 end EvmComputer

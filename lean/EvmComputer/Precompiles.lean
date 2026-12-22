@@ -1,0 +1,192 @@
+import EthLib.Execution.Evm.Precompiles.Table
+import EthLib.Execution.Proofs.Evm.Precompiles.Table
+import EthLib.Base.Proofs.Bytes
+import EvmComputer.Precompiles.Data
+import EvmComputer.Gas.Expr
+import EvmComputer.Gas.Table
+
+/-!
+# Precompiles
+
+The addresses and forks of `EvmComputer.Precompiles.Data` are EthLib's (`addresses_eq`,
+`since_eq`).
+
+A formula reads numbers from the call data, not from the stack: its operand `i` is the `i`th
+number that `read` takes from the call data, each with a name in `inputs`. The readers use
+EthLib's own readers of the call data, such as `Modexp.parseLengths`, so that a name says which
+part of the call data it is. `PriceIs` says that at `gasFork` EthLib's price of every call data is
+the formula's value on the numbers that `read` takes from it, and `gasCost_priceIs` proves it of
+each formula.
+-/
+
+namespace EvmComputer.Precompiles
+
+open EthLib.Execution.Evm.Precompiles
+open Gas (Expr Env)
+
+/-- The addresses are EthLib's. -/
+theorem addresses_eq : addresses = ADDRESSES := rfl
+
+/-- The forks are EthLib's, at every address. -/
+theorem since_eq (a : Nat) : since a = addedAt a := by
+  unfold since addedAt
+  split <;> first | rfl | (split <;> simp_all)
+
+/-- The number of rounds of a BLAKE2F call: EthLib's reading of the rounds field of a 213-byte
+input, and 0 for call data of another size, which BLAKE2F rejects before it charges. -/
+def blake2fRounds (data : ByteArray) : Nat :=
+  match EthLib.Base.exactBytes? Blake2f.INPUT_BYTES data with
+  | some input => (Blake2f.readRounds input).toNat
+  | none => 0
+
+/-- The numbers that the formula of the precompile at an address reads from the call data, in
+the order of `inputs`: the size of the call data; for MODEXP, the three lengths of its header and
+the number in the first 32 bytes of the exponent, as EthLib reads them; and for BLAKE2F, the
+size and the rounds. -/
+def read : Nat → ByteArray → List Nat
+  | 0x05, data =>
+    let l := Modexp.parseLengths data
+    [l.base, l.exponent, l.modulus, Modexp.exponentHead data l]
+  | 0x09, data => [data.size, blake2fRounds data]
+  | _, data => [data.size]
+
+/-- The values of a formula's terms when its operands are the numbers `xs`: operand `i` is the
+`i`th number. A precompile's formula reads no other term. -/
+def envOf (xs : List Nat) : Env
+  | .operand i => xs.getD i 0
+  | _ => 0
+
+/-! ## What a formula means -/
+
+/-- At `gasFork`, the fork has a precompile at `address`, and for every call data EthLib's price
+of the call is the value of `e` on the numbers that `read address` takes from the call data. -/
+def PriceIs (address : Nat) (e : Expr) : Prop :=
+  isPrecompile Gas.gasFork address = true ∧
+    ∀ data, (price Gas.gasFork address data).map (fun n : Nat => (n : Int)) =
+      some (e.eval (envOf (read address data)))
+
+/-- `⌈n / 32⌉` is EthLib's count of words. -/
+theorem wordCount_eq (n : Nat) :
+    ((EthLib.Execution.Evm.wordCount n : Nat) : Int) = -(-(n : Int) / ((32 : Nat) : Int)) := by
+  simp only [EthLib.Execution.Evm.wordCount, EthLib.Execution.Evm.ceil32,
+    EthLib.Execution.Evm.WORD_BYTES]
+  by_cases h : n % 32 = 0 <;> simp only [h, ↓reduceIte] <;> omega
+
+/-- `base + perWord × ⌈size / 32⌉` is EthLib's price per word. -/
+theorem wordExpr_eval (base perWord n : Nat) :
+    (wordExpr base perWord).eval (envOf [n]) =
+      ((EthLib.Execution.Evm.wordPrice base perWord n : Nat) : Int) := by
+  simp only [wordExpr, size, Expr.eval, envOf, List.getD_cons_zero,
+    EthLib.Execution.Evm.wordPrice]
+  push_cast
+  rw [wordCount_eq]
+  rfl
+
+theorem pairExpr_eval (base perPair pair n : Nat) :
+    (pairExpr base perPair pair).eval (envOf [n]) = ((base + perPair * (n / pair) : Nat) : Int) := by
+  simp only [pairExpr, size, Expr.eval, envOf, List.getD_cons_zero]
+  push_cast
+  rfl
+
+theorem fusaka_ge : EthLib.Base.Fork.fusaka ≥ .fusaka := Nat.le_refl _
+
+theorem complexityExpr_eval (b e m h : Nat) :
+    complexityExpr.eval (envOf [b, e, m, h]) = ((Modexp.complexity .fusaka b m : Nat) : Int) := by
+  simp only [complexityExpr, Expr.eval, envOf, List.getD_cons_zero, List.getD_cons_succ,
+    Gas.ofBool, Modexp.complexity, fusaka_ge, ↓reduceIte]
+  rw [show max (b : Int) m = ((max b m : Nat) : Int) by omega]
+  generalize max b m = M
+  have hw : -(-(M : Int) / ((8 : Nat) : Int)) = (((M + 8 - 1) / 8 : Nat) : Int) := by omega
+  rw [hw]
+  simp only [Modexp.WORD_BYTES]
+  by_cases hM : 32 < M
+  · simp only [show M > Modexp.SMALL_LENGTH_BYTES from hM, ↓reduceIte]
+    have hlt : ((32 : Nat) : Int) < (M : Int) := by exact_mod_cast hM
+    have h5 : 5 ≤ (M + 8 - 1) / 8 := by omega
+    simp only [hlt, decide_true, ↓reduceIte]
+    generalize (M + 8 - 1) / 8 = W at h5 ⊢
+    -- Above 32 bytes there are at least 5 words, so twice their square is above 16.
+    have h16 : 16 ≤ 2 * W * W :=
+      Nat.le_trans (by decide : 16 ≤ 2 * 5 * 5) (Nat.mul_le_mul (Nat.mul_le_mul_left 2 h5) h5)
+    have h16' : ((16 : Nat) : Int) ≤ ((2 : Nat) : Int) * W * W := by exact_mod_cast h16
+    simp only [show ((1 : Int) ≠ 0) = True by decide, ↓reduceIte]
+    rw [Int.max_eq_right h16', Nat.pow_two]
+    push_cast
+    rw [Int.mul_assoc]
+  · simp only [show ¬ M > Modexp.SMALL_LENGTH_BYTES from hM, ↓reduceIte]
+    simp only [show ¬ ((32 : Nat) : Int) < (M : Int) by omega, decide_false, Bool.false_eq_true,
+      ↓reduceIte, Modexp.MIN_COMPLEXITY]
+    omega
+
+theorem iterationsExpr_eval (b e m h : Nat) :
+    iterationsExpr.eval (envOf [b, e, m, h]) = ((Modexp.iterations .fusaka e h : Nat) : Int) := by
+  simp only [iterationsExpr, Expr.eval, envOf, List.getD_cons_zero, List.getD_cons_succ,
+    Modexp.iterations, fusaka_ge, ↓reduceIte, Int.toNat_natCast, Nat.log2_eq_log_two,
+    Modexp.ITERATIONS_PER_EXTRA_EXPONENT_BYTE, Modexp.EXPONENT_HEAD_BYTES]
+  generalize Nat.log 2 h = L
+  by_cases he : e ≤ 32 <;> simp only [he, ↓reduceIte] <;> omega
+
+/-- MODEXP's formula is EthLib's price at Fusaka. -/
+theorem modexpExpr_eval (b e m h : Nat) :
+    modexpExpr.eval (envOf [b, e, m, h]) = ((Modexp.gasCost .fusaka b m e h : Nat) : Int) := by
+  rw [modexpExpr, Expr.eval, Expr.eval, Expr.eval, complexityExpr_eval, iterationsExpr_eval]
+  simp only [Modexp.gasCost, fusaka_ge, ↓reduceIte, Modexp.MIN_GAS]
+  rw [show ((Modexp.complexity .fusaka b m : Int) * Modexp.iterations .fusaka e h) =
+    ((Modexp.complexity .fusaka b m * Modexp.iterations .fusaka e h : Nat) : Int) by norm_cast]
+  generalize Modexp.complexity .fusaka b m * Modexp.iterations .fusaka e h = c
+  omega
+
+/-- BLAKE2F's formula is EthLib's price. -/
+theorem blake2fExpr_eval (data : ByteArray) :
+    blake2fExpr.eval (envOf [data.size, blake2fRounds data]) = ((Blake2f.gasCost data : Nat) : Int) := by
+  simp only [blake2fExpr, size, Expr.eval, envOf, List.getD_cons_zero, List.getD_cons_succ,
+    Gas.ofBool, Blake2f.gasCost, blake2fRounds, Blake2f.GAS_PER_ROUND, Blake2f.INPUT_BYTES]
+  by_cases h : data.size = 213
+  · rw [EthLib.Base.exactBytes?_of_size_eq h]
+    simp [h]
+  · rw [EthLib.Base.exactBytes?_of_size_ne h]
+    simp [show ¬ (data.size : Int) = 213 by omega]
+
+/-- Each formula is EthLib's price at `gasFork`. -/
+theorem gasCost_priceIs {address : Nat} {e : Expr} (ha : address ∈ ADDRESSES)
+    (h : gasCost address = some e) : PriceIs address e := by
+  simp only [ADDRESSES, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl <;>
+    simp only [gasCost, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
+    refine (fun hp => ⟨hp, fun data => ?_⟩) (by decide) <;>
+    simp only [price, hp, read, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.map_some,
+      Option.some.injEq]
+  -- ECRECOVER
+  · rfl
+  -- SHA256, RIPEMD160 and IDENTITY
+  · rw [wordExpr_eval]; rfl
+  · rw [wordExpr_eval]; rfl
+  · rw [wordExpr_eval]; rfl
+  -- MODEXP
+  · rw [modexpExpr_eval]; rfl
+  -- ECADD and ECMUL
+  · rfl
+  · rfl
+  -- ECPAIRING
+  · rw [pairExpr_eval]
+    simp only [AltBn128.ecpairingGas, show Gas.gasFork ≥ EthLib.Base.Fork.istanbul by decide,
+      ↓reduceIte]
+    congr 1; omega
+  -- BLAKE2F
+  · rw [blake2fExpr_eval]
+  -- POINT_EVALUATION, BLS12_G1ADD and BLS12_G2ADD
+  · rfl
+  · rfl
+  · rfl
+  -- BLS12_PAIRING_CHECK
+  · rw [pairExpr_eval]
+    simp only [Bls12381.bls12PairingGas, Bls12381.GAS_PAIRING_PER_PAIR,
+      Bls12381.GAS_PAIRING_BASE, Bls12381.LENGTH_PER_PAIRING_PAIR]
+    congr 1; omega
+  -- BLS12_MAP_FP_TO_G1, BLS12_MAP_FP2_TO_G2 and P256VERIFY
+  · rfl
+  · rfl
+  · rfl
+
+end EvmComputer.Precompiles

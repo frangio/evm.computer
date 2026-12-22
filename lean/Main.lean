@@ -3,18 +3,22 @@ import EvmComputer.Instructions.Data
 import EvmComputer.Gas.Wasm.Emit
 
 /-!
-Writes the instruction list as JSON: `lake exe instructions <path>`.
+Writes the instruction and precompile lists as JSON: `lake exe instructions <path>`.
 
-The proofs in `EvmComputer.Instructions` cover each field of `entries`, and those in
+The proofs in `EvmComputer.Instructions` cover each field of `entries` and `precompileEntries`, and those in
 `EvmComputer.Gas.Wasm` the calculator's WAT text, once `Gas.watMatches` passes.
 This file only puts them in JSON.
 -/
 
 open Lean EvmComputer
 
-def Entry.toJson (e : Entry) : Json :=
-  let calculator := e.calculator.map fun inputs => Json.mkObj [("inputs", Json.arr
+/-- The inputs of a calculator, each with its text and whether it is a yes/no fact. -/
+def calculatorJson (inputs : List (String × Bool)) : Json :=
+  Json.mkObj [("inputs", Json.arr
     (inputs.map fun (name, fact) => Json.mkObj [("name", name), ("fact", fact)]).toArray)]
+
+def Entry.toJson (e : Entry) : Json :=
+  let calculator := e.calculator.map calculatorJson
   Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
     ("gas", e.gas), ("calculator", Lean.toJson calculator),
@@ -22,6 +26,11 @@ def Entry.toJson (e : Entry) : Json :=
       Json.mkObj [("need", need), ("when", cond)])),
     ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
       Json.mkObj [("min", lo), ("max", Lean.toJson hi)]))]
+
+def PrecompileEntry.toJson (e : PrecompileEntry) : Json :=
+  Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
+    ("inputs", Lean.toJson e.inputs), ("gas", e.gas),
+    ("calculator", Lean.toJson (e.calculator.map calculatorJson))]
 
 /-- The EthLib commit that Lake pinned, from the manifest beside the lakefile. -/
 def ethlibCommit : IO String := do
@@ -41,6 +50,7 @@ def main (args : List String) : IO UInt32 := do
       ("repository", "https://github.com/ethereum/EthLib"),
       ("commit", ← ethlibCommit)]),
     ("instructions", Json.arr (entries.map Entry.toJson).toArray),
+    ("precompiles", Json.arr (precompileEntries.map PrecompileEntry.toJson).toArray),
     ("gas", Json.mkObj [("wat", Gas.gasWat gasFormulas)])]
   IO.FS.writeFile path (json.pretty ++ "\n")
   return 0

@@ -6,6 +6,7 @@ import EvmComputer.Instructions.Data
 import EvmComputer.Gas
 import EvmComputer.Gas.Parse
 import EvmComputer.Gas.Wasm
+import EvmComputer.Precompiles
 
 /-!
 # Instructions
@@ -266,23 +267,119 @@ theorem names_nodup : (entries.map Entry.name).Nodup := by
   rw [entries, List.map_map]
   exact List.Pairwise.map mnemonic (fun _ _ ne eq => ne (mnemonic_injective eq)) all_nodup
 
+/-! ## Precompiles -/
+
+open EthLib.Execution.Evm.Precompiles (ADDRESSES addedAt)
+
+/-- What a precompile entry means: EthLib's lookup of a fork by name reads its fork back as the
+fork that adds the precompile at the address, its name is the address's name, and its gas
+fields describe a formula on the numbers that it reads from the call data that is EthLib's price
+at `gasFork` (`Precompiles.PriceIs`). The text names one formula, by
+`precompile_gas_names_one_formula`. -/
+def DescribesPrecompile (e : PrecompileEntry) (a : Nat) : Prop :=
+  (∃ f, addedAt a = some f ∧ Fork.ofName? e.fork.decapitalize = some f) ∧
+    e.name = Precompiles.name a ∧ e.inputs = Precompiles.inputs a ∧
+    ((e.gas = "?" ∧ e.calculator = none) ∨
+      ∃ g : Expr, g.WellFormed (Precompiles.inputs a).length ∧
+        g.text (Precompiles.inputs a) = e.gas ∧ Precompiles.PriceIs a g ∧
+        e.calculator = some ((g.inputs fun _ => false).map
+          fun i => (i.text (Precompiles.inputs a), i.isFact)))
+
+/-- Each formula names only the numbers that its precompile reads. -/
+theorem precompile_gasCost_wellFormed {a : Nat} {g : Expr} (ha : a ∈ ADDRESSES)
+    (h : Precompiles.gasCost a = some g) : g.WellFormed (Precompiles.inputs a).length := by
+  simp only [ADDRESSES, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl <;>
+    simp only [Precompiles.gasCost, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
+    simp [Expr.WellFormed, Gas.Term.WellFormed, Precompiles.inputs, Precompiles.wordExpr,
+      Precompiles.pairExpr, Precompiles.size, Precompiles.modexpExpr, Precompiles.complexityExpr,
+      Precompiles.iterationsExpr, Precompiles.blake2fExpr]
+
+/-- The entry of each precompile of EthLib's table describes it. -/
+theorem describes_precompileEntry {a : Nat} (ha : a ∈ ADDRESSES) :
+    DescribesPrecompile (precompileEntry a) a := by
+  obtain ⟨f, hf⟩ := Option.isSome_iff_exists.mp
+    ((EthLib.Execution.Evm.Precompiles.addedAt_isSome_iff a).mpr ha)
+  refine ⟨⟨f, hf, by simp [precompileEntry, Precompiles.since_eq, hf, forkName_spec]⟩, rfl, rfl, ?_⟩
+  cases h : Precompiles.gasCost a with
+  | none => exact .inl ⟨by simp [precompileEntry, h], by simp [precompileEntry, h]⟩
+  | some g =>
+    exact .inr ⟨g, precompile_gasCost_wellFormed ha h, by simp [precompileEntry, h],
+      Precompiles.gasCost_priceIs ha h, by simp [precompileEntry, h]⟩
+
+/-- Every entry describes a precompile of EthLib's table, and every precompile has one, in the
+order of the table, which lists each address once (`ADDRESSES`). -/
+theorem precompileEntries_describe :
+    precompileEntries.length = ADDRESSES.length ∧
+      ∀ (k : Nat) (h : k < ADDRESSES.length),
+        DescribesPrecompile
+          (precompileEntries[k]'(by simpa [precompileEntries, Precompiles.addresses_eq] using h))
+          ADDRESSES[k] :=
+  ⟨by simp [precompileEntries, Precompiles.addresses_eq], fun k h => by
+    simpa [precompileEntries, Precompiles.addresses_eq] using
+      describes_precompileEntry (List.getElem_mem h)⟩
+
+/-- The names of the numbers that a precompile's formula reads can name operands in its text. -/
+theorem precompile_inputs_namesOk {a : Nat} (ha : a ∈ ADDRESSES) :
+    Gas.NamesOk (Precompiles.inputs a) := by
+  have all : (Precompiles.inputs a).all (fun n => isName n && !Gas.reserved.contains n) = true ∧
+      (Precompiles.inputs a).Nodup := by
+    simp only [ADDRESSES, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+  refine ⟨all.2, fun n hn => ?_⟩
+  have := List.all_eq_true.mp all.1 n hn
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+  exact ⟨isName_spec this.1, by simpa using this.2⟩
+
+/-- The gas text of a precompile names one formula, so it has one meaning. -/
+theorem precompile_gas_names_one_formula {a : Nat} (ha : a ∈ ADDRESSES) {g h : Expr}
+    (hg : g.WellFormed (Precompiles.inputs a).length)
+    (hh : h.WellFormed (Precompiles.inputs a).length)
+    (e : g.text (Precompiles.inputs a) = h.text (Precompiles.inputs a)) : g = h :=
+  Expr.text_injective (precompile_inputs_namesOk ha) hg hh e
+
+/-- No two precompiles share a name. -/
+theorem precompile_names_nodup : (precompileEntries.map PrecompileEntry.name).Nodup := by
+  rw [precompileEntries, List.map_map]
+  decide +kernel
+
+/-- No opcode's mnemonic is a precompile's name, checked one opcode at a time. -/
+theorem mnemonic_not_precompile_name (op : Op) :
+    mnemonic op ∉ precompileEntries.map PrecompileEntry.name := by
+  rw [precompileEntries, List.map_map]
+  cases op <;> first | (rename_i n; revert n; decide +kernel) | decide +kernel
+
+/-- No two entries, of instructions or of precompiles, share a name: each name is one link of
+the site and one function of the calculator. -/
+theorem all_names_nodup :
+    (entries.map Entry.name ++ precompileEntries.map PrecompileEntry.name).Nodup := by
+  refine List.nodup_append.mpr ⟨names_nodup, precompile_names_nodup, fun x hx y hy hxy => ?_⟩
+  rw [entries, List.map_map] at hx
+  obtain ⟨op, -, rfl⟩ := List.mem_map.mp hx
+  subst hxy
+  exact mnemonic_not_precompile_name op hy
+
 /-! ## The calculator -/
 
-/-- The calculator's module exports one function per formula, under its opcode's mnemonic. -/
+/-- The names of the formulas of a list are a sublist of the names of its elements. -/
+theorem filterMap_names_sublist {α : Type} (l : List α) (name : α → String)
+    (addr : α → Nat → Bool) (cost : α → Option Expr) :
+    ((l.filterMap fun x => (cost x).map (name x, addr x, ·)).map (·.1)).Sublist (l.map name) := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    cases h : cost a <;> simp [h, ih, List.Sublist.cons]
+
+/-- The calculator's module exports one function per formula, under its opcode's mnemonic or its
+precompile's name. -/
 theorem gasFormulas_names_nodup : (gasFormulas.map (·.1)).Nodup := by
-  have names : (all.map mnemonic).Nodup := by
-    have := names_nodup
-    rwa [entries, List.map_map] at this
-  have sub : ∀ l : List Op,
-      ((l.filterMap fun op => (gasCost op).map (mnemonic op, Gas.addressOperand op, ·)).map
-        (·.1)).Sublist
-        (l.map mnemonic) := by
-    intro l
-    induction l with
-    | nil => simp
-    | cons a l ih =>
-      cases h : gasCost a <;> simp [h, ih, List.Sublist.cons]
-  exact names.sublist (sub all)
+  have names := all_names_nodup
+  rw [entries, precompileEntries, List.map_map, List.map_map] at names
+  rw [gasFormulas, List.map_append]
+  exact names.sublist ((filterMap_names_sublist _ _ _ _).append
+    (filterMap_names_sublist _ _ _ _))
 
 /-- An opcode's calculator function: the function that the module exports under the opcode's
 mnemonic is the formula's compiled function, so by `Gas.gasModule_runs` and
@@ -292,7 +389,18 @@ theorem calculator_function {op : Op} {g : Expr} (h : gasCost op = some g) :
     ∃ k, gasFormulas[k]? = some (mnemonic op, Gas.addressOperand op, g) ∧
       (Gas.gasModule gasFormulas).findExport (mnemonic op) = some k := by
   have mem : (mnemonic op, Gas.addressOperand op, g) ∈ gasFormulas :=
-    List.mem_filterMap.mpr ⟨op, mem_all op, by simp [h]⟩
+    List.mem_append_left _ (List.mem_filterMap.mpr ⟨op, mem_all op, by simp [h]⟩)
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
+  exact ⟨k, hk, Gas.gasModule_findExport gasFormulas_names_nodup hk⟩
+
+/-- A precompile's calculator function: the function that the module exports under the
+precompile's name is the formula's compiled function, with no input an address. -/
+theorem precompile_calculator_function {a : Nat} {g : Expr} (ha : a ∈ ADDRESSES)
+    (h : Precompiles.gasCost a = some g) :
+    ∃ k, gasFormulas[k]? = some (Precompiles.name a, fun _ => false, g) ∧
+      (Gas.gasModule gasFormulas).findExport (Precompiles.name a) = some k := by
+  have mem : (Precompiles.name a, (fun _ => false : Nat → Bool), g) ∈ gasFormulas :=
+    List.mem_append_right _ (List.mem_filterMap.mpr ⟨a, ha, by simp [h]⟩)
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
   exact ⟨k, hk, Gas.gasModule_findExport gasFormulas_names_nodup hk⟩
 

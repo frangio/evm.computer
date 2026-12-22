@@ -26,7 +26,7 @@ const stop = {
 test('accepts sparse, unordered catalogs', () => {
   const invalid = { ...stop, code: 'FE', name: 'INVALID' }
   const exp = { ...stop, code: '0A', name: 'EXP' }
-  assert.deepEqual(readCatalog({ version: 1, opcodes: [invalid, stop, exp] }), [stop, exp, invalid])
+  assert.deepEqual(readCatalog({ version: 1, opcodes: [invalid, stop, exp] }).opcodes, [stop, exp, invalid])
 })
 
 test('builds a valid catalog from the EthLib export', () => {
@@ -35,7 +35,7 @@ test('builds a valid catalog from the EthLib export', () => {
     { code: '52', name: 'MSTORE', fork: 'Frontier', inputs: ['offset', 'value'], outputs: [], gas: '?' },
     { code: 'E6', name: 'DUPN', fork: 'Glamsterdam', inputs: null, outputs: null, gas: '?' },
   ]
-  const [exp, mstore, dupn] = readCatalog(fromInstructions({ instructions }))
+  const [exp, mstore, dupn] = readCatalog(fromInstructions({ instructions })).opcodes
   assert.deepEqual(exp.stack, { before: ['base', 'exponent'], after: ['base ** exponent'] })
   assert.equal(exp.gas, '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉')
   assert.deepEqual(mstore.stack, { before: ['offset', 'value'], after: [] })
@@ -57,4 +57,21 @@ test('rejects incompatible catalogs and presentation strings in structured field
   for (const change of [{ code: '0x00' }, { gas: '' }, { stack: { before: [], after: 'a' } }]) {
     assert.throws(() => readCatalog({ version: 1, opcodes: [{ ...stop, ...change }] }), /opcodes\/0/)
   }
+})
+
+test('sorts precompiles by address, past one byte, and keeps names unique across both lists', () => {
+  const precompile = (code, name) => ({ code, name, fork: 'Frontier', gas: '?' })
+  const precompiles = [precompile('100', 'P256VERIFY'), precompile('11', 'BLS12_MAP_FP2_TO_G2'), precompile('01', 'ECRECOVER')]
+  const catalog = readCatalog(fromInstructions({ instructions: [{ ...stop, inputs: [], outputs: [] }], precompiles }))
+  assert.deepEqual(
+    catalog.precompiles.map((p) => p.code),
+    ['01', '11', '100'],
+  )
+  // An opcode and a precompile may share a code, but not a name.
+  assert.equal(catalog.opcodes[0].code, '00')
+  assert.throws(
+    () => readCatalog({ version: 1, opcodes: [stop], precompiles: [precompile('01', 'STOP')] }),
+    /duplicate name STOP/,
+  )
+  assert.throws(() => readCatalog({ version: 1, opcodes: [stop], precompiles: [precompile('0x01', 'X')] }), /precompiles\/0/)
 })

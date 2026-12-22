@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "EVM Computer opcode catalog v1",
+  "title": "EVM Computer opcode and precompile catalog v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "opcodes"],
@@ -73,6 +73,29 @@
               }
             }
           }
+        }
+      }
+    },
+    "precompiles": {
+      "type": "array",
+      "description": "The precompiled contracts. Each code and each name must be unique among them, and no name may be an opcode's name.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "name", "fork", "gas"],
+        "properties": {
+          "code": {
+            "description": "The address in uppercase hex without 0x, at least two digits.",
+            "type": "string",
+            "pattern": "^[0-9A-F]{2,}$"
+          },
+          "name": { "$ref": "#/properties/opcodes/items/properties/name" },
+          "fork": { "$ref": "#/definitions/text" },
+          "gas": {
+            "description": "The text of the gas formula from lean/EvmComputer/Precompiles.lean, on numbers read from the call data, or ? when unknown.",
+            "$ref": "#/definitions/text"
+          },
+          "calculator": { "$ref": "#/properties/opcodes/items/properties/calculator" }
         }
       }
     }

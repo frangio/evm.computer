@@ -40,6 +40,10 @@ without installing Astro. The build also rejects duplicate codes and names.
   pops and pushes, and leaves out an empty row.
 - `gas` is the text of a gas formula from `lean/EvmComputer/Gas/`, shown as is, such as `3`
   or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
+- `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas` and
+  `calculator` as above. `code` is the address in uppercase hex without `0x`, at least two digits,
+  such as `0A` or `100`. A precompile has no stack, and its formula reads numbers from the call
+  data, such as `size`. No precompile shares a name with an instruction.
 - `calculator.inputs` lists the formula's inputs in the order its WebAssembly function takes
   them, each with its text and whether it is a yes/no fact. The function, named after the
   instruction, is in the WAT module at `gas.wat` of `data/instructions.json`.
@@ -68,7 +72,7 @@ exactly one entry describes each EthLib opcode, and that names are distinct. Eac
 uppercase name of the opcode's constructor in EthLib, with the number for PUSH, DUP, SWAP and LOG.
 
 Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
-`⌈log256⌉`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as
+`⌈log256⌉`, `⌊log2⌋`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as
 `cold(address)` or `childgas`, the gas a call's child used. `Gas/Meaning.lean` says what a formula
 claims about EthLib's interpreter, and `Gas/Costs/` proves each opcode's formula, group by group.
 `Gas/Parse.lean` proves that printing is injective, so each text has one meaning.
@@ -78,6 +82,12 @@ is proved against [Talos](https://github.com/cajal-technologies/talos)'s semanti
 WebAssembly: a function returns the formula's value or traps when a value leaves [0, 2⁶³). The
 exporter checks that Talos's decoder reads the shipped WAT text back as the proved module. An
 address is never an input: a comparison of two addresses is one yes/no input.
+
+`lean/EvmComputer/Precompiles/Data.lean` gives each precompile of EthLib's table its EIP name and
+a gas formula over numbers read from the call data, such as the size, or MODEXP's lengths.
+`Precompiles.lean` reads those numbers with EthLib's own readers and proves that at Fusaka EthLib
+charges, for every call data, the formula's value on them. The two BLS12-381 multi-scalar multiplications show `?`: their discount comes
+from a table of 128 entries. Precompiles have no `halts` field.
 
 Each entry's `halts` field gives `need` and `when`, both in the same language: `Gas/Meaning.lean`'s
 `HaltsIff` says the instruction halts with an error exactly when `gasleft < need` or `when` holds,

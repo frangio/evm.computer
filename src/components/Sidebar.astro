@@ -3,7 +3,7 @@ import { sidebarGroups } from '../catalog.js'
 import surface from '../styles/surface.module.css'
 import styles from './Sidebar.module.css'
 
-const { opcodes, initial } = Astro.props
+const { opcodes, precompiles, initial } = Astro.props
 ---
 
 <aside class={styles.sidebar}>
@@ -15,42 +15,54 @@ const { opcodes, initial } = Astro.props
     <input
       type="search"
       placeholder=" "
-      aria-label="Search opcodes"
+      aria-label="Search instructions and precompiles"
       aria-keyshortcuts="/"
       autocomplete="off"
     />
     <kbd>/</kbd>
   </label>
-  <nav class={styles.list} aria-label="Opcodes">
-    {sidebarGroups(opcodes).map(({ family, items }) => (
-      <div class={styles.group} data-family={items.length > 1 ? family : undefined}>
-        {items.length > 1 && (
-          <button
-            class={styles.toggle}
-            aria-label={`${family} variants`}
-            aria-expanded="false"
-            aria-controls={family}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M5.5 3l5 5-5 5" />
-            </svg>
-          </button>
-        )}
-        <div id={family ?? undefined}>
-          {items.map((op) => (
-            <a
-              class={styles.row}
-              href={`#${op.name}`}
-              aria-current={op === initial ? 'true' : undefined}
-              tabindex={op === initial ? 0 : -1}
+  <nav class={styles.list} aria-label="Instructions and precompiles">
+    <div class={styles.section}>
+      <h2 class={styles.heading}>Instructions</h2>
+      {sidebarGroups(opcodes).map(({ family, items }) => (
+        <div class={styles.group} data-family={items.length > 1 ? family : undefined}>
+          {items.length > 1 && (
+            <button
+              class={styles.toggle}
+              aria-label={`${family} variants`}
+              aria-expanded="false"
+              aria-controls={family}
             >
-              <span class={styles.code}>{op.code}</span>
-              <span>{family ?? op.name}{family && <span class={styles.variant}>{op.name.slice(family.length)}</span>}</span>
-            </a>
-          ))}
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M5.5 3l5 5-5 5" />
+              </svg>
+            </button>
+          )}
+          <div id={family ?? undefined}>
+            {items.map((op) => (
+              <a
+                class={styles.row}
+                href={`#${op.name}`}
+                aria-current={op === initial ? 'true' : undefined}
+                tabindex={op === initial ? 0 : -1}
+              >
+                <span class={styles.code}>{op.code}</span>
+                <span>{family ?? op.name}{family && <span class={styles.variant}>{op.name.slice(family.length)}</span>}</span>
+              </a>
+            ))}
+          </div>
         </div>
-      </div>
-    ))}
-    <p hidden>No matching opcodes.</p>
+      ))}
+    </div>
+    <div class:list={[styles.section, styles.addresses]}>
+      <h2 class={styles.heading}>Precompiles</h2>
+      {precompiles.map((op) => (
+        <a class={styles.row} href={`#${op.name}`} tabindex="-1">
+          <span class={styles.code}>{op.code}</span>
+          <span>{op.name}</span>
+        </a>
+      ))}
+    </div>
+    <p hidden>No matching instructions or precompiles.</p>
   </nav>
 </aside>

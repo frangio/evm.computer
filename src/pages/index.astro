@@ -7,7 +7,7 @@ import Sidebar from '../components/Sidebar.astro'
 import styles from '../styles/index.module.css'
 import wabt from 'wabt'
 
-const opcodes = readCatalog(fromInstructions(instructions))
+const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
 const initial = opcodes.find((op) => op.name === 'SUB') ?? opcodes[0]
 // The gas calculator's WebAssembly, from the WAT text that `lean/` proves.
 const gasWasm = instructions.gas?.wat
@@ -27,9 +27,9 @@ const gasWasm = instructions.gas?.wat
       <h1 class={styles.heading}>evm<span></span>computer</h1>
     </header>
     <main class={styles.layout}>
-      <Sidebar opcodes={opcodes} initial={initial} />
+      <Sidebar opcodes={opcodes} precompiles={precompiles} initial={initial} />
       <section class={styles.details} aria-live="polite">
-        {opcodes.map((op) => <Instruction op={op} hidden={op !== initial} />)}
+        {[...opcodes, ...precompiles].map((op) => <Instruction op={op} hidden={op !== initial} />)}
       </section>
     </main>
     {gasWasm && <script type="application/octet-stream" id="gas-wasm" set:text={gasWasm} />}

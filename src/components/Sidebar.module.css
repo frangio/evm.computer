@@ -60,6 +60,27 @@
     padding-bottom: 0;
   }
 }
+.section + .section {
+  margin-top: 1.25rem;
+}
+/* Searching hides a section whose rows all miss. */
+.section:not(:has(.row:not([hidden]))) {
+  display: none;
+}
+/* Each heading sits over the names, past the column of codes. */
+.heading {
+  padding: 0 0.8rem 0.5rem calc(0.8rem + 3.4ch);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+/* Addresses run to three digits, as 100 does, so the names line up. */
+.addresses .code {
+  min-width: 3ch;
+}
+.addresses .heading {
+  padding-left: calc(0.8rem + 5.1ch);
+}
 .group {
   position: relative;
 }

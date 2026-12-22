@@ -28,7 +28,7 @@ const stackRows = [
         </dd>
       </div>
     ))}
-    {stackRows.length === 0 && (
+    {stackRows.length === 0 && stack !== undefined && (
       <div>
         <dt>Stack</dt>
         <dd class={styles.none}>{stack ? 'No stack effect' : 'Depends on the immediate byte'}</dd>
