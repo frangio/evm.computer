@@ -39,8 +39,8 @@
   column-gap: 0.5rem;
   margin-bottom: 0.5rem;
 
-  /* The line of the heading is enough for the first row of panels. With two columns, the third panel
-     starts the second row, beside the precompiles. */
+  /* The line of the heading is enough for the first row of panels. With two columns, the third
+     panel starts the second row, beside the precompiles. */
   @container (58rem <= width < 77rem) {
     &:nth-child(3) {
       border-top: 3px solid var(--ink);
@@ -106,7 +106,6 @@
     position: sticky;
     top: var(--list-top);
   }
-
   &:empty {
     background: none;
   }

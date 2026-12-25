@@ -3,6 +3,8 @@
   /* Where the list starts in the box that scrolls it: the page, or the index itself. */
   --list-top: var(--header-height);
   --heading-size: clamp(1.25rem, 5vw, 1.75rem);
+  --search-size: 1.75rem;
+  --search-gap: 0.875rem;
   width: min(100% - 2.5rem, 90rem);
   margin-inline: auto;
 }
@@ -10,15 +12,16 @@
 .header {
   display: flex;
   align-items: center;
-  gap: 0.875rem;
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   background: var(--paper);
   view-transition-name: header;
 }
 .heading {
   flex: 1;
+  /* Room for the search button, which is laid over the header. */
+  margin-right: calc(var(--search-gap) + var(--search-size));
   font-size: var(--heading-size);
   font-weight: 620;
   letter-spacing: -0.03em;
@@ -42,21 +45,24 @@
   & b {
     font-weight: inherit;
   }
-  /* Room for the search button, which is laid over the header. */
-  @media (width <= 740px) {
-    margin-right: 2.625rem;
+}
+/* The close button lies over the end of the open entry's title, and stays in view with it. */
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 1.25rem;
+
+  & > * {
+    grid-area: 1 / 1;
   }
 }
-.details {
-  position: relative;
-  padding-bottom: 1.25rem;
-}
 .close {
-  position: absolute;
-  top: 0.75rem;
-  right: 0;
-  z-index: 1;
+  place-self: start end;
+  position: sticky;
+  top: calc(var(--header-height) + 0.25rem);
+  z-index: 2;
   width: 2rem;
+  margin-top: 0.75rem;
   border-radius: var(--radius);
   color: var(--muted);
   font-size: 1.5rem;

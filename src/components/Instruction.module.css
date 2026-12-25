@@ -1,16 +1,29 @@
 .instruction {
   container-type: inline-size;
 }
+/* Stays under the heading while the details scroll. Its line covers the one above the first
+   fact. */
 .title {
   display: flex;
   align-items: baseline;
   gap: 1ch;
-  margin-block: 1rem 1.25rem;
+  position: sticky;
+  top: var(--header-height);
+  z-index: 1;
+  margin-block: 0.5rem -1px;
+  padding-block: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
   /* The longest names fit on one line with the code and the close button. */
   font-size: min(2.25rem, (100cqi - 2.5rem) / 13);
   font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1.15;
+
+  /* The numbers of a family belong to its name. */
+  &:has(+ .variants) {
+    border-color: transparent;
+  }
 }
 .code {
   color: var(--muted);
@@ -65,6 +78,10 @@
   }
   & dd {
     overflow-wrap: break-word;
+  }
+  & input {
+    /* A field that gets the focus stops below the title. */
+    scroll-margin-top: 3rem;
   }
   /* Narrow cards put each label above its value. */
   @container (width < 24rem) {

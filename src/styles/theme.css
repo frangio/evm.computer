@@ -28,7 +28,6 @@
   --surface: light-dark(white, var(--lime-925));
   --focus-border: light-dark(var(--lime-300), var(--lime-700));
   --focus-outline: light-dark(var(--lime-200), var(--lime-800));
-  --toggle-fill: light-dark(var(--lime-150), var(--lime-850));
   --hover: light-dark(var(--lime-100), var(--lime-925));
   --accent: light-dark(var(--lime-800), var(--lime-300));
   --selection: light-dark(var(--lime-200), var(--lime-900));

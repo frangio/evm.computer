@@ -44,26 +44,31 @@
       -1.25rem 0 var(--paper),
       1.25rem 0 var(--paper);
   }
+  /* The heading itself does not fade. It shows live, so an open search field slides shut over
+     it. */
+  ::view-transition-old(header) {
+    display: none;
+  }
+  ::view-transition-new(header) {
+    animation: none;
+  }
   @media (width > 740px) {
     :root {
       --nudge: 1.25rem;
+      --leave: 90ms;
+      --arrive: 150ms 70ms;
 
       &:has(article:not([hidden])) {
         --nudge: -1.25rem;
+        --leave: 70ms;
+        --arrive: 130ms 50ms;
       }
-      &::view-transition-old(root) {
-        animation: leave 90ms ease-in both;
-      }
-      &::view-transition-new(root) {
-        animation: arrive 150ms 70ms ease-out both;
-      }
-      &:has(article:not([hidden]))::view-transition-old(root) {
-        animation-duration: 70ms;
-      }
-      &:has(article:not([hidden]))::view-transition-new(root) {
-        animation-duration: 130ms;
-        animation-delay: 50ms;
-      }
+    }
+    ::view-transition-old(root) {
+      animation: leave var(--leave) ease-in both;
+    }
+    ::view-transition-new(root) {
+      animation: arrive var(--arrive) ease-out both;
     }
   }
   @keyframes leave {

@@ -1,14 +1,14 @@
-/* A button at the end of the heading. It grows to the left into a field while it has the focus or a
-   query, so the magnifier stays in place. The input always has its full width and the button clips
-   it, because Chrome mixes up letters typed while an input itself grows. */
+/* A button at the end of the heading. While it has the focus or a query, it grows to the left into
+   a field over the heading, so nothing else moves. The input always has its full width and the
+   button clips it, because Chrome mixes up letters typed while an input itself grows. */
 .search {
-  /* On a phone there is no room beside the heading, so the field covers its end. */
-  @media (width <= 740px) {
-    position: absolute;
-    right: 0;
-    padding-left: 0.875rem;
-    background: var(--paper);
-  }
+  position: absolute;
+  right: 0;
+  padding-left: var(--search-gap);
+  background: var(--paper);
+  font-size: var(--heading-size);
+  /* Puts the baseline of the magnifier on the baseline of the heading. */
+  translate: 0 round(0.1em, 1px);
 }
 .search label {
   --field: min(14rem, 100vw - 10rem);
@@ -16,15 +16,12 @@
   align-items: center;
   justify-content: end;
   overflow: clip;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding-inline: calc((1.75rem - 1em) / 2);
+  width: var(--search-size);
+  height: var(--search-size);
+  padding-inline: calc((var(--search-size) - 1em) / 2);
   border-radius: var(--radius);
-  font-size: var(--heading-size);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  /* Puts the baseline of the magnifier on the baseline of the heading. */
-  translate: 0 round(0.1em, 1px);
 
   @media (prefers-reduced-motion: no-preference) {
     transition:
@@ -65,7 +62,7 @@
     }
   }
   &:is(:focus-within, :has(input:not(:placeholder-shown))) {
-    width: calc(var(--field) + 2.25rem);
+    width: calc(var(--field) + var(--search-size) + 0.5rem);
   }
   &:focus-within {
     background: var(--selection);
