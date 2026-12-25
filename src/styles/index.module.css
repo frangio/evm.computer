@@ -1,51 +1,105 @@
 .page {
-  --header-height: clamp(5.5rem, 9.6vw, 8rem);
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
-  width: min(100% - 2.5rem, 62.5rem);
+  --header-height: 4.5rem;
+  --heading-size: clamp(1.25rem, 5vw, 1.75rem);
+  width: min(100% - 2.5rem, 90rem);
   margin-inline: auto;
 }
-.heading {
+/* Stays at the top of the window. */
+.header {
   display: flex;
   align-items: center;
-  gap: 0.5em;
-  height: var(--header-height);
-  font-size: calc(var(--header-height) / 4);
+  gap: 0.875rem;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+  view-transition-name: header;
+}
+.heading {
+  flex: 1;
+  font-size: var(--heading-size);
   font-weight: 620;
   letter-spacing: -0.03em;
-  line-height: 1;
+  line-height: var(--header-height);
 
+  & a {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em;
+    color: inherit;
+    text-decoration: none;
+  }
   & span {
     flex: 1;
-    height: 0.09em;
+    /* As thick as Paper Mono's underscore at this weight. A line exactly on the baseline looks
+       lower than the letters, so it sits slightly above. */
+    height: 0.102em;
     background: currentColor;
-    /* Center the line on the lowercase letters. */
-    translate: 0 0.08em;
+    translate: 0 -0.018em;
   }
-}
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem 3rem;
+  & b {
+    font-weight: inherit;
+  }
+  /* Room for the search button, which is laid over the header. */
+  @media (width <= 740px) {
+    margin-right: 2.625rem;
+  }
 }
 .details {
+  position: relative;
   padding-bottom: 1.25rem;
 }
-/* Side by side, the list and the details scroll separately. */
-@media (width > 740px) {
-  .page {
-    height: 100dvh;
+.close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0;
+  z-index: 1;
+  width: 2rem;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 1.5rem;
+  line-height: 2rem;
+  text-align: center;
+  text-decoration: none;
+
+  &:hover {
+    background: var(--hover);
+    color: var(--ink);
   }
-  .layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+.page:not(:has(article:not([hidden]))) .details {
+  display: none;
+}
+.page:has(article:not([hidden])) {
+  /* A phone shows the open entry, or the list while searching. */
+  @media (width <= 740px) {
+    &:has([type='search']:placeholder-shown) nav,
+    &:not(:has([type='search']:placeholder-shown)) .details {
+      display: none;
+    }
   }
-  .details {
-    /* Start at the top of the page, with the card padded down to below the header, so that it
-       scrolls over the header. */
-    margin-top: calc(-1 * var(--header-height));
-    padding-top: var(--header-height);
-    overflow: auto;
-    scrollbar-width: none;
-    z-index: 1;
+  /* The list stays in place while the page scrolls the details. */
+  @media (width > 740px) {
+    & .layout {
+      display: grid;
+      grid-template-columns: 15rem minmax(0, 1fr);
+      align-items: start;
+      column-gap: 3rem;
+    }
+    & nav {
+      position: sticky;
+      top: var(--header-height);
+      max-height: calc(100dvh - var(--header-height));
+      overflow: auto;
+      scrollbar-width: none;
+    }
+    & nav a {
+      /* Keep the rows around the open one in view. */
+      scroll-margin-block: 3rem;
+    }
   }
+}
+/* Rows that get the focus stop below the heading. */
+:root:has(.page) {
+  scroll-padding-top: 6rem;
 }

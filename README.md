@@ -29,9 +29,9 @@ without installing Astro. The build also rejects duplicate codes and names.
 
 - Emit one record per instruction, including each PUSH, DUP and SWAP variant. Order is arbitrary.
   `code` is a two-digit uppercase hex byte without `0x`. `name` is the uppercase mnemonic
-  used for links such as `#SUB`. The site sorts by byte and opens SUB or the first record.
-  The sidebar groups PUSH1–32, DUP1–16 and SWAP1–16 at build time. PUSH0, DUPN and
-  SWAPN remain individual entries. The generator never needs to emit group headings.
+  used for links such as `#SUB`. The site sorts by byte and opens on the overview of all records.
+  The overview shows PUSH1–32, DUP1–16 and SWAP1–16 as one row each. PUSH0, DUPN and
+  SWAPN remain individual rows. The generator never needs to emit group headings.
 - Use plain text for all labels and expressions. `fork` names the introducing upgrade.
 - `stack.before` and `stack.after` describe the affected stack slice, top first. Omit the
   unchanged tail. Use `[]` for an empty slice and one string per symbolic value. For
@@ -54,9 +54,11 @@ without installing Astro. The build also rejects duplicate codes and names.
   calculator also names its `function`: the instruction for the formula at Fusaka, or a name such
   as `SLOAD@Istanbul`. The page lists each fork with its changes.
 
-Astro renders the list and details from `src/components/`. The browser script `src/app.js` handles
-navigation and filtering. CSS follows the system color scheme and defaults to light.
-Palette values live in `src/styles/theme.css`. `src/styles/global.css` puts the reset
+Astro renders the overview and the details from `src/components/`. The stack effects in the
+overview use short names, which `src/effects.js` lists by hand; `npm test` checks that each takes
+as many words as the data says. The browser script `src/app.js` handles navigation and search.
+CSS follows the system color scheme and defaults to light. Palette values live in
+`src/styles/theme.css`. `src/styles/global.css` puts the reset
 ([Josh Comeau's](https://www.joshwcomeau.com/css/custom-css-reset/)), theme and base styles in
 cascade layers. Component styles are CSS modules outside any layer, so they override those.
 

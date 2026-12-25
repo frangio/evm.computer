@@ -1,14 +1,13 @@
 .instruction {
   container-type: inline-size;
-  padding: clamp(1.25rem, 5vw, 2.5rem);
 }
 .title {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
   gap: 1ch;
-  /* The longest names fit on one line with the code. */
-  font-size: clamp(1.5rem, 9cqi, 2.25rem);
+  margin-block: 1rem 1.25rem;
+  /* The longest names fit on one line with the code and the close button. */
+  font-size: min(2.25rem, (100cqi - 2.5rem) / 13);
   font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1.15;
@@ -17,13 +16,39 @@
   color: var(--muted);
   font-weight: 400;
 }
+/* The numbers of a family, such as PUSH1 to PUSH32. */
+.variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr));
+  margin-bottom: 1.25rem;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+
+  @container (width >= 40rem) {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+  }
+  & a {
+    display: block;
+    padding-block: 0.25rem;
+    border-radius: var(--radius);
+    color: var(--muted);
+    text-align: center;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--hover);
+    }
+    &[aria-current] {
+      background: var(--selection);
+      color: var(--selection-text);
+      font-weight: 650;
+    }
+  }
+}
 .facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 1rem 8cqi;
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--rule);
+  grid-template-columns: 7rem minmax(0, 1fr);
   font-size: var(--text-md);
 
   & > div {
@@ -31,14 +56,14 @@
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
     align-items: baseline;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--rule);
   }
   & dt,
   & .none {
     color: var(--muted);
-    font-weight: 450;
   }
   & dd {
-    font-weight: 500;
     overflow-wrap: break-word;
   }
   /* Narrow cards put each label above its value. */

@@ -1,0 +1,21 @@
+---
+import styles from './Search.module.css'
+---
+
+<search class={styles.search}>
+  <label title="Search (/)">
+    <input
+      type="search"
+      placeholder=" "
+      aria-label="Search instructions and precompiles by name or byte"
+      aria-keyshortcuts="/"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <!-- Drawn like a letter, in units of 1/1000 em with the baseline at 750. -->
+    <svg viewBox="0 0 1000 1000" aria-hidden="true">
+      <circle cx="426" cy="431" r="156"></circle>
+      <path d="M536 541L743 748"></path>
+    </svg>
+  </label>
+</search>

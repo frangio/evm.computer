@@ -1,18 +1,21 @@
 ---
 import '../styles/global.css'
 import instructions from '../../data/instructions.json'
-import { fromInstructions, readCatalog } from '../catalog.js'
+import { fromInstructions, gasSummary, overviewGroups, readCatalog } from '../catalog.js'
 import Instruction from '../components/Instruction.astro'
-import Sidebar from '../components/Sidebar.astro'
+import Overview from '../components/Overview.astro'
+import Search from '../components/Search.astro'
 import styles from '../styles/index.module.css'
 import wabt from 'wabt'
 
 const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
-const initial = opcodes.find((op) => op.name === 'SUB') ?? opcodes[0]
-// The gas calculator's WebAssembly, from the WAT text that `lean/` proves.
-const gasWasm = instructions.gas?.wat
-  ? Buffer.from((await wabt()).parseWat('gas.wat', instructions.gas.wat).toBinary({}).buffer).toString('base64')
-  : null
+const groups = overviewGroups(opcodes)
+const families = groups.flatMap(({ rows }) => rows).filter(({ family }) => family)
+// The gas formulas' WebAssembly, from the WAT text that `lean/` proves.
+const gasWasm = (await wabt()).parseWat('gas.wat', instructions.gas.wat).toBinary({}).buffer
+const { instance: gasModule } = await WebAssembly.instantiate(gasWasm)
+const gasOf = (op) =>
+  gasSummary(op, () => gasModule.exports[op.name](...op.calculator.inputs.map(() => 0n)))
 ---
 
 <!doctype html>
@@ -24,16 +27,20 @@ const gasWasm = instructions.gas?.wat
     <title>evm.computer</title>
   </head>
   <body class={styles.page}>
-    <header>
-      <h1 class={styles.heading}>evm<span></span>computer</h1>
+    <header class={styles.header}>
+      <h1 class={styles.heading}><a href="#">evm<span></span><b>computer</b></a></h1>
+      <Search />
     </header>
     <main class={styles.layout}>
-      <Sidebar opcodes={opcodes} precompiles={precompiles} initial={initial} />
+      <Overview groups={groups} precompiles={precompiles} gasOf={gasOf} />
       <section class={styles.details} aria-live="polite">
-        {[...opcodes, ...precompiles].map((op) => <Instruction op={op} hidden={op !== initial} />)}
+        <a class={styles.close} href="#" aria-label="Close, back to all instructions">×</a>
+        {[...opcodes, ...precompiles].map((op) => (
+          <Instruction op={op} family={families.find(({ items }) => items.includes(op))} />
+        ))}
       </section>
     </main>
-    {gasWasm && <script type="application/octet-stream" id="gas-wasm" set:text={gasWasm} />}
+    <script type="application/octet-stream" id="gas-wasm" set:text={Buffer.from(gasWasm).toString('base64')} />
     <script src="../app.js"></script>
   </body>
 </html>

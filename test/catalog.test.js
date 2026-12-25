@@ -2,19 +2,36 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import wabt from 'wabt'
 import exported from '../data/instructions.json' with { type: 'json' }
-import { fromInstructions, readCatalog, sidebarGroups } from '../src/catalog.js'
+import { fromInstructions, overviewGroups, readCatalog } from '../src/catalog.js'
+import { effects } from '../src/effects.js'
 
-test('only standard numbered families collapse, preserving every variant in byte order', () => {
-  const names = ['PUSH0', 'PUSH1', 'PUSH32', 'DUP1', 'DUP16', 'SWAP1', 'SWAP16', 'DUPN', 'SWAPN']
-  const groups = sidebarGroups(names.map((name) => ({ name })))
+test('only standard numbered families share a row, preserving every variant in byte order', () => {
+  const opcodes = [
+    ['5F', 'PUSH0'], ['60', 'PUSH1'], ['7F', 'PUSH32'], ['80', 'DUP1'],
+    ['90', 'SWAP1'], ['9F', 'SWAP16'], ['E6', 'DUPN'], ['E7', 'SWAPN'],
+  ].map(([code, name]) => ({ code, name }))
   assert.deepEqual(
-    groups.map((group) => group.family),
-    [null, 'PUSH', 'DUP', 'SWAP', null, null],
+    overviewGroups(opcodes).map(({ digit, rows }) => [digit, rows.map(({ items }) => items.map(({ name }) => name))]),
+    [
+      ['5', [['PUSH0']]],
+      ['6', [['PUSH1', 'PUSH32']]],
+      ['8', [['DUP1']]],
+      ['9', [['SWAP1', 'SWAP16']]],
+      ['E', [['DUPN'], ['SWAPN']]],
+    ],
   )
-  assert.deepEqual(
-    groups.flatMap((group) => group.items.map((op) => op.name)),
-    names,
-  )
+})
+
+test('every row of the overview has an effect that takes as many words as EthLib says', () => {
+  const { opcodes, precompiles } = readCatalog(fromInstructions(exported))
+  const heads = overviewGroups(opcodes).flatMap(({ rows }) => rows.map(({ items }) => items[0]))
+  assert.deepEqual(Object.keys(effects).toSorted(), [...heads, ...precompiles].map(({ name }) => name).toSorted())
+  for (const { name, stack } of heads) {
+    if (!stack) continue
+    const [before, after = ''] = effects[name].split('→')
+    assert.equal(before.split(' ').filter(Boolean).length, stack.before.length, name)
+    assert.equal(after.trim() !== '', stack.after.length > 0, name)
+  }
 })
 
 const stop = {

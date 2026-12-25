@@ -1,19 +1,20 @@
 ---
-import surface from '../styles/surface.module.css'
+import { isUpcoming } from '../catalog.js'
 import Calculator from './Calculator.astro'
 import styles from './Instruction.module.css'
+import Upcoming from './Upcoming.astro'
 
-const { op, hidden } = Astro.props
+const { op, family } = Astro.props
 const { stack, gasRange, halts } = op
 const stackRows = [
-  { label: 'Pops', words: stack?.before ?? [] },
-  { label: 'Pushes', words: stack?.after ?? [] },
+  { label: 'pops', words: stack?.before ?? [] },
+  { label: 'pushes', words: stack?.after ?? [] },
 ].filter(({ words }) => words.length > 0)
 // A precompile's call data and output, each a row of fields with their sizes in bytes.
 const layoutRows = op.callData
   ? [
-      { label: 'Input', layout: op.callData },
-      { label: 'Output', layout: op.output },
+      { label: 'input', layout: op.callData },
+      { label: 'output', layout: op.output },
     ]
   : []
 // A fork's name in words: TangerineWhistle is Tangerine Whistle.
@@ -26,11 +27,29 @@ const changesTitle = (changes) => {
 }
 ---
 
-<article id={`details-${op.name}`} class:list={[surface.card, styles.instruction]} hidden={hidden}>
+<article
+  class={styles.instruction}
+  data-name={op.name}
+  data-code={op.code}
+  data-row={family?.items[0].name ?? op.name}
+  hidden
+>
   <h2 class={styles.title}>
-    {op.name}
     <span class={styles.code}>{op.code}</span>
+    <span>{op.name}</span>
+    {isUpcoming(op) && <Upcoming fork={op.fork} />}
   </h2>
+  {family && (
+    <ol class={styles.variants} aria-label={`${family.family} variants`}>
+      {family.items.map(({ name }) => (
+        <li>
+          <a href={`#${name}`} aria-label={name} aria-current={name === op.name ? 'true' : undefined}>
+            {name.slice(family.family.length)}
+          </a>
+        </li>
+      ))}
+    </ol>
+  )}
   <dl class={styles.facts}>
     {stackRows.map(({ label, words }) => (
       <div>
@@ -72,17 +91,17 @@ const changesTitle = (changes) => {
     })}
     {stackRows.length === 0 && stack !== undefined && (
       <div>
-        <dt>Stack</dt>
+        <dt>stack</dt>
         <dd class={styles.none}>{stack ? 'No stack effect' : 'Depends on the immediate byte'}</dd>
       </div>
     )}
     <div>
-      <dt>Gas cost</dt>
+      <dt>gas cost</dt>
       <dd>{op.gas}</dd>
     </div>
     {gasRange && String(gasRange.max) !== op.gas && (
       <div>
-        <dt>Gas range</dt>
+        <dt>gas range</dt>
         <dd>
           {gasRange.min === gasRange.max ? gasRange.min : `${gasRange.min} – ${gasRange.max ?? 'unbounded'}`}
         </dd>
@@ -90,12 +109,12 @@ const changesTitle = (changes) => {
     )}
     {halts && halts.when !== '0' && (
       <div>
-        <dt>Halts when</dt>
+        <dt>halts when</dt>
         <dd>{halts.when}</dd>
       </div>
     )}
     <div>
-      <dt>Calculate</dt>
+      <dt>calculate</dt>
       {op.calculator ? (
         <dd><Calculator name={op.name} inputs={op.calculator.inputs} /></dd>
       ) : (
@@ -103,7 +122,7 @@ const changesTitle = (changes) => {
       )}
     </div>
     <div>
-      <dt>History</dt>
+      <dt>history</dt>
       <dd>
         <ol class={styles.history}>
           {op.history.map(({ fork, changes }) => (

@@ -67,14 +67,34 @@ export function readCatalog(data) {
   return { opcodes: data.opcodes.toSorted(byCode), precompiles: precompiles.toSorted(byCode) }
 }
 
-export function sidebarGroups(opcodes) {
+// The overview's rows, grouped by the first digit of the byte. PUSH1–32, DUP1–16 and SWAP1–16 are
+// one row each, which holds every variant.
+export function overviewGroups(opcodes) {
   const groups = []
+  let row
   for (const op of opcodes) {
     const match = /^(PUSH|DUP|SWAP)([1-9]\d*)$/.exec(op.name)
     const family = match && Number(match[2]) <= (match[1] === 'PUSH' ? 32 : 16) ? match[1] : null
-    const previous = groups.at(-1)
-    if (family && previous?.family === family) previous.items.push(op)
-    else groups.push({ family, items: [op] })
+    if (family && row?.family === family) {
+      row.items.push(op)
+      continue
+    }
+    row = { family, items: [op] }
+    const digit = op.code[0]
+    if (groups.at(-1)?.digit === digit) groups.at(-1).rows.push(row)
+    else groups.push({ digit, rows: [row] })
   }
   return groups
+}
+
+// The data covers forks up to Fusaka, and only names what comes with Glamsterdam.
+export const isUpcoming = ({ fork }) => fork === 'Glamsterdam'
+
+// The gas of an entry in a few characters: 3, 100–2600, or 30+ when it has no upper limit. A
+// precompile's formula has no proved range and grows with its inputs, so `least` gives its lower end.
+export function gasSummary({ gas, gasRange }, least) {
+  if (gas === '?' || /^\d+$/.test(gas)) return gas
+  if (!gasRange) return `${least()}+`
+  const { min, max } = gasRange
+  return max === null ? `${min}+` : min === max ? `${min}` : `${min}–${max}`
 }

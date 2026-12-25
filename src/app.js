@@ -1,133 +1,158 @@
 const $ = (selector) => document.querySelector(selector)
 const nav = $('nav')
-const search = $('input')
+const search = $('[type=search]')
 const rows = [...nav.querySelectorAll('a')]
-let matches = rows
-const initial = nav.querySelector('[aria-current]')
-let selected = initial
+// A family such as PUSH1–32 has an entry for each variant and one row for all of them.
+const entries = [...document.querySelectorAll('article')].map((article) => ({
+  article,
+  name: article.dataset.name,
+  code: article.dataset.code,
+  row: rows.find((row) => row.hash === '#' + article.dataset.row),
+}))
+let matches = entries
+let current = null
+let overviewScroll = 0
 
-function select(link) {
-  const toggle = link.closest('[data-family]')?.querySelector('button')
-  if (toggle) toggle.ariaExpanded = 'true'
-  selected.removeAttribute('aria-current')
-  selected.tabIndex = -1
-  $('article:not([hidden])').hidden = true
-  selected = link
-  link.ariaCurrent = 'true'
-  link.tabIndex = 0
-  document.getElementById('details-' + link.hash.slice(1)).hidden = false
-  reveal(link)
+// Tab reaches one row, and the arrow keys move between them.
+let active = rows[0]
+for (const row of rows) row.tabIndex = row === active ? 0 : -1
+function activate(row) {
+  active.tabIndex = -1
+  active = row
+  active.tabIndex = 0
+}
+nav.addEventListener('focusin', (event) => {
+  activate(event.target)
+})
+
+function open(entry) {
+  if (entry === current) return
+  const top = entry?.row.getBoundingClientRect().top
+  const fromOverview = !current
+  if (fromOverview) overviewScroll = scrollY
+  else {
+    current.article.hidden = true
+    current.row.removeAttribute('aria-current')
+  }
+  current = entry
+  filter('')
+  if (!entry) return scrollTo(0, overviewScroll)
+  entry.article.hidden = false
+  entry.row.ariaCurrent = 'true'
+  activate(entry.row)
+  scrollTo(0, 0)
+  // The row stays at the height where it was clicked, when the list can scroll that far.
+  if (fromOverview) nav.scrollTop += entry.row.getBoundingClientRect().top - top
+  entry.row.scrollIntoView({ block: 'nearest' })
 }
 
-function reveal(row) {
-  const top = row.getBoundingClientRect().top - nav.getBoundingClientRect().top
-  if (top < 0 || top + 2 * row.offsetHeight > nav.clientHeight) {
-    nav.scrollTop += top - (nav.clientHeight - row.offsetHeight) / 2
-  }
+function filter(text) {
+  search.value = text
+  const q = text.trim().toUpperCase()
+  const code = q.replace(/^0X/, '')
+  matches = entries.filter((entry) => entry.name.includes(q) || entry.code.startsWith(code))
+  const hits = new Set(matches.map(({ row }) => row))
+  for (const row of rows) row.toggleAttribute('data-miss', !hits.has(row))
+  // Rows that come back can push the open one out of view.
+  current?.row.scrollIntoView({ block: 'nearest' })
+}
+search.oninput = () => filter(search.value)
+// Pressing the magnifier while the field is open keeps the focus, so the field does not start to close.
+search.closest('label').onmousedown = (event) => {
+  if (event.target !== search) event.preventDefault()
+}
+
+const linked = () => entries.find(({ name }) => '#' + name === location.hash.toUpperCase()) ?? null
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+function show() {
+  const entry = linked()
+  // Only opening from the overview and closing back to it are animated.
+  if (!entry === !current || reducedMotion.matches || !document.startViewTransition) return open(entry)
+  // The animation is dropped when the window is resized or another one starts.
+  document.startViewTransition(() => open(linked())).ready.catch(() => {})
+}
+window.onhashchange = show
+open(linked())
+
+// The page fades out where it is and `open` sets the new position, so nothing else may scroll it.
+// A link to "#" would go to the top first, and the Back button to the old position.
+function close() {
+  history.pushState(null, '', location.pathname + location.search)
+  show()
+}
+document.onclick = (event) => {
+  if (!current || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.target.closest('a')?.getAttribute('href') !== '#') return
+  event.preventDefault()
+  close()
+}
+// Reloading or coming back from another site still restores the position.
+window.onpageshow = () => {
+  history.scrollRestoration = 'manual'
+}
+window.onpagehide = () => {
+  history.scrollRestoration = 'auto'
+}
+
+// The open entry's own link does not change the hash, but still ends a search.
+nav.onclick = (event) => {
+  if (event.target.closest('a')?.hash === location.hash) filter('')
 }
 
 let pointer = null
 let hovered = null
-let hoveredToggle = null
-function trackRow(target) {
-  const toggle = target?.closest('nav button')
-  if (toggle !== hoveredToggle) {
-    hoveredToggle?.removeAttribute('data-hovered')
-    toggle?.setAttribute('data-hovered', '')
-    hoveredToggle = toggle
-  }
-  let row = target?.closest('nav a')
-  if (toggle) {
-    const group = toggle.nextElementSibling
-    row = toggle.ariaExpanded === 'false' && group.contains(selected) ? selected : group.firstElementChild
-  }
+function hover(target) {
+  const row = target?.closest('nav a')
   if (row === hovered) return
   hovered?.removeAttribute('data-hovered')
   row?.setAttribute('data-hovered', '')
   hovered = row
 }
-
-nav.onpointerenter = nav.onpointermove = (event) => {
+nav.onpointerover = nav.onpointermove = (event) => {
   if (event.pointerType !== 'mouse') return
   pointer = { x: event.clientX, y: event.clientY }
-  trackRow(event.target)
+  hover(event.target)
 }
 nav.onpointerleave = nav.onpointercancel = () => {
   pointer = null
-  trackRow()
+  hover()
 }
-function refreshHover() {
-  // Browsers can defer :hover updates until scrolling stops.
-  if (pointer) trackRow(document.elementFromPoint(pointer.x, pointer.y))
-}
-nav.onscroll = refreshHover
-
-for (const toggle of nav.querySelectorAll('button')) {
-  toggle.onclick = () => {
-    toggle.ariaExpanded = String(toggle.ariaExpanded !== 'true')
-    if (toggle.ariaExpanded === 'true') reveal(toggle)
-    refreshHover()
-  }
+// Browsers can defer :hover updates until scrolling stops.
+nav.onscroll = window.onscroll = () => {
+  if (pointer) hover(document.elementFromPoint(pointer.x, pointer.y))
 }
 
-for (const link of rows) {
-  link.onclick = (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    if (location.hash !== link.hash) history.pushState(null, '', link.hash)
-    select(link)
-  }
-}
-
-function showRows(q) {
-  trackRow()
-  nav.toggleAttribute('data-filtering', !!q)
-  const code = q.replace(/^0X/, '')
-  matches = rows.filter((link) => {
-    link.hidden = !link.hash.slice(1).includes(q) && !link.firstElementChild.textContent.startsWith(code)
-    return !link.hidden
-  })
-  $('nav p').hidden = matches.length > 0
-}
-
-function filter() {
-  const q = search.value.trim().toUpperCase()
-  showRows(q)
-  if (!matches.length) return
-  const link =
-    matches.find((link) => link.hash === '#' + q || link.firstElementChild.textContent === q) ??
-    (matches.includes(selected) ? selected : matches[0])
-  if (link !== selected) history.replaceState(null, '', link.hash)
-  select(link)
-}
-search.oninput = filter
-function followHash() {
-  search.value = ''
-  showRows('')
-  select(rows.find((link) => link.hash === location.hash.toUpperCase()) ?? initial)
-}
-window.onhashchange = followHash
 document.onkeydown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('form')) return
   if (event.key === '/') {
     event.preventDefault()
+    // The field is always in view.
+    search.focus({ preventScroll: true })
     search.select()
   } else if (event.key === 'Escape') {
-    search.value = ''
+    if (search.value) filter('')
+    else if (current) close()
     search.blur()
-    filter()
   } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    // With nothing open, the arrow keys scroll the page unless the list has the focus.
+    if (!current && event.target !== search && !nav.contains(event.target)) return
     event.preventDefault()
-    const next = matches[matches.indexOf(selected) + (event.key === 'ArrowUp' ? -1 : 1)]
-    if (next) {
-      next.click()
-      if (document.activeElement !== search) next.focus({ preventScroll: true })
-    }
+    const shown = rows.filter((row) => !row.hasAttribute('data-miss'))
+    const from = event.target === search && (search.value || !current) ? -1 : shown.indexOf(active)
+    const next = shown[from + (event.key === 'ArrowUp' ? -1 : 1)]
+    if (!next) return
+    // While searching, the arrow keys only move through the matches, and Enter opens one.
+    const opens = current && !search.value
+    if (opens) location.hash = next.hash
+    if (!opens || event.target !== search) next.focus()
   } else if (event.key === 'Enter' && event.target === search) {
-    if (matches.length) selected.focus({ preventScroll: true })
+    const q = search.value.trim().toUpperCase()
+    if (!q || !matches.length) return
+    const { name, row } = matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]
+    location.hash = name
+    row.focus()
   }
 }
-followHash()
 
 // The gas calculator runs the WebAssembly that `lean/` compiles from each gas formula and proves
 // equal to it. Each function takes its inputs as 64-bit integers, in the order of the form's

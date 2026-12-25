@@ -1,0 +1,60 @@
+---
+import { isUpcoming } from '../catalog.js'
+import { effects } from '../effects.js'
+import Upcoming from './Upcoming.astro'
+import styles from './Overview.module.css'
+
+const { groups, precompiles, gasOf } = Astro.props
+
+const row = ({ family, items }) => {
+  const [op] = items
+  return {
+    op,
+    label: family ? `${op.name}–${items.length}` : op.name,
+    // Text and subscripts, in turns.
+    effect: effects[op.name].split(/_(\w+)/),
+  }
+}
+const instructionGroups = groups.map(({ digit, rows }) => ({ digit, rows: rows.map(row) }))
+const precompileRows = precompiles.map((op) => row({ items: [op] }))
+const half = Math.ceil(precompileRows.length / 2)
+const panels = [
+  { area: 'a', groups: instructionGroups.filter(({ digit }) => digit < '3') },
+  { area: 'b', groups: instructionGroups.filter(({ digit }) => digit >= '3' && digit < '5') },
+  { area: 'c', groups: instructionGroups.filter(({ digit }) => digit >= '5') },
+  { area: 'd', precompiles: true, groups: [{ rows: precompileRows.slice(0, half) }] },
+  { area: 'e', precompiles: true, groups: [{ rows: precompileRows.slice(half) }] },
+]
+---
+
+<nav class={styles.overview} aria-label="Instructions and precompiles">
+  <div class={styles.panels}>
+    {panels.map(({ area, precompiles, groups }) => (
+      <div class:list={[styles.panel, precompiles && styles.precompiles]} style={`grid-area: ${area}`}>
+        <div class={styles.head}>
+          <span>{precompiles ? 'precompile' : 'name'}</span>
+          <span>{precompiles ? 'data' : 'stack'}</span>
+          <span>gas</span>
+        </div>
+        {groups.map(({ digit, rows }) => (
+          <div class={styles.group}>
+            <span class={styles.digit} aria-hidden="true">{digit}</span>
+            <div class={styles.rows}>
+              {rows.map(({ op, label, effect }) => (
+                <a class={styles.row} href={`#${op.name}`}>
+                  <span class={styles.code}>{op.code}</span>
+                  <span class={styles.name}>{label}{isUpcoming(op) && <> <Upcoming fork={op.fork} /></>}</span>
+                  <span class={styles.effect}>
+                    {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
+                  </span>
+                  <span class={styles.gas}>{gasOf(op)}</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    ))}
+  </div>
+  <p class={styles.none}>No matching instructions or precompiles.</p>
+</nav>

@@ -1,0 +1,74 @@
+/* A button at the end of the heading. It grows to the left into a field while it has the focus or a
+   query, so the magnifier stays in place. The input always has its full width and the button clips
+   it, because Chrome mixes up letters typed while an input itself grows. */
+.search {
+  /* On a phone there is no room beside the heading, so the field covers its end. */
+  @media (width <= 740px) {
+    position: absolute;
+    right: 0;
+    padding-left: 0.875rem;
+    background: var(--paper);
+  }
+}
+.search label {
+  --field: min(14rem, 100vw - 10rem);
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  overflow: clip;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding-inline: calc((1.75rem - 1em) / 2);
+  border-radius: var(--radius);
+  font-size: var(--heading-size);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  /* Puts the baseline of the magnifier on the baseline of the heading. */
+  translate: 0 round(0.1em, 1px);
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      width 150ms ease-out,
+      background-color 150ms ease-out;
+  }
+  &:where(:hover, :has(input:not(:placeholder-shown))) {
+    background: var(--hover);
+  }
+  & svg {
+    flex: none;
+    width: 1em;
+    /* The ring is as tall as the round letters of the heading, which rise 12 units above the flat
+       ones to look equal. The tip of the handle drops 30 units below the baseline, because a point
+       looks shorter still, which also centers its weight on that of the "r". */
+    stroke-width: 90;
+    stroke-linecap: butt;
+  }
+  & input {
+    flex: none;
+    width: var(--field);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    /* Phones zoom in on a field with smaller text. */
+    font-size: 1rem;
+    letter-spacing: -0.02em;
+    outline: none;
+
+    &::-webkit-search-cancel-button {
+      appearance: none;
+      width: 0.75rem;
+      height: 0.75rem;
+      background: var(--muted);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E");
+      cursor: pointer;
+    }
+  }
+  &:is(:focus-within, :has(input:not(:placeholder-shown))) {
+    width: calc(var(--field) + 2.25rem);
+  }
+  &:focus-within {
+    background: var(--selection);
+    color: var(--selection-text);
+  }
+}

@@ -26,4 +26,56 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* Between the overview and an entry, no element moves from one to the other. One fades out and
+     then the other fades in, and a nudge that runs through both makes it look like one slide: to
+     the left when opening, and to the right when closing. The nudge is as wide as the margin of
+     the page, so nothing is cut off. A phone, which has no index, only crossfades. */
+  ::view-transition {
+    background: var(--paper);
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 180ms;
+  }
+  /* The heading still covers the rows under it when those move out sideways. */
+  ::view-transition-group(header) {
+    box-shadow:
+      -1.25rem 0 var(--paper),
+      1.25rem 0 var(--paper);
+  }
+  @media (width > 740px) {
+    :root {
+      --nudge: 1.25rem;
+
+      &:has(article:not([hidden])) {
+        --nudge: -1.25rem;
+      }
+      &::view-transition-old(root) {
+        animation: leave 90ms ease-in both;
+      }
+      &::view-transition-new(root) {
+        animation: arrive 150ms 70ms ease-out both;
+      }
+      &:has(article:not([hidden]))::view-transition-old(root) {
+        animation-duration: 70ms;
+      }
+      &:has(article:not([hidden]))::view-transition-new(root) {
+        animation-duration: 130ms;
+        animation-delay: 50ms;
+      }
+    }
+  }
+  @keyframes leave {
+    to {
+      opacity: 0;
+      translate: var(--nudge);
+    }
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      translate: calc(-1 * var(--nudge));
+    }
+  }
 }
