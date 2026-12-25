@@ -96,10 +96,16 @@
     border-top: 1px solid var(--rule);
   }
 }
-/* The first digit of the bytes beside it. */
+/* The first digit of the bytes beside it, which stays in view while its group scrolls. */
 .digit {
   background: var(--hover);
   text-align: center;
+
+  & span {
+    display: block;
+    position: sticky;
+    top: var(--list-top);
+  }
 
   &:empty {
     background: none;

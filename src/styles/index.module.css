@@ -1,5 +1,7 @@
 .page {
   --header-height: 4.5rem;
+  /* Where the list starts in the box that scrolls it: the page, or the index itself. */
+  --list-top: var(--header-height);
   --heading-size: clamp(1.25rem, 5vw, 1.75rem);
   width: min(100% - 2.5rem, 90rem);
   margin-inline: auto;
@@ -87,6 +89,7 @@
       column-gap: 3rem;
     }
     & nav {
+      --list-top: 0px;
       position: sticky;
       top: var(--header-height);
       max-height: calc(100dvh - var(--header-height));

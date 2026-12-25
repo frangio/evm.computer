@@ -38,7 +38,7 @@ const panels = [
         </div>
         {groups.map(({ digit, rows }) => (
           <div class={styles.group}>
-            <span class={styles.digit} aria-hidden="true">{digit}</span>
+            <div class={styles.digit} aria-hidden="true">{digit && <span>{digit}</span>}</div>
             <div class={styles.rows}>
               {rows.map(({ op, label, effect }) => (
                 <a class={styles.row} href={pathOf(op)}>
