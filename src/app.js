@@ -150,9 +150,9 @@ document.onkeydown = (event) => {
   } else if (event.key === 'Enter' && event.target === search) {
     const q = search.value.trim().toUpperCase()
     if (!q || !matches.length) return
-    const { path, row } = matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]
+    const { path } = matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]
     go(path)
-    row.focus()
+    search.blur()
   }
 }
 
