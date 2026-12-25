@@ -1,10 +1,10 @@
 ---
-import { isUpcoming } from '../catalog.js'
+import { isUpcoming, pathOf } from '../catalog.js'
 import Calculator from './Calculator.astro'
 import styles from './Instruction.module.css'
 import Upcoming from './Upcoming.astro'
 
-const { op, family } = Astro.props
+const { op, family, open } = Astro.props
 const { stack, gasRange, halts } = op
 const stackRows = [
   { label: 'pops', words: stack?.before ?? [] },
@@ -31,8 +31,9 @@ const changesTitle = (changes) => {
   class={styles.instruction}
   data-name={op.name}
   data-code={op.code}
-  data-row={family?.items[0].name ?? op.name}
-  hidden
+  data-path={pathOf(op)}
+  data-row={pathOf(family?.items[0] ?? op)}
+  hidden={!open}
 >
   <h2 class={styles.title}>
     <span class={styles.code}>{op.code}</span>
@@ -41,10 +42,10 @@ const changesTitle = (changes) => {
   </h2>
   {family && (
     <ol class={styles.variants} aria-label={`${family.family} variants`}>
-      {family.items.map(({ name }) => (
+      {family.items.map((item) => (
         <li>
-          <a href={`#${name}`} aria-label={name} aria-current={name === op.name ? 'true' : undefined}>
-            {name.slice(family.family.length)}
+          <a href={pathOf(item)} aria-label={item.name} aria-current={item === op ? 'true' : undefined}>
+            {item.name.slice(family.family.length)}
           </a>
         </li>
       ))}

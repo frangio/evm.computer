@@ -1,5 +1,5 @@
 ---
-import { isUpcoming } from '../catalog.js'
+import { isUpcoming, pathOf } from '../catalog.js'
 import { effects } from '../effects.js'
 import Upcoming from './Upcoming.astro'
 import styles from './Overview.module.css'
@@ -41,7 +41,7 @@ const panels = [
             <span class={styles.digit} aria-hidden="true">{digit}</span>
             <div class={styles.rows}>
               {rows.map(({ op, label, effect }) => (
-                <a class={styles.row} href={`#${op.name}`}>
+                <a class={styles.row} href={pathOf(op)}>
                   <span class={styles.code}>{op.code}</span>
                   <span class={styles.name}>{label}{isUpcoming(op) && <> <Upcoming fork={op.fork} /></>}</span>
                   <span class={styles.effect}>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import wabt from 'wabt'
 import exported from '../data/instructions.json' with { type: 'json' }
-import { fromInstructions, overviewGroups, readCatalog } from '../src/catalog.js'
+import { fromInstructions, overviewGroups, pathOf, readCatalog } from '../src/catalog.js'
 import { effects } from '../src/effects.js'
 
 test('only standard numbered families share a row, preserving every variant in byte order', () => {
@@ -100,7 +100,7 @@ test('gives each era of an instruction and of a precompile a calculator with its
   }
 })
 
-test('rejects ambiguous byte and link identities', () => {
+test('rejects duplicate bytes and names', () => {
   for (const other of [
     { ...stop, code: '01' },
     { ...stop, name: 'HALT' },
@@ -133,6 +133,10 @@ test('sorts precompiles by address, past one byte, and keeps names unique across
     /duplicate name STOP/,
   )
   assert.throws(() => readCatalog({ version: 1, opcodes: [stop], precompiles: [precompile('0x01', 'X')] }), /precompiles\/0/)
+  assert.deepEqual(
+    [catalog.opcodes[0], ...catalog.precompiles].map(pathOf),
+    ['/instruction/00', '/precompile/001', '/precompile/011', '/precompile/100'],
+  )
   assert.deepEqual(catalog.precompiles[0].callData, layout)
   const { callData, ...noCallData } = precompile('01', 'X')
   assert.throws(() => readCatalog({ version: 1, opcodes: [stop], precompiles: [noCallData] }), /precompiles\/0/)

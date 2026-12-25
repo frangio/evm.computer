@@ -7,7 +7,8 @@ const entries = [...document.querySelectorAll('article')].map((article) => ({
   article,
   name: article.dataset.name,
   code: article.dataset.code,
-  row: rows.find((row) => row.hash === '#' + article.dataset.row),
+  path: article.dataset.path,
+  row: rows.find((row) => row.pathname === article.dataset.row),
 }))
 let matches = entries
 let current = null
@@ -62,7 +63,7 @@ search.closest('label').onmousedown = (event) => {
   if (event.target !== search) event.preventDefault()
 }
 
-const linked = () => entries.find(({ name }) => '#' + name === location.hash.toUpperCase()) ?? null
+const linked = () => entries.find(({ path }) => path === location.pathname) ?? null
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 function show() {
   const entry = linked()
@@ -71,32 +72,33 @@ function show() {
   // The animation is dropped when the window is resized or another one starts.
   document.startViewTransition(() => open(linked())).ready.catch(() => {})
 }
-window.onhashchange = show
+window.onpopstate = show
 open(linked())
 
-// The page fades out where it is and `open` sets the new position, so nothing else may scroll it.
-// A link to "#" would go to the top first, and the Back button to the old position.
-function close() {
-  history.pushState(null, '', location.pathname + location.search)
-  show()
+function go(path) {
+  if (path !== location.pathname) {
+    history.pushState(null, '', path)
+    return show()
+  }
+  // A link to the page that is already open still ends a search.
+  filter('')
+  if (!current) scrollTo(0, 0)
 }
+// Every page has all the entries, so no link has to load another one.
 document.onclick = (event) => {
-  if (!current || event.ctrlKey || event.metaKey || event.shiftKey) return
-  if (event.target.closest('a')?.getAttribute('href') !== '#') return
+  if (event.ctrlKey || event.metaKey || event.shiftKey) return
+  const link = event.target.closest('a')
+  if (!link) return
   event.preventDefault()
-  close()
+  go(link.pathname)
 }
+// The page fades out where it is and `open` sets the new position, so the Back button may not scroll it.
 // Reloading or coming back from another site still restores the position.
 window.onpageshow = () => {
   history.scrollRestoration = 'manual'
 }
 window.onpagehide = () => {
   history.scrollRestoration = 'auto'
-}
-
-// The open entry's own link does not change the hash, but still ends a search.
-nav.onclick = (event) => {
-  if (event.target.closest('a')?.hash === location.hash) filter('')
 }
 
 let pointer = null
@@ -131,7 +133,7 @@ document.onkeydown = (event) => {
     search.select()
   } else if (event.key === 'Escape') {
     if (search.value) filter('')
-    else if (current) close()
+    else if (current) go('/')
     search.blur()
   } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     // With nothing open, the arrow keys scroll the page unless the list has the focus.
@@ -143,13 +145,13 @@ document.onkeydown = (event) => {
     if (!next) return
     // While searching, the arrow keys only move through the matches, and Enter opens one.
     const opens = current && !search.value
-    if (opens) location.hash = next.hash
+    if (opens) go(next.pathname)
     if (!opens || event.target !== search) next.focus()
   } else if (event.key === 'Enter' && event.target === search) {
     const q = search.value.trim().toUpperCase()
     if (!q || !matches.length) return
-    const { name, row } = matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]
-    location.hash = name
+    const { path, row } = matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]
+    go(path)
     row.focus()
   }
 }

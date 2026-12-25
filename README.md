@@ -28,8 +28,9 @@ without installing Astro. The build also rejects duplicate codes and names.
 ```
 
 - Emit one record per instruction, including each PUSH, DUP and SWAP variant. Order is arbitrary.
-  `code` is a two-digit uppercase hex byte without `0x`. `name` is the uppercase mnemonic
-  used for links such as `#SUB`. The site sorts by byte and opens on the overview of all records.
+  `code` is a two-digit uppercase hex byte without `0x`. `name` is the uppercase mnemonic.
+  The entry's page is at its byte, such as `/instruction/03`. The site sorts by byte and opens on
+  the overview of all records.
   The overview shows PUSH1–32, DUP1–16 and SWAP1–16 as one row each. PUSH0, DUPN and
   SWAPN remain individual rows. The generator never needs to emit group headings.
 - Use plain text for all labels and expressions. `fork` names the introducing upgrade.
@@ -42,8 +43,8 @@ without installing Astro. The build also rejects duplicate codes and names.
   or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
 - `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas` and
   `calculator` as above. `code` is the address in uppercase hex without `0x`, at least two digits,
-  such as `0A` or `100`. A precompile has no stack, and its formula reads numbers from the call
-  data, such as `size`. No precompile shares a name with an instruction.
+  such as `0A` or `100`, and its page has three digits, as in `/precompile/00A`. A precompile has
+  no stack, and its formula reads numbers from the call data, such as `size`. No precompile shares a name with an instruction.
 - `calculator.inputs` lists the formula's inputs in the order its WebAssembly function takes
   them, each with its text and whether it is a yes/no fact. The function, named after the
   instruction, is in the WAT module at `gas.wat` of `data/instructions.json`.

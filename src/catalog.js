@@ -53,8 +53,8 @@ function rejectDuplicates(list, key) {
   }
 }
 
-// The opcodes and the precompiles, each in the order of its code. A name is a link, so no two
-// share one, while an opcode and a precompile can share a code.
+// The opcodes and the precompiles, each in the order of its code. A name is also a WebAssembly
+// function, so no two share one, while an opcode and a precompile can share a code.
 export function readCatalog(data) {
   if (!validate(data)) {
     const { instancePath, message } = validate.errors[0]
@@ -66,6 +66,11 @@ export function readCatalog(data) {
   rejectDuplicates([...data.opcodes, ...precompiles], 'name')
   return { opcodes: data.opcodes.toSorted(byCode), precompiles: precompiles.toSorted(byCode) }
 }
+
+// The page of an entry: /instruction/01 for the byte, or /precompile/001 for the address, which has
+// three digits since P256VERIFY is at 100. Only a precompile has call data.
+export const pathOf = ({ code, callData }) =>
+  callData ? `/precompile/${code.padStart(3, '0')}` : `/instruction/${code}`
 
 // The overview's rows, grouped by the first digit of the byte. PUSH1–32, DUP1–16 and SWAP1–16 are
 // one row each, which holds every variant.

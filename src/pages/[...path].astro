@@ -1,13 +1,24 @@
 ---
 import '../styles/global.css'
 import instructions from '../../data/instructions.json'
-import { fromInstructions, gasSummary, overviewGroups, readCatalog } from '../catalog.js'
+import { fromInstructions, gasSummary, overviewGroups, pathOf, readCatalog } from '../catalog.js'
 import Instruction from '../components/Instruction.astro'
 import Overview from '../components/Overview.astro'
 import Search from '../components/Search.astro'
 import styles from '../styles/index.module.css'
 import wabt from 'wabt'
 
+// The overview at / and a page for each entry. Every page holds all the entries and shows its own,
+// and `app.js` moves between them without loading another page.
+export function getStaticPaths() {
+  const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
+  return [
+    { params: { path: undefined } },
+    ...[...opcodes, ...precompiles].map((op) => ({ params: { path: pathOf(op).slice(1) }, props: { open: op.name } })),
+  ]
+}
+
+const { open } = Astro.props
 const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
 const groups = overviewGroups(opcodes)
 const families = groups.flatMap(({ rows }) => rows).filter(({ family }) => family)
@@ -28,15 +39,15 @@ const gasOf = (op) =>
   </head>
   <body class={styles.page}>
     <header class={styles.header}>
-      <h1 class={styles.heading}><a href="#">evm<span></span><b>computer</b></a></h1>
+      <h1 class={styles.heading}><a href="/">evm<span></span><b>computer</b></a></h1>
       <Search />
     </header>
     <main class={styles.layout}>
       <Overview groups={groups} precompiles={precompiles} gasOf={gasOf} />
       <section class={styles.details} aria-live="polite">
-        <a class={styles.close} href="#" aria-label="Close, back to all instructions">×</a>
+        <a class={styles.close} href="/" aria-label="Close, back to all instructions">×</a>
         {[...opcodes, ...precompiles].map((op) => (
-          <Instruction op={op} family={families.find(({ items }) => items.includes(op))} />
+          <Instruction op={op} family={families.find(({ items }) => items.includes(op))} open={op.name === open} />
         ))}
       </section>
     </main>
