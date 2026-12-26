@@ -79,7 +79,7 @@
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
-    animation-duration: 180ms;
+    animation-duration: 120ms;
   }
   /* The heading still covers the rows under it when those move out sideways. */
   ::view-transition-group(header) {
@@ -98,20 +98,16 @@
   @media (width > 740px) {
     :root {
       --nudge: 1.25rem;
-      --leave: 90ms;
-      --arrive: 150ms 70ms;
 
       &:has(article:not([hidden])) {
         --nudge: -1.25rem;
-        --leave: 70ms;
-        --arrive: 130ms 50ms;
       }
     }
     ::view-transition-old(root) {
-      animation: leave var(--leave) ease-in both;
+      animation: leave 50ms ease-in both;
     }
     ::view-transition-new(root) {
-      animation: arrive var(--arrive) ease-out both;
+      animation: arrive 85ms 35ms ease-out both;
     }
   }
   @keyframes leave {

@@ -25,9 +25,9 @@
 
   @media (prefers-reduced-motion: no-preference) {
     transition:
-      width 150ms ease-out,
-      box-shadow 150ms ease-out,
-      background-color 150ms ease-out;
+      width 120ms ease-out,
+      box-shadow 120ms ease-out,
+      background-color 120ms ease-out;
   }
   &:where(:hover, :has(input:not(:placeholder-shown))) {
     background: var(--hover);
