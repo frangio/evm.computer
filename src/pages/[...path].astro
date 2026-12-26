@@ -35,6 +35,9 @@ const gasOf = (op) =>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32" />
+    {['CommitMono-400', 'CommitMono-600', 'Inter-400'].map((font) => (
+      <link rel="preload" href={`/fonts/${font}.woff2`} as="font" type="font/woff2" crossorigin />
+    ))}
     <title>evm.computer</title>
   </head>
   <body class={styles.page}>

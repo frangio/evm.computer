@@ -23,7 +23,7 @@
   /* Room for the search button, which is laid over the header. */
   margin-right: calc(var(--search-gap) + var(--search-size));
   font-size: var(--heading-size);
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.03em;
   line-height: var(--header-height);
 
@@ -36,9 +36,9 @@
   }
   & span {
     flex: 1;
-    /* As thick as Paper Mono's underscore at this weight. A line exactly on the baseline looks
+    /* As thick as Commit Mono's underscore at this weight. A line exactly on the baseline looks
        lower than the letters, so it sits slightly above. */
-    height: 0.102em;
+    height: 0.107em;
     background: currentColor;
     translate: 0 -0.018em;
   }

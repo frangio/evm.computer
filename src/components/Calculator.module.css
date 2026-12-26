@@ -8,7 +8,6 @@
   }
   & label {
     color: var(--muted);
-    font-weight: 450;
     overflow-wrap: anywhere;
   }
 }

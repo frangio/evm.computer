@@ -4,18 +4,61 @@
 @import './reset.css' layer(reset);
 @import './theme.css' layer(theme);
 
+/* scripts/fonts.sh makes these files. The size adjustments give both fonts the same x-height. */
 @font-face {
-  font-family: 'Paper Mono';
-  font-weight: 100 800;
-  src: url(/fonts/PaperMono.woff2);
+  font-family: 'Commit Mono';
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 97%;
+  src: url(/fonts/CommitMono-400.woff2);
+}
+@font-face {
+  font-family: 'Commit Mono';
+  font-weight: 600;
+  font-display: swap;
+  size-adjust: 97%;
+  src: url(/fonts/CommitMono-600.woff2);
+}
+@font-face {
+  font-family: Inter;
+  font-display: swap;
+  size-adjust: 96%;
+  src: url(/fonts/Inter-400.woff2);
+}
+/* Until those load, system fonts take their place at the same width and height, so that nothing
+   moves. Consolas is narrower than the other monospaces. */
+@font-face {
+  font-family: 'Mono Fallback';
+  size-adjust: 96.7%;
+  ascent-override: 90.3%;
+  descent-override: 20.1%;
+  line-gap-override: 0%;
+  src: local('Menlo'), local('DejaVu Sans Mono'), local('Liberation Mono'), local('Droid Sans Mono');
+}
+@font-face {
+  font-family: 'Consolas Fallback';
+  size-adjust: 105.9%;
+  ascent-override: 82.4%;
+  descent-override: 18.3%;
+  line-gap-override: 0%;
+  src: local('Consolas');
+}
+@font-face {
+  font-family: 'Sans Fallback';
+  size-adjust: 102%;
+  ascent-override: 91.2%;
+  descent-override: 22.7%;
+  line-gap-override: 0%;
+  src: local('Arial'), local('Liberation Sans'), local('Roboto');
 }
 
 @layer base {
   body {
     background: var(--paper);
     color: var(--ink);
-    font-family: 'Paper Mono', monospace;
-    font-feature-settings: 'ss02', 'ss03', 'zero';
+    font-family: var(--mono);
+    /* Smart kerning in Commit Mono, and a straight 6 and 9 in Commit Mono and Inter */
+    font-feature-settings: 'ss05', 'cv06', 'cv03', 'cv04';
   }
   :focus-visible {
     outline: 2px solid var(--accent);

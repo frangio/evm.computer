@@ -62,6 +62,8 @@ CSS follows the system color scheme and defaults to light. Palette values live i
 `src/styles/theme.css`. `src/styles/global.css` puts the reset
 ([Josh Comeau's](https://www.joshwcomeau.com/css/custom-css-reset/)), theme and base styles in
 cascade layers. Component styles are CSS modules outside any layer, so they override those.
+Code, names and numbers are in Commit Mono, and words in Inter; `scripts/fonts.sh` rebuilds both
+from their sources.
 
 ## Instruction data from EthLib
 
