@@ -82,6 +82,9 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
   /* The tint of the link under the mouse fades when it appears or disappears, and jumps when it
      moves from link to link. Its strength grows on `main`, where the hovered link takes it from, and
      fades out on the link that had it last. Scrolling hides it with a faster fade of its own. */
@@ -117,59 +120,6 @@
       & a:hover {
         --hover-strength: inherit;
       }
-    }
-  }
-  /* Between the overview and an entry, no element moves from one to the other. One fades out and
-     then the other fades in, and a nudge that runs through both makes it look like one slide: to
-     the left when opening, and to the right when closing. The nudge is as wide as the margin of
-     the page, so nothing is cut off. A phone, which has no index, only crossfades. */
-  ::view-transition {
-    background: var(--paper);
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation-duration: 120ms;
-  }
-  /* The heading still covers the rows under it when those move out sideways. */
-  ::view-transition-group(header) {
-    box-shadow:
-      -1.25rem 0 var(--paper),
-      1.25rem 0 var(--paper);
-  }
-  /* The heading itself does not fade. It shows live, so an open search field slides shut over
-     it. */
-  ::view-transition-old(header) {
-    display: none;
-  }
-  ::view-transition-new(header) {
-    animation: none;
-  }
-  @media (width > 740px) {
-    :root {
-      --nudge: 1.25rem;
-
-      &:has(article:not([hidden])) {
-        --nudge: -1.25rem;
-      }
-    }
-    ::view-transition-old(root) {
-      animation: leave 50ms ease-in both;
-    }
-    ::view-transition-new(root) {
-      animation: arrive 85ms 35ms ease-out both;
-    }
-  }
-  @keyframes leave {
-    to {
-      opacity: 0;
-      translate: var(--nudge);
-    }
-  }
-  @keyframes arrive {
-    from {
-      opacity: 0;
-      translate: calc(-1 * var(--nudge));
     }
   }
 }

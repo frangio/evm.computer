@@ -23,7 +23,6 @@
   z-index: 3;
   height: var(--header-height);
   background: var(--paper);
-  view-transition-name: header;
 }
 .heading {
   flex: 1;
@@ -80,6 +79,11 @@
     width: 1rem;
     text-align: center;
   }
+  &:active {
+    background:
+      linear-gradient(var(--hover) 0 0) content-box,
+      var(--paper);
+  }
 }
 .details {
   padding-bottom: 1.25rem;
@@ -90,27 +94,25 @@
   stroke-width: 90;
   stroke-linecap: butt;
 }
-.page:not(:has(article:not([hidden]))) :is(.back, .details) {
+.layout:not(:has(article:not([hidden]))) :is(.back, .details) {
   display: none;
 }
-.page:has(article:not([hidden])) {
+.layout:has(article:not([hidden])) {
   /* A phone shows the open entry, or the list while searching. */
   @media (width <= 740px) {
-    &:has([type='search']:placeholder-shown) nav,
-    &:not(:has([type='search']:placeholder-shown)) :is(.back, .details) {
+    .page:has([type='search']:placeholder-shown) & nav,
+    .page:not(:has([type='search']:placeholder-shown)) & :is(.back, .details) {
       display: none;
     }
   }
   /* The list stays in place while the page scrolls the details. */
   @media (width > 740px) {
     --title-top: var(--header-height);
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    align-items: start;
+    column-gap: 3rem;
 
-    & .layout {
-      display: grid;
-      grid-template-columns: 15rem minmax(0, 1fr);
-      align-items: start;
-      column-gap: 3rem;
-    }
     & .back,
     & nav {
       grid-area: 1 / 1;

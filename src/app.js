@@ -88,18 +88,92 @@ label.ontouchcancel = () => opening(false)
 // The focus follows right after this and keeps the field open. A long press gives none, so it closes.
 label.ontouchend = () => setTimeout(opening, 300, false)
 
+const header = $('header')
+const back = main.querySelector('a')
+const details = $('section')
 const linked = () => entries.find(({ path }) => path === location.pathname) ?? null
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-function show(event) {
+const narrow = matchMedia('(width <= 740px)')
+
+// Snapshot only the visible outgoing view so it can fade out while the incoming view fades in,
+// avoiding both a blank-screen flash and full-viewport View Transition bugs on iOS Safari.
+function cloneOutgoing() {
+  const ghost = main.cloneNode(false)
+  if (!current) {
+    ghost.append(nav.cloneNode(true))
+  } else {
+    ghost.append(back.cloneNode(true))
+    if (!narrow.matches) ghost.append(nav.cloneNode(true))
+    const section = details.cloneNode(false)
+    section.append(current.article.cloneNode(true))
+    ghost.append(section)
+  }
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.inert = true
+  for (const el of ghost.querySelectorAll('[id]')) el.removeAttribute('id')
+  const rect = main.getBoundingClientRect()
+  const headerBottom = header.getBoundingClientRect().bottom
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    top: `${rect.top}px`,
+    left: `${rect.left}px`,
+    width: `${rect.width}px`,
+    margin: '0',
+    zIndex: '1',
+    pointerEvents: 'none',
+    clipPath: `inset(${Math.max(0, headerBottom - rect.top)}px -2rem 0 -2rem)`,
+  })
+  const navScroll = nav.scrollTop
+  document.body.append(ghost)
+  const ghostNav = ghost.querySelector('nav')
+  if (ghostNav) ghostNav.scrollTop = navScroll
+  return ghost
+}
+
+let transition = null
+async function show(event) {
+  transition?.cancel()
+  transition = null
   const entry = linked()
   // Only opening from the overview and going back to it are animated, unless the browser already
   // animated it, as Safari does for a swipe.
   const animated = !entry !== !current && !event?.hasUAVisualTransition
-  if (!animated || reducedMotion.matches || !document.startViewTransition) return open(entry)
+  if (!animated || reducedMotion.matches || !main.animate) return open(entry)
   // The overview fades out with the row already marked, so a pressed row keeps its color.
   if (entry) mark(entry.row)
-  // The animation is dropped when the window is resized or another one starts.
-  document.startViewTransition(() => open(linked())).ready.catch(() => {})
+  // Left when opening an entry, right when returning to the overview.
+  const dir = entry ? -1 : 1
+  const nudge = narrow.matches ? '0.75rem' : '1.25rem'
+  const ghost = cloneOutgoing()
+  open(entry)
+  const leave = ghost.animate(
+    [
+      { opacity: 1, transform: 'translateX(0)' },
+      { opacity: 0, transform: `translateX(calc(${dir} * ${nudge}))` },
+    ],
+    { duration: 90, easing: 'ease-in', fill: 'forwards' },
+  )
+  const arrive = main.animate(
+    [
+      { opacity: 0, transform: `translateX(calc(${-dir} * ${nudge}))` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ],
+    { duration: 120, delay: 25, easing: 'ease-out', fill: 'backwards' },
+  )
+  const cleanup = () => {
+    leave.cancel()
+    arrive.cancel()
+    ghost.remove()
+  }
+  const currentTransition = { cancel: cleanup }
+  transition = currentTransition
+  try {
+    await Promise.all([leave.finished, arrive.finished])
+  } catch {
+    return
+  }
+  ghost.remove()
+  if (transition === currentTransition) transition = null
 }
 window.onpopstate = show
 open(linked())
