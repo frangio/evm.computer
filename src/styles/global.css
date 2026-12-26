@@ -74,7 +74,7 @@
     font-feature-settings: 'ss05', 'cv06', 'cv03', 'cv04';
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-border);
   }
   svg {
     fill: none;
