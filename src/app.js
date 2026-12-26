@@ -77,10 +77,12 @@ search.closest('label').onmousedown = (event) => {
 
 const linked = () => entries.find(({ path }) => path === location.pathname) ?? null
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-function show() {
+function show(event) {
   const entry = linked()
-  // Only opening from the overview and going back to it are animated.
-  if (!entry === !current || reducedMotion.matches || !document.startViewTransition) return open(entry)
+  // Only opening from the overview and going back to it are animated, unless the browser already
+  // animated it, as Safari does for a swipe.
+  const animated = !entry !== !current && !event?.hasUAVisualTransition
+  if (!animated || reducedMotion.matches || !document.startViewTransition) return open(entry)
   // The overview fades out with the row already marked, so a pressed row keeps its color.
   if (entry) mark(entry.row)
   // The animation is dropped when the window is resized or another one starts.
