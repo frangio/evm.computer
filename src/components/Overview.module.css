@@ -226,11 +226,12 @@
 }
 /* Beside the details, which show the rest, it is an index of names. */
 @container (width < 17rem) {
-  /* The link back to the overview takes its place. */
-  .panel:first-child .head {
-    display: none;
+  /* Without its head, the first half of the precompiles keeps as much space below the thick line as
+     there is above it. */
+  .precompiles:has(+ .precompiles) {
+    padding-top: 0.75rem;
   }
-  .head :nth-child(n + 3),
+  .head,
   .effect,
   .gas {
     display: none;
