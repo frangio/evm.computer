@@ -27,6 +27,13 @@ const gasWasm = (await wabt()).parseWat('gas.wat', instructions.gas.wat).toBinar
 const { instance: gasModule } = await WebAssembly.instantiate(gasWasm)
 const gasOf = (op) =>
   gasSummary(op, () => gasModule.exports[op.name](...op.calculator.inputs.map(() => 0n)))
+// The wordmark is kerned by hand: the space after each letter, in em.
+const wordmark = {
+  evm: [-0.08, -0.01],
+  computer: [-0.065, 0.015, 0.025, -0.025, -0.06, -0.075, -0.065],
+}
+const kerned = (word) =>
+  [...word].map((letter, i) => ({ letter, style: `letter-spacing: ${wordmark[word][i] ?? 0}em` }))
 ---
 
 <!doctype html>
@@ -42,7 +49,13 @@ const gasOf = (op) =>
   </head>
   <body class={styles.page}>
     <header class={styles.header}>
-      <h1 class={styles.heading}><a href="/">evm<span></span><b>computer</b></a></h1>
+      <h1 class={styles.heading}>
+        <a href="/" aria-label="evm.computer">
+          <b>{kerned('evm').map(({ letter, style }) => <span style={style}>{letter}</span>)}</b>
+          <span class={styles.line}></span>
+          <b>{kerned('computer').map(({ letter, style }) => <span style={style}>{letter}</span>)}</b>
+        </a>
+      </h1>
       <Search />
     </header>
     <main class={styles.layout}>

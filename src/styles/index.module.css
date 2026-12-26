@@ -24,7 +24,6 @@
   margin-right: calc(var(--search-gap) + var(--search-size));
   font-size: var(--heading-size);
   font-weight: 600;
-  letter-spacing: -0.03em;
   line-height: var(--header-height);
 
   & a {
@@ -34,7 +33,7 @@
     color: inherit;
     text-decoration: none;
   }
-  & span {
+  & .line {
     flex: 1;
     /* As thick as Commit Mono's underscore at this weight. A line exactly on the baseline looks
        lower than the letters, so it sits slightly above. */
@@ -43,6 +42,8 @@
     translate: 0 -0.018em;
   }
   & b {
+    /* No smart kerning on top of the kerning by hand */
+    font-feature-settings: normal;
     font-weight: inherit;
   }
 }
