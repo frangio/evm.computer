@@ -89,13 +89,32 @@
     letter-spacing: -0.02em;
     outline: none;
 
+    /* Firefox has none, so the clear button is our own. */
     &::-webkit-search-cancel-button {
-      appearance: none;
-      width: 0.75rem;
-      height: 0.75rem;
-      background: var(--muted);
-      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E");
-      cursor: pointer;
+      display: none;
+    }
+  }
+}
+/* Takes the place of the magnifier while there is a query. */
+.clear {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: var(--button-size);
+  height: 100%;
+  /* As wide as the magnifier in the layout, so the input stays in place */
+  margin-inline: calc((1em - var(--button-size)) / 2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+
+  input:not(:placeholder-shown) ~ & {
+    display: grid;
+
+    & + svg {
+      display: none;
     }
   }
 }

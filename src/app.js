@@ -71,9 +71,13 @@ function filter(text) {
 }
 search.oninput = () => filter(search.value)
 const label = search.closest('label')
-// Pressing the magnifier while the field is open keeps the focus, so the field does not start to close.
+// Pressing the magnifier or the cross of the open field keeps the focus, so it does not start to close.
 label.onmousedown = (event) => {
   if (event.target !== search) event.preventDefault()
+}
+label.querySelector('button').onclick = () => {
+  filter('')
+  search.focus({ preventScroll: true })
 }
 // The keyboard of an iPhone blocks the page once the field has the focus, and comes up only if the
 // focus is part of the tap, so it cannot wait for the field to open. Instead, the field starts to
