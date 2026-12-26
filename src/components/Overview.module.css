@@ -118,7 +118,10 @@
   color: inherit;
   text-decoration: none;
 
-  &:focus-visible {
+  /* While typing a search, the row that Enter opens looks like it has the focus. */
+  &:focus-visible,
+  :where(:root:has([type='search']:focus)) &[data-target] {
+    outline: 2px solid var(--focus-border);
     outline-offset: -2px;
     background: var(--hover);
   }

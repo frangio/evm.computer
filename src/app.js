@@ -11,7 +11,8 @@ const entries = [...document.querySelectorAll('article')].map((article) => ({
   path: article.dataset.path,
   row: rows.find((row) => row.pathname === article.dataset.row),
 }))
-let matches = entries
+// The entry that Enter opens from the search field
+let target = null
 let current = null
 let overviewScroll = 0
 
@@ -44,7 +45,6 @@ function open(entry) {
   filter('')
   if (!entry) return scrollTo(0, overviewScroll)
   entry.article.hidden = false
-  activate(entry.row)
   scrollTo(0, 0)
   // The row stays at the height where it was clicked, when the list can scroll that far.
   if (fromOverview) nav.scrollTop += entry.row.getBoundingClientRect().top - top
@@ -55,11 +55,19 @@ function filter(text) {
   search.value = text
   const q = text.trim().toUpperCase()
   const code = q.replace(/^0X/, '')
-  matches = entries.filter((entry) => entry.name.includes(q) || entry.code.startsWith(code))
+  const matches = entries.filter((entry) => entry.name.includes(q) || entry.code.startsWith(code))
   const hits = new Set(matches.map(({ row }) => row))
   for (const row of rows) row.toggleAttribute('data-miss', !hits.has(row))
+  // Without matches, Tab skips the list.
+  active.tabIndex = hits.size ? 0 : -1
+  target?.row.removeAttribute('data-target')
+  target = q ? (matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]) : null
+  target?.row.setAttribute('data-target', '')
+  const entry = target ?? current
+  if (!entry) return
+  activate(entry.row)
   // Rows that come back can push the open one out of view.
-  current?.row.scrollIntoView({ block: 'nearest' })
+  entry.row.scrollIntoView({ block: 'nearest' })
 }
 search.oninput = () => filter(search.value)
 // Pressing the magnifier while the field is open keeps the focus, so the field does not start to close.
@@ -116,6 +124,12 @@ nav.onscroll = window.onscroll = () => {
   scrolling = setTimeout(() => main.removeAttribute('data-scrolling'), 100)
 }
 
+// The row before (-1) or after (1) the active one, among the matches while searching
+function neighbor(step) {
+  const shown = rows.filter((row) => !row.hasAttribute('data-miss'))
+  return shown[shown.indexOf(active) + step]
+}
+
 document.onkeydown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('form')) return
   if (event.key === '/') {
@@ -132,19 +146,24 @@ document.onkeydown = (event) => {
     // With nothing open, the arrow keys scroll the page unless the list has the focus.
     if (!current && event.target !== search && !nav.contains(event.target)) return
     event.preventDefault()
-    const shown = rows.filter((row) => !row.hasAttribute('data-miss'))
-    const from = event.target === search && (search.value || !current) ? -1 : shown.indexOf(active)
-    const next = shown[from + (event.key === 'ArrowUp' ? -1 : 1)]
+    // With nothing open or searched, they enter the list at its first row.
+    const enters = event.target === search && !search.value && !current
+    const next = enters ? event.key === 'ArrowDown' && rows[0] : neighbor(event.key === 'ArrowUp' ? -1 : 1)
     if (!next) return
     // While searching, the arrow keys only move through the matches, and Enter opens one.
     const opens = current && !search.value
     if (opens) go(next.pathname)
     if (!opens || event.target !== search) next.focus()
+  } else if (event.key === 'Tab' && search.value) {
+    // While searching, Tab steps through the matches too, and leaves the list at either end.
+    if (!nav.contains(event.target) && (event.target !== search || event.shiftKey)) return
+    const next = neighbor(event.shiftKey ? -1 : 1)
+    if (!next) return
+    event.preventDefault()
+    next.focus()
   } else if (event.key === 'Enter' && event.target === search) {
-    const q = search.value.trim().toUpperCase()
-    if (!q || !matches.length) return
-    const { path } = matches.find((entry) => entry.name === q || entry.code === q) ?? matches[0]
-    go(path)
+    if (!target) return
+    go(target.path)
     search.blur()
   }
 }
