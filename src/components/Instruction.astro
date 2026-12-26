@@ -61,12 +61,7 @@ const changesTitle = (changes) => {
     {immediateLimits && (
       <div>
         <dt>immediate</dt>
-        <dd>
-          {immediateLimits.values}
-          <p class={styles.note}>
-            Bytes {immediateLimits.invalid.first} to {immediateLimits.invalid.last} are invalid
-          </p>
-        </dd>
+        <dd>{immediateLimits.values}</dd>
       </div>
     )}
     {stackRows.map(({ label, words }) => (

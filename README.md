@@ -43,7 +43,8 @@ without installing Astro. The build also rejects duplicate codes and names.
 - `immediates` lists the names of the values encoded in the code after the instruction's byte, such as
   `["n"]` for DUPN. EXCHANGE has two, `["n", "m"]`, in one byte. Omit it when there are none.
 - `immediateLimits` gives the condition `values` that the immediates meet, and the `first` and `last`
-  `invalid` byte. Omit it when all bytes are valid. The page shows it as the immediate row.
+  `invalid` byte. Omit it when all bytes are valid. The page shows only the condition,
+  as it says nothing else about the encoding.
 - `gas` is the text of a gas formula from `lean/EvmComputer/Gas/`, shown as is, such as `3`
   or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
 - `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas` and
