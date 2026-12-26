@@ -1,12 +1,14 @@
 ---
 import '../styles/global.css'
 import instructions from '../../data/instructions.json'
-import { fromInstructions, gasSummary, overviewGroups, pathOf, readCatalog } from '../catalog.js'
+import { fromInstructions, overviewGroups, pathOf, readCatalog } from '../catalog.js'
+import { HEIGHT, WIDTH } from '../card.js'
+import { gasOf, gasWasm } from '../gas.js'
+import { kerned } from '../wordmark.js'
 import Instruction from '../components/Instruction.astro'
 import Overview from '../components/Overview.astro'
 import Search from '../components/Search.astro'
 import styles from '../styles/index.module.css'
-import wabt from 'wabt'
 
 // The overview at / and a page for each entry. Every page holds all the entries and shows its own,
 // and `app.js` moves between them without loading another page.
@@ -22,18 +24,8 @@ const { open } = Astro.props
 const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
 const groups = overviewGroups(opcodes)
 const families = groups.flatMap(({ rows }) => rows).filter(({ family }) => family)
-// The gas formulas' WebAssembly, from the WAT text that `lean/` proves.
-const gasWasm = (await wabt()).parseWat('gas.wat', instructions.gas.wat).toBinary({}).buffer
-const { instance: gasModule } = await WebAssembly.instantiate(gasWasm)
-const gasOf = (op) =>
-  gasSummary(op, () => gasModule.exports[op.name](...op.calculator.inputs.map(() => 0n)))
-// The wordmark is kerned by hand: the space after each letter, in em.
-const wordmark = {
-  evm: [-0.08, -0.01],
-  computer: [-0.065, 0.015, 0.025, -0.025, -0.06, -0.075, -0.065],
-}
-const kerned = (word) =>
-  [...word].map((letter, i) => ({ letter, style: `letter-spacing: ${wordmark[word][i] ?? 0}em` }))
+const title = open ?? 'evm.computer'
+const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') : '/overview'}.png`, Astro.site)
 ---
 
 <!doctype html>
@@ -46,14 +38,21 @@ const kerned = (word) =>
       <link rel="preload" href={`/fonts/${font}.woff2`} as="font" type="font/woff2" crossorigin />
     ))}
     <title>evm.computer</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="evm.computer" />
+    <meta property="og:title" content={title} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content={WIDTH} />
+    <meta property="og:image:height" content={HEIGHT} />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body class={styles.page}>
     <header class={styles.header}>
       <h1 class={styles.heading}>
         <a href="/" aria-label="evm.computer">
-          <b>{kerned('evm').map(({ letter, style }) => <span style={style}>{letter}</span>)}</b>
+          <b>{kerned('evm').map(({ letter, space }) => <span style={`letter-spacing: ${space}em`}>{letter}</span>)}</b>
           <span class={styles.line}></span>
-          <b>{kerned('computer').map(({ letter, style }) => <span style={style}>{letter}</span>)}</b>
+          <b>{kerned('computer').map(({ letter, space }) => <span style={`letter-spacing: ${space}em`}>{letter}</span>)}</b>
         </a>
       </h1>
       <Search />

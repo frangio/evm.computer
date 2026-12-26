@@ -46,3 +46,7 @@ export const effects = {
   BLS12_G2MSM: 'G_2 s → G_2', BLS12_PAIRING_CHECK: 'G_1 G_2 → ok', BLS12_MAP_FP_TO_G1: 'x → G_1',
   BLS12_MAP_FP2_TO_G2: 'x → G_2', P256VERIFY: 'h r s x y → ok',
 }
+
+// Each numbered variant has its own card. Those after the first leave out the words in between.
+const variants = { PUSH: '→ a', DUP: '… a → a … a', SWAP: 'a … b → b … a' }
+export const effectOf = (name) => effects[name] ?? variants[name.replace(/\d+$/, '')]

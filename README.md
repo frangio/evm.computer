@@ -65,6 +65,9 @@ cascade layers. Component styles are CSS modules outside any layer, so they over
 Code, names and numbers are in Commit Mono, and words in Inter; `scripts/fonts.sh` rebuilds both
 from their sources.
 
+Each page has a card for social networks, such as `/cards/instruction/F1.png`. The build draws them
+with `src/card.js` from the same data and fonts.
+
 ## Instruction data from EthLib
 
 `lean/` is a Lean package that reads the instructions from [EthLib](https://github.com/ethereum/EthLib),
