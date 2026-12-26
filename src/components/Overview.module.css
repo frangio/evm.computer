@@ -3,7 +3,6 @@
 .overview {
   container-type: inline-size;
   font-size: var(--text-xs);
-  letter-spacing: -0.02em;
   line-height: 1.25rem;
 }
 .panels {
@@ -76,7 +75,6 @@
   color: var(--muted);
   font-family: var(--sans);
   font-size: var(--text-2xs);
-  letter-spacing: 0;
 
   & :first-child {
     grid-column: 2;

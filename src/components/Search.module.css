@@ -86,7 +86,6 @@
     color: var(--ink);
     /* Phones zoom in on a field with smaller text. */
     font-size: 1rem;
-    letter-spacing: -0.02em;
     outline: none;
 
     /* Firefox has none, so the clear button is our own. */

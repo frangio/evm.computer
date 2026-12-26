@@ -23,7 +23,7 @@ test('only standard numbered families share a row, preserving every variant in b
   )
   assert.deepEqual(
     overviewGroups(opcodes).flatMap(({ rows }) => rows.map(rowLabel)).slice(0, 3),
-    [{ code: '5F', name: 'PUSH0' }, { code: '6✕', name: 'PUSH1–16' }, { code: '7✕', name: 'PUSH17–32' }],
+    [{ code: '5F', name: 'PUSH0' }, { code: '6…', name: 'PUSH1–16' }, { code: '7…', name: 'PUSH17–32' }],
   )
 })
 

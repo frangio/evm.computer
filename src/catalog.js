@@ -92,10 +92,10 @@ export function overviewGroups(opcodes) {
   return groups
 }
 
-// The code and name of a row. The cross in 6✕ stands for any second digit.
+// The code and name of a row. The dots in 6… stand for any second digit.
 export function rowLabel({ family, items }) {
   const [{ code, name }] = items
-  return family ? { code: `${code[0]}✕`, name: `${name}–${items.at(-1).name.slice(family.length)}` } : { code, name }
+  return family ? { code: `${code[0]}…`, name: `${name}–${items.at(-1).name.slice(family.length)}` } : { code, name }
 }
 
 // The data covers forks up to Fusaka, and only names what comes with Glamsterdam.

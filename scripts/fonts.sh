@@ -13,7 +13,7 @@ tool() { uv run -q --with fonttools==4.60.1 --with brotli==1.1.0 "$@"; }
 cut() {
   tool fonttools varLib.instancer -q "$tmp/$2.ttf" $3 -o "$tmp/$1.ttf"
   tool pyftsubset "$tmp/$1.ttf" --output-file="$1.woff2" --flavor=woff2 --no-hinting --layout-features="$4" \
-    --unicodes=U+20-7E,U+A0,U+AC,U+B2-B3,U+B7,U+B9,U+D7,U+2013-2014,U+2018-201D,U+2026,U+2070-2089,U+2190-2193,U+2208-2209,U+2212,U+2227-2228,U+2260-2261,U+2264-2265,U+2715
+    --unicodes=U+20-7E,U+A0,U+AC,U+B2-B3,U+B7,U+B9,U+D7,U+2013-2014,U+2018-201D,U+2026,U+2070-2089,U+2190-2193,U+2208-2209,U+2212,U+2227-2228,U+2260-2261,U+2264-2265
 }
 # At 437, the strokes of Commit Mono are as thick as those of Inter at 400.
 cut CommitMono-400 commit 'wght=437 ital=0' ss05,cv06

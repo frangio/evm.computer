@@ -72,7 +72,7 @@ function name({ code, name }) {
 }
 
 function drawEffect(text, x, y, size) {
-  const style = { font: mono, spacing: -0.02 * size, space: -0.15 * size }
+  const style = { font: mono, space: -0.15 * size }
   // Text and subscripts, in turns.
   return text
     .split(/_(\w+)/)
@@ -98,7 +98,7 @@ const COLUMNS = [24, 23, 24, 22]
 function index(groups) {
   const rows = groups.flatMap(({ digit, rows }) => rows.map((row) => ({ digit, ...row })))
   if (rows.length !== COLUMNS.reduce((a, b) => a + b)) throw new Error('The columns of the card do not fit the index')
-  const style = { size: 14.75, font: mono, spacing: -0.295 }
+  const style = { size: 14.25, font: mono }
   const width = 243
   const line = 16.25
   const top = 177
