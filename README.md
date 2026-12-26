@@ -65,6 +65,10 @@ cascade layers. Component styles are CSS modules outside any layer, so they over
 Code, names and numbers are in Commit Mono, and words in Inter; `scripts/fonts.sh` rebuilds both
 from their sources.
 
+`src/worker.js` runs on Cloudflare for paths with no file. It redirects a code with extra or missing
+leading zeros, or in lowercase, to its page, such as `/precompile/a` to `/precompile/00A`. `npm run dev` and
+`npm run preview` do not run it; `npx wrangler dev` serves a build with it.
+
 Each page has a card for social networks, such as `/cards/instruction/F1.png`. The build draws them
 with `src/card.js` from the same data and fonts.
 
