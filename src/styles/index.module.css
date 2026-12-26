@@ -23,6 +23,10 @@
   z-index: 3;
   height: var(--header-height);
   background: var(--paper);
+  /* Covers scrolled content that slides into the page margins during transitions. */
+  box-shadow:
+    -1.25rem 0 var(--paper),
+    1.25rem 0 var(--paper);
 }
 .heading {
   flex: 1;

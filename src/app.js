@@ -95,8 +95,9 @@ const linked = () => entries.find(({ path }) => path === location.pathname) ?? n
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const narrow = matchMedia('(width <= 740px)')
 
-// Snapshot only the visible outgoing view so it can fade out while the incoming view fades in,
-// avoiding both a blank-screen flash and full-viewport View Transition bugs on iOS Safari.
+// Snapshot only the visible outgoing view inside a fixed scroll container starting below `<header>`.
+// Setting `scrollTop = scrollY` lets the browser's native `position: sticky` position `.head`,
+// `.digit`, `.back`, and `.title` accurately at any scroll offset without manual coordinate hacks.
 function cloneOutgoing() {
   const ghost = main.cloneNode(false)
   if (!current) {
@@ -115,16 +116,22 @@ function cloneOutgoing() {
   const headerBottom = header.getBoundingClientRect().bottom
   Object.assign(ghost.style, {
     position: 'fixed',
-    top: `${rect.top}px`,
+    top: `${headerBottom}px`,
+    bottom: '0',
     left: `${rect.left}px`,
     width: `${rect.width}px`,
     margin: '0',
+    overflow: 'hidden',
     zIndex: '1',
     pointerEvents: 'none',
-    clipPath: `inset(${Math.max(0, headerBottom - rect.top)}px -2rem 0 -2rem)`,
   })
+  ghost.style.setProperty('--header-height', '0px')
+  ghost.style.setProperty('--list-top', '0px')
+  ghost.style.setProperty('--title-top', narrow.matches ? 'var(--back-size)' : '0px')
+  const pageScroll = scrollY
   const navScroll = nav.scrollTop
   document.body.append(ghost)
+  ghost.scrollTop = pageScroll
   const ghostNav = ghost.querySelector('nav')
   if (ghostNav) ghostNav.scrollTop = navScroll
   return ghost

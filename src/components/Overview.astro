@@ -26,37 +26,61 @@ const panels = [
   { area: 'd', precompiles: true, groups: [{ rows: precompileRows.slice(0, half) }] },
   { area: 'e', precompiles: true, groups: [{ rows: precompileRows.slice(half) }] },
 ]
+const layout = [
+  {
+    class: styles.section,
+    blocks: [
+      { class: styles.pair, panels: panels.slice(0, 2) },
+      { panels: panels.slice(2, 3), panelClass: styles.third },
+    ],
+  },
+  {
+    class: [styles.section, styles.precompilesSection],
+    blocks: [{ panels: panels.slice(3), panelClass: styles.precompiles }],
+  },
+]
 ---
 
 <nav class={styles.overview} aria-label="Instructions and precompiles">
   <div class={styles.panels}>
-    {panels.map(({ area, precompiles, groups }) => (
-      <div class:list={[styles.panel, precompiles && styles.precompiles]} style={`grid-area: ${area}`}>
-        <div class={styles.head}>
-          <span>{precompiles ? 'addr' : 'op'}</span>
-          <span>{precompiles ? 'precompile' : 'name'}</span>
-          <span>{precompiles ? 'data' : 'stack'}</span>
-          <span>gas</span>
-        </div>
-        {groups.map(({ digit, rows }) => (
-          <div class={styles.group}>
-            <div class={styles.digit} aria-hidden="true">{digit && <span>{digit}</span>}</div>
-            <div class={styles.rows}>
-              {rows.map(({ op, label, immediates, effect }) => (
-                <a class={styles.row} href={pathOf(op)}>
-                  <span class={styles.code}>{label.code}</span>
-                  <span class={styles.name}>
-                    {label.name}{isUpcoming(op) && <Upcoming fork={op.fork} />}{immediates.map((name) => <> <span class={styles.immediate}>{name}</span></>)}
-                  </span>
-                  <span class={styles.effect}>
-                    {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
-                  </span>
-                  <span class={styles.gas}>{gasOf(op)}</span>
-                </a>
+    {layout.map((section) => (
+      <div class:list={section.class}>
+        {section.blocks.map(({ class: blockClass, panels, panelClass }) => {
+          const Tag = blockClass ? 'div' : Fragment
+          return (
+            <Tag {...(blockClass && { class: blockClass })}>
+              {panels.map(({ area, precompiles, groups }) => (
+                <div class:list={[styles.panel, panelClass]} style={`grid-area: ${area}`}>
+                  <div class={styles.head}>
+                    <span>{precompiles ? 'addr' : 'op'}</span>
+                    <span>{precompiles ? 'precompile' : 'name'}</span>
+                    <span>{precompiles ? 'data' : 'stack'}</span>
+                    <span>gas</span>
+                  </div>
+                  {groups.map(({ digit, rows }) => (
+                    <div class={styles.group}>
+                      <div class={styles.digit} aria-hidden="true">{digit && <span>{digit}</span>}</div>
+                      <div class={styles.rows}>
+                        {rows.map(({ op, label, immediates, effect }) => (
+                          <a class={styles.row} href={pathOf(op)}>
+                            <span class={styles.code}>{label.code}</span>
+                            <span class={styles.name}>
+                              {label.name}{isUpcoming(op) && <Upcoming fork={op.fork} />}{immediates.map((name) => <> <span class={styles.immediate}>{name}</span></>)}
+                            </span>
+                            <span class={styles.effect}>
+                              {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
+                            </span>
+                            <span class={styles.gas}>{gasOf(op)}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               ))}
-            </div>
-          </div>
-        ))}
+            </Tag>
+          )
+        })}
       </div>
     ))}
   </div>
