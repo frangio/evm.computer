@@ -44,7 +44,7 @@ const panels = [
               {rows.map(({ op, label, effect }) => (
                 <a class={styles.row} href={pathOf(op)}>
                   <span class={styles.code}>{label.code}</span>
-                  <span class={styles.name}>{label.name}{isUpcoming(op) && <> <Upcoming fork={op.fork} /></>}</span>
+                  <span class={styles.name}>{label.name}{isUpcoming(op) && <Upcoming fork={op.fork} />}</span>
                   <span class={styles.effect}>
                     {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
                   </span>

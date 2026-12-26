@@ -141,6 +141,15 @@
   justify-self: end;
   color: var(--muted);
 }
+/* The clock is a superscript of the name. */
+.name [role='img'] {
+  margin-left: 0.1em;
+
+  & svg {
+    width: 0.6em;
+    vertical-align: 0.34em;
+  }
+}
 .effect {
   /* A long effect runs on under the wider gas of other rows. */
   white-space: nowrap;
