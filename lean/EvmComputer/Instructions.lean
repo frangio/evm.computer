@@ -472,17 +472,24 @@ def DescribesLimits (e : Entry) (op : Op) : Prop :=
     e.immediateLimits = limits.map fun l =>
       (l.values.text e.immediates, hex l.firstInvalid, hex l.lastInvalid)
 
+/-- What an entry's stack drawing means: it is the text of one that describes what the opcode's immediates
+do to the stack (`DescribesStack`). -/
+def DescribesStackText (e : Entry) (op : Op) : Prop :=
+  ∃ parts, DescribesStack op parts ∧
+    e.immediateStack = parts.map fun (before, after) =>
+      (before.map (·.text e.immediates), after.map (·.text e.immediates))
+
 /-- What an entry means: EthLib's readers read its code and fork back as the opcode's byte and
 fork, its name is the opcode's mnemonic, its immediates, inputs and outputs are the opcode's, and
 its gas fields describe a cost that holds of the opcode at `shownFork`, as do its error fields and
 gas range. Its immediates name the values that the opcode's steps read from the code after its byte
-(`DescribesImmediates`), within its limits (`DescribesLimits`). Its history describes the opcode at
-every fork, and each era's gas range is that at its fork. -/
+(`DescribesImmediates`), within its limits (`DescribesLimits`), and its drawing of the stack is what they
+do (`DescribesStackText`). Its history describes the opcode at every fork, and each era's gas range is that at its fork. -/
 def Describes (e : Entry) (op : Op) : Prop :=
   hexBytes? e.code.toList = some ⟨#[op.toByte]⟩ ∧ e.name = mnemonic op ∧
     Fork.ofName? e.fork.decapitalize = some op.since ∧
     e.immediates = immediates op ∧ DescribesImmediates e.immediates op ∧
-    DescribesLimits e op ∧
+    DescribesLimits e op ∧ DescribesStackText e op ∧
     e.inputs = inputs op ∧ e.outputs = outputs op ∧
     DescribesGas (shownFork op.since) e.toRules op ∧
     DescribesHalts (shownFork op.since) e.toRules op ∧
@@ -492,7 +499,7 @@ def Describes (e : Entry) (op : Op) : Prop :=
 /-- The entry of an opcode describes it. -/
 theorem describes_entry (op : Op) : Describes (entry op) op := by
   refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, describes_immediates op,
-    ⟨_, limits_immediates op, rfl⟩, rfl, rfl,
+    ⟨_, limits_immediates op, rfl⟩, ⟨_, describes_stack op, rfl⟩, rfl, rfl,
     (rules_describe _ op).1, (rules_describe _ op).2,
     fun _ _ => Gas.rangeAt_spec, describesHistory_entry op, fun era h => ?_⟩
   obtain ⟨start, -, rfl⟩ := List.mem_map.mp h

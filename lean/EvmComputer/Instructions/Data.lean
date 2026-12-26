@@ -203,11 +203,19 @@ structure Entry extends Rules where
   inputs : Option (List String)
   /-- The texts of the words it leaves, top first, or none when `inputs` is none. -/
   outputs : Option (List String)
+  /-- When `inputs` is none, the stack before and after, top first: each part as the name of a word, or as
+  the number of words that stay as they are, with whether it is such a number. -/
+  immediateStack : Option (List (String × Bool) × List (String × Bool))
   /-- At `shownFork`, the least execution gas of a step that goes on, and the greatest or none when some step takes at
   least 2^64, not counting a child's gas; none when not known yet. -/
   gasRange : Option (Nat × Option Nat)
   /-- The eras of the instruction, oldest first. -/
   history : List Era
+
+/-- A part of the stack as its text, and whether that is a number of unchanged words. -/
+def StackPart.text (names : List String) : StackPart → String × Bool
+  | .word name => (name, false)
+  | .kept count => (count.text names, true)
 
 /-- The entry of an opcode: EthLib's byte and fork, the mnemonic, the rules, and the history. -/
 def entry (op : Op) : Entry :=
@@ -217,6 +225,8 @@ def entry (op : Op) : Entry :=
     immediateLimits := (immediateLimits op).map fun l =>
       (l.values.text (immediates op), hex l.firstInvalid, hex l.lastInvalid),
     inputs := inputs op, outputs := outputs op,
+    immediateStack := (immediateStack op).map fun (before, after) =>
+      (before.map (·.text (immediates op)), after.map (·.text (immediates op))),
     gasRange := Gas.rangeAt (shownFork op.since) op, history := (opTimeline op).history }
 
 /-- The entries that the exporter writes, one per opcode. -/

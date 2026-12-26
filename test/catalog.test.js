@@ -34,8 +34,13 @@ test('every row of the overview has the immediates of the data and an effect tha
   // A side with no words has a dot, and an empty one is a mistake.
   for (const { name, immediates = [], stack } of heads) {
     assert.equal(shownImmediates[name]?.length ?? 0, immediates.length, name)
-    if (!stack) continue
     const [before, after = ''] = effects[name].split('→').map((side) => side.trim())
+    // These draw the same words in both places, with … for the unchanged ones.
+    if (stack.before.some((word) => word.kept)) {
+      const drawn = (words) => words.map((word) => (word.kept ? '…' : word)).join(' ')
+      assert.deepEqual([before, after], [drawn(stack.before), drawn(stack.after)], name)
+      continue
+    }
     assert.equal(before === '·' ? 0 : before.split(' ').length, stack.before.length, name)
     assert.notEqual(before, '', name)
     assert.notEqual(after, '', name)
@@ -61,13 +66,13 @@ test('builds a valid catalog from the EthLib export', () => {
   const instructions = [
     { code: '0A', name: 'EXP', fork: 'Frontier', inputs: ['base', 'exponent'], outputs: ['base ** exponent'], gas: '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉' },
     { code: '52', name: 'MSTORE', fork: 'Frontier', inputs: ['offset', 'value'], outputs: [], gas: '?' },
-    { code: 'E6', name: 'DUPN', fork: 'Glamsterdam', inputs: null, outputs: null, gas: '?' },
+    { code: 'E6', name: 'DUPN', fork: 'Glamsterdam', inputs: [{ kept: 'n − 1' }, 'a'], outputs: ['a', { kept: 'n − 1' }, 'a'], gas: '?' },
   ]
   const [exp, mstore, dupn] = readCatalog(fromInstructions({ instructions })).opcodes
   assert.deepEqual(exp.stack, { before: ['base', 'exponent'], after: ['base ** exponent'] })
   assert.equal(exp.gas, '10 + 50 × ⌈log₂₅₆(exponent + 1)⌉')
   assert.deepEqual(mstore.stack, { before: ['offset', 'value'], after: [] })
-  assert.equal(dupn.stack, null)
+  assert.deepEqual(dupn.stack.after, ['a', { kept: 'n − 1' }, 'a'])
 })
 
 test('gives each era of an instruction and of a precompile a calculator with its own prices', async () => {

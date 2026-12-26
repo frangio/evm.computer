@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { create } from 'fontkit'
 import sharp from 'sharp'
 import { rowLabel } from './catalog.js'
-import { effectOf } from './effects.js'
+import { effectOf, immediatesOf } from './effects.js'
 import { gasOf } from './gas.js'
 import { kerned } from './wordmark.js'
 
@@ -68,7 +68,9 @@ const small = { y: 559, size: 36, font: sans, color: MUTED, spacing: -0.54 }
 function name({ code, name }) {
   const style = { y: 487, size: 72, spacing: -3.24, space: -10.8 }
   const byte = draw(code, { ...style, x: LEFT, font: mono, color: MUTED })
-  return byte.svg + draw(` ${name}`, { ...style, x: byte.x, font: bold }).svg
+  const drawn = draw(` ${name}`, { ...style, x: byte.x, font: bold })
+  const immediates = immediatesOf(name).map((immediate) => ` ${immediate}`).join('')
+  return byte.svg + drawn.svg + draw(immediates, { ...style, x: drawn.x, font: mono, color: MUTED }).svg
 }
 
 function drawEffect(text, x, y, size) {
@@ -121,7 +123,9 @@ function index(groups) {
         const { code, name } = rowLabel(row)
         const cost = gasOf(row.items[0])
         svg += draw(code, { ...style, x: left + 27, y, color: MUTED }).svg
-        svg += draw(name, { ...style, x: left + 50, y }).svg
+        const drawn = draw(name, { ...style, x: left + 50, y })
+        const immediates = immediatesOf(row.items[0].name).map((immediate) => ` ${immediate}`).join('')
+        svg += drawn.svg + draw(immediates, { ...style, x: drawn.x, y, color: MUTED }).svg
         svg += draw(cost, { ...style, x: left + width - draw(cost, { ...style, x: 0, y }).x, y }).svg
         y += line
       }

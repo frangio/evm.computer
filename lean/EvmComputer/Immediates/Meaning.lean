@@ -21,6 +21,8 @@ An immediate is a value that an instruction reads from the code after its own by
 
 `LimitsImmediates names op limits` says which values the bytes can encode, and which bytes encode none.
 
+`DescribesStack op parts` says that `parts` draws the stack before and after `immediateEffect`.
+
 The statements hold at every fork and for every gas meter, as DUPN, SWAPN and EXCHANGE exist only from
 Glamsterdam, which has its own meter.
 -/
@@ -139,5 +141,34 @@ def LimitsImmediates (names : List String) (op : Op) : Option ImmediateLimits �
     (∀ x, decodeImmediates op [x] = none ↔ limits.firstInvalid ≤ x ∧ x ≤ limits.lastInvalid) ∧
     ∀ values, (∃ x, decodeImmediates op [x] = some values) ↔
       values.length = names.length ∧ limits.values.eval (immediateEnv values) ≠ 0
+
+/-- The words that parts of the stack stand for, when `words` gives the named ones and `kept` lists the
+groups of unchanged ones in order. -/
+def fillStack (words : String → EthLib.Base.U256) :
+    List StackPart → List (List EthLib.Base.U256) → List EthLib.Base.U256
+  | .word name :: parts, kept => words name :: fillStack words parts kept
+  | .kept _ :: parts, group :: kept => group ++ fillStack words parts kept
+  | _, _ => []
+
+/-- The number of words in each unchanged group, in order, for the given immediates. -/
+def keptCounts (values : List Nat) (parts : List StackPart) : List Int :=
+  parts.filterMap fun
+    | .word _ => none
+    | .kept count => some (count.eval (immediateEnv values))
+
+/-- What the drawing of an opcode's stack means. With one, whenever the opcode's effect for values that
+some bytes encode gives a stack, the stacks before and after it are the two sides of the drawing over
+the same rest: a name is the same word on both sides, and the `i`th unchanged group is the same words,
+as many as its count says. An opcode has none when `inputs` names its operands. -/
+def DescribesStack (op : Op) : Option (List StackPart × List StackPart) → Prop
+  | none => (inputs op).isSome
+  | some (before, after) =>
+    ∀ bytes values stack result, bytes.length = immediateSize op →
+      decodeImmediates op bytes = some values → immediateEffect op values stack = some result →
+      ∃ words kept rest,
+        kept.map (fun group => (group.length : Int)) = keptCounts values before ∧
+        keptCounts values after = keptCounts values before ∧
+        stack.val = fillStack words before kept ++ rest ∧
+        result.val = fillStack words after kept ++ rest
 
 end EvmComputer

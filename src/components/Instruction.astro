@@ -72,7 +72,15 @@ const changesTitle = (changes) => {
         <dt>{label}</dt>
         <dd>
           <ol class={styles.words}>
-            {words.map((word) => <li>{word}</li>)}
+            {words.map((word) =>
+              word.kept ? (
+                <li class={styles.kept} title="Words that stay the same">
+                  …<small>{word.kept}</small>
+                </li>
+              ) : (
+                <li>{word}</li>
+              ),
+            )}
             <li class={styles.rest} title="The rest of the stack">…</li>
           </ol>
         </dd>
@@ -105,10 +113,10 @@ const changesTitle = (changes) => {
         </div>
       )
     })}
-    {stackRows.length === 0 && stack !== undefined && (
+    {stack && stackRows.length === 0 && (
       <div>
         <dt>stack</dt>
-        <dd class={styles.none}>{stack ? 'No stack effect' : 'Depends on the immediate byte'}</dd>
+        <dd class={styles.none}>No stack effect</dd>
       </div>
     )}
     <Rules rules={op} function={op.name} />

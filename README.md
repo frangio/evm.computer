@@ -37,9 +37,10 @@ without installing Astro. The build also rejects duplicate codes and names.
 - Use plain text for all labels and expressions. `fork` names the introducing upgrade.
 - `stack.before` and `stack.after` describe the affected stack slice, top first. Omit the
   unchanged tail. Use `[]` for an empty slice and one string per symbolic value. For
-  SWAP1, use `["a", "b"]` and `["b", "a"]`. Use `null` for `stack` when the words depend
-  on an immediate byte, as for DUPN. The page shows the slices as rows of cells labeled
-  pops and pushes, and leaves out an empty row.
+  SWAP1, use `["a", "b"]` and `["b", "a"]`. When the immediates say
+  how deep the words are, `{ "kept": "n − 1" }` stands for that many unchanged words, as in
+  `[{ "kept": "n − 1" }, "a"]` for DUPN. The page shows the slices as rows of cells labeled
+  pops and pushes, with `…` over the number of unchanged words, and leaves out an empty row.
 - `immediates` lists the names of the values encoded in the code after the instruction's byte, such as
   `["n"]` for DUPN. EXCHANGE has two, `["n", "m"]`, in one byte. Omit it when there are none.
 - `immediateLimits` gives the condition `values` that the immediates meet, and the `first` and `last`
@@ -103,7 +104,7 @@ pinned to one commit in `lean/lakefile.lean`. `npm run data` checks its proofs a
 `data/instructions.json`: the code, mnemonic and introducing fork of each instruction, the names
 of its immediates and of the words it takes, and texts for the words it leaves, and the EthLib commit. The texts, such as
 `a + b` for ADD, are labels like the names; `lean/EvmComputer/Operands.lean` proves only that each
-list of words is as long as EthLib says. It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
+list of words is as long as EthLib says, except for DUPN, SWAPN and EXCHANGE (see below). It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
 EthLib's dependencies.
 
 `lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when
@@ -121,7 +122,9 @@ to one value for each name, by the formulas of EIP-8024 or as a big-endian numbe
 step's result is the one that `immediateEffect` gives for those values. The step fails when the bytes
 encode none. `immediateLimits` in the data gives the condition that the values meet, such as
 `17 ≤ n ∧ n ≤ 235` for DUPN, and the first and last invalid byte, such as `5B` and `7F`. It is absent
-when all bytes are valid, as for PUSH.
+when all bytes are valid, as for PUSH. `DescribesStack` says what the stacks of DUPN, SWAPN and EXCHANGE
+mean, and is proved too: before and after the step, the same name is the same word, and each `kept`
+group is the same words, as many as its text says.
 
 Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
 `⌈log256⌉`, `⌊log2⌋`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as

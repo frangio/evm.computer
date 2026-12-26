@@ -54,4 +54,7 @@ export const immediates = { PUSH1: ['a'], PUSH17: ['a'], DUPN: ['n'], SWAPN: ['n
 
 // Each numbered variant has its own card. Those after the first leave out the words in between.
 const variants = { PUSH: '· → a', DUP: '… a → a … a', SWAP: 'a … b → b … a' }
-export const effectOf = (name) => effects[name] ?? variants[name.replace(/\d+$/, '')]
+const family = (name) => name.replace(/\d+$/, '')
+export const effectOf = (name) => effects[name] ?? variants[family(name)]
+export const immediatesOf = (name) =>
+  immediates[family(name) === 'PUSH' && name !== 'PUSH0' ? 'PUSH1' : name] ?? []

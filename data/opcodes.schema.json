@@ -44,8 +44,8 @@
             }
           },
           "stack": {
-            "description": "The words taken and left, or null when they depend on an immediate byte.",
-            "type": ["object", "null"],
+            "description": "The words taken and left.",
+            "type": "object",
             "additionalProperties": false,
             "required": ["before", "after"],
             "properties": {
@@ -181,9 +181,19 @@
       }
     },
     "stack": {
-      "description": "Symbolic stack slice, top first. Omit the unchanged tail.",
+      "description": "Symbolic stack slice, top first. Omit the unchanged tail. An object stands for unchanged words inside the slice: `kept` is the text of how many, over the names of the immediates.",
       "type": "array",
-      "items": { "$ref": "#/definitions/text" }
+      "items": {
+        "oneOf": [
+          { "$ref": "#/definitions/text" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kept"],
+            "properties": { "kept": { "$ref": "#/definitions/text" } }
+          }
+        ]
+      }
     },
     "layout": {
       "description": "Fields in order, each sized in bytes or by the name of the number that sets it. When repeated, the fields are one group that repeats.",

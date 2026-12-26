@@ -144,6 +144,9 @@
   }
   & .rest {
     border-style: dashed;
+  }
+  & .rest,
+  & .kept {
     color: var(--muted);
   }
 }

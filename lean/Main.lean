@@ -29,6 +29,16 @@ def Era.toJson (e : Era) : Json :=
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · [("function", e.function)]))),
     ("halts", haltsJson e.halts), ("gasRange", rangeJson e.gasRange)]
 
+/-- The words before and after: the names, or for an opcode whose immediates say how deep its words are,
+the parts of its drawing, with `kept` for a number of unchanged words. -/
+def stackJson (e : Entry) : Json × Json :=
+  let part : String × Bool → Json
+    | (count, true) => Json.mkObj [("kept", count)]
+    | (name, false) => name
+  match e.immediateStack with
+  | some (before, after) => (Json.arr (before.map part).toArray, Json.arr (after.map part).toArray)
+  | none => (Lean.toJson e.inputs, Lean.toJson e.outputs)
+
 /-- An entry, with its immediates and their limits when it has any. -/
 def Entry.toJson (e : Entry) : Json :=
   let immediates := if e.immediates.isEmpty then [] else [("immediates", Lean.toJson e.immediates)]
@@ -37,7 +47,7 @@ def Entry.toJson (e : Entry) : Json :=
     | some (values, first, last) => [("immediateLimits", Json.mkObj [("values", values),
         ("invalid", Json.mkObj [("first", first), ("last", last)])])]
   let fields : List (String × Json) := [("code", e.code), ("name", e.name), ("fork", e.fork),
-    ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
+    ("inputs", (stackJson e).1), ("outputs", (stackJson e).2),
     ("gas", e.gas), ("refund", Lean.toJson e.refund), ("state", Lean.toJson e.state),
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
     ("halts", haltsJson e.halts),

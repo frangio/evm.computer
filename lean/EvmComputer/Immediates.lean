@@ -10,7 +10,8 @@ public import EthLib.Execution.Proofs.Evm.Machine.Memory
 # Immediates
 
 The proof that `immediates` names what each opcode reads from the code after its byte, in the sense of
-`DescribesImmediates`, and that `immediateLimits` limits them, in the sense of `LimitsImmediates`.
+`DescribesImmediates`, that `immediateLimits` limits them, in the sense of `LimitsImmediates`, and that
+`immediateStack` draws what they do to the stack, in the sense of `DescribesStack`.
 -/
 
 public section
@@ -680,5 +681,74 @@ theorem describes_immediates (op : Op) : DescribesImmediates (immediates op) op 
   case swapn => exact steps_swapn
   case exchange => exact steps_exchange
   all_goals exact absurd rfl named
+
+/-! ## The stack -/
+
+private theorem split_at {l : List U256} {i : Nat} {x : U256} (h : l[i]? = some x) :
+    ∃ above rest, above.length = i ∧ l = above ++ x :: rest := by
+  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp h
+  exact ⟨l.take i, l.drop (i + 1), by simp; omega, by simp⟩
+
+/-- Exchanging two words changes only those two. -/
+private theorem exchangeItems_split {stack result : Stack} {i j : Nat} (lt : i < j)
+    (h : exchangeItems stack i j = some result) :
+    ∃ a b above between rest, above.length = i ∧ between.length = j - i - 1 ∧
+      stack.val = above ++ a :: (between ++ b :: rest) ∧
+      result.val = above ++ b :: (between ++ a :: rest) := by
+  unfold exchangeItems at h
+  split at h
+  case h_2 => cases h
+  case h_1 a b ha hb =>
+    cases h
+    obtain ⟨above, tail, rfl, hl⟩ := split_at ha
+    obtain ⟨k, rfl⟩ : ∃ k, j = above.length + (k + 1) := ⟨j - above.length - 1, by omega⟩
+    rw [hl, List.getElem?_append_right (by omega)] at hb
+    simp only [Nat.add_sub_cancel_left, List.getElem?_cons_succ] at hb
+    obtain ⟨between, rest, rfl, rfl⟩ := split_at hb
+    refine ⟨a, b, above, between, rest, rfl, by omega, hl, ?_⟩
+    simp [hl]
+
+/-- The drawing of an opcode's stack describes what its immediates do. -/
+theorem describes_stack (op : Op) : DescribesStack op (immediateStack op) := by
+  cases op
+  case dupn =>
+    intro bytes values stack result hlen hd h
+    obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp hlen
+    rw [decode_dupn] at hd
+    obtain ⟨n, hn, rfl⟩ := Option.map_eq_some_iff.mp hd
+    obtain ⟨-, h1, -⟩ := encodeSingle_of_decodeSingle hn
+    obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨above, rest, len, hs⟩ := split_at ha
+    refine ⟨fun _ => a, [above], rest, ?_, rfl, by simpa [fillStack] using hs, ?_⟩
+    · simp [keptCounts, immediateStack.above, immediateStack.n, Gas.Expr.eval, immediateEnv, len]
+      omega
+    · rw [toOption_eq_some] at h
+      unfold Stack.push at h
+      split at h <;> cases h
+      simp [fillStack, hs]
+  case swapn =>
+    intro bytes values stack result hlen hd h
+    obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp hlen
+    rw [decode_swapn] at hd
+    obtain ⟨n, hn, rfl⟩ := Option.map_eq_some_iff.mp hd
+    obtain ⟨-, h1, -⟩ := encodeSingle_of_decodeSingle hn
+    obtain ⟨a, b, above, between, rest, len, len', hs, hr⟩ := exchangeItems_split (by omega) h
+    cases List.length_eq_zero_iff.mp len
+    refine ⟨fun name => if name = "a" then a else b, [between], rest, ?_, rfl,
+      by simpa [fillStack] using hs, by simpa [fillStack] using hr⟩
+    simp [keptCounts, immediateStack.above, immediateStack.n, Gas.Expr.eval, immediateEnv, len']
+    omega
+  case exchange =>
+    intro bytes values stack result hlen hd h
+    obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp hlen
+    rw [decode_exchange] at hd
+    obtain ⟨⟨n, m⟩, hn, rfl⟩ := Option.map_eq_some_iff.mp hd
+    obtain ⟨-, h1, h2, h3⟩ := encodePair_of_decodePair hn
+    obtain ⟨a, b, above, between, rest, len, len', hs, hr⟩ := exchangeItems_split (by omega) h
+    refine ⟨fun name => if name = "a" then a else b, [above, between], rest, ?_, rfl,
+      by simpa [fillStack] using hs, by simpa [fillStack] using hr⟩
+    simp [keptCounts, immediateStack.between, immediateStack.n, Gas.Expr.eval, immediateEnv, len, len']
+    omega
+  all_goals rfl
 
 end EvmComputer

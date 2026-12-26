@@ -14,8 +14,7 @@ const eraEntry = ({ fork, changes, gas, refund, state, gasRange, calculator, hal
   ...(halts ? { halts } : {}),
 })
 
-// Builds the v1 catalog from `lean/`'s export. The stack is null for DUPN, SWAPN and EXCHANGE,
-// whose operands depend on their immediate byte.
+// Builds the v1 catalog from `lean/`'s export.
 // Each cost gets a calculator: the WebAssembly function named after the opcode or the precompile, in
 // the export's module, takes the inputs of the gas, refund and state gas formulas in order, and returns
 // their values. A cost with no inputs shows its values. Each era of a history has its own formulas, and
@@ -29,7 +28,7 @@ export function fromInstructions({ instructions, precompiles = [] }) {
       fork,
       ...(immediates ? { immediates } : {}),
       ...(immediateLimits ? { immediateLimits } : {}),
-      stack: inputs && outputs ? { before: inputs, after: outputs } : null,
+      stack: { before: inputs, after: outputs },
       gas,
       ...(refund ? { refund } : {}),
       ...(state ? { state } : {}),

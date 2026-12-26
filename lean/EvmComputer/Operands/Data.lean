@@ -46,13 +46,35 @@ def immediateLimits : Op → Option ImmediateLimits
       firstInvalid := 0x52, lastInvalid := 0x7F }
   | _ => none
 
+/-- A part of the stack in a drawing of what an opcode does to it. -/
+inductive StackPart where
+  /-- One word. -/
+  | word (name : String)
+  /-- Words that the opcode does not change: as many as the value of an expression, with the `i`th
+  immediate as the `i`th operand. -/
+  | kept (count : Gas.Expr)
+
+/-- The stack before and after an opcode whose immediates say how deep its words are, top first and
+without the rest of the stack. None for the other opcodes, which `inputs` and `outputs` describe. -/
+def immediateStack : Op → Option (List StackPart × List StackPart)
+  | .dupn => some ([.kept above, .word "a"], [.word "a", .kept above, .word "a"])
+  | .swapn => some ([.word "a", .kept above, .word "b"], [.word "b", .kept above, .word "a"])
+  | .exchange => some
+      ([.kept n, .word "a", .kept between, .word "b"], [.kept n, .word "b", .kept between, .word "a"])
+  | _ => none
+where
+  n := .term (.operand 0)
+  above := .sub n (.num 1)
+  between := .sub (.sub (.term (.operand 1)) n) (.num 1)
+
 /-- `k` names `a`, `b`, `c`, … for the words that DUP and SWAP move. -/
 def letters (k : Nat) : List String :=
   (List.range k).map fun i => String.singleton (Char.ofNat ('a'.toNat + i))
 
 /-- The names of an opcode's operands, top first.
 
-None for DUPN, SWAPN and EXCHANGE, whose number of operands depends on their immediate byte. -/
+None for DUPN, SWAPN and EXCHANGE, whose number of operands depends on their immediate byte.
+`immediateStack` describes those. -/
 def inputs : Op → Option (List String)
   | .add | .mul | .sub | .div | .sdiv | .mod | .smod | .lt | .gt | .slt | .sgt | .eq
   | .and | .or | .xor => some ["a", "b"]
