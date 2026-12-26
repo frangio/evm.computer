@@ -121,7 +121,7 @@ private theorem eval_divCeil_rfl {env : Env} {a b : Expr} :
     (Expr.divCeil a b).eval env = -(-a.eval env / b.eval env) := rfl
 private theorem eval_num_rfl {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 
-private theorem lower_perWord {env : Env} {b p : Nat} {s : Expr} {rs : List (Expr × Expr)}
+theorem lower_perWord {env : Env} {b p : Nat} {s : Expr} {rs : List (Expr × Expr)}
     (hs : 0 ≤ s.eval env) :
     (b : Int) ≤ (Expr.add (.add (.num b) (.mul (.num p) (.divCeil s (.num 32)))) (.mem rs)).eval env := by
   apply add_mem_ge
@@ -131,7 +131,7 @@ private theorem lower_perWord {env : Env} {b p : Nat} {s : Expr} {rs : List (Exp
     Int.mul_nonneg (Int.natCast_nonneg p) h1
   omega
 
-private theorem lower_const {env : Env} {b : Nat} {rs : List (Expr × Expr)} :
+theorem lower_const {env : Env} {b : Nat} {rs : List (Expr × Expr)} :
     (b : Int) ≤ (Expr.add (.num b) (.mem rs)).eval env :=
   add_mem_ge (le_refl _)
 
@@ -159,19 +159,24 @@ private theorem gasRange_memory_decide {op : Op} {e cond : Expr}
     GasRange gasFork op lo none :=
   gasRange_memory hcost hhalt hrun hf haddr hb hw hl hk lower vlo clo vhi nhi chi
 
+theorem lower_log {env : Env} (n : Fin 5) :
+    ((Op.log n).constantGas gasFork : Int) ≤ (Expr.add (.add (.add (.num OPCODE_LOG_BASE)
+      (.mul (.num OPCODE_LOG_TOPIC) (.num n.val))) (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (memOpd 1)))
+      (.mem [(memOpd 0, memOpd 1)])).eval env := by
+  apply add_mem_ge
+  rw [eval_add_rfl, eval_add_rfl, eval_num_rfl, eval_mul_rfl, eval_num_rfl, eval_num_rfl,
+    eval_mul_rfl, eval_num_rfl]
+  have hnn : (0 : Int) ≤ (OPCODE_LOG_DATA_PER_BYTE : Int) * env (.operand 1) :=
+    Int.mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)
+  change (OPCODE_LOG_BASE + OPCODE_LOG_TOPIC * n.val : Nat) ≤
+    (OPCODE_LOG_BASE : Int) + OPCODE_LOG_TOPIC * n.val + OPCODE_LOG_DATA_PER_BYTE * env (.operand 1)
+  omega
+
 private theorem gasRange_log (n : Fin 5) :
     GasRange gasFork (.log n) ((Op.log n).constantGas gasFork) none := by
   refine gasRange_memory rfl rfl rfl log_fails rfl
     (by decide +revert) (fun _ => rfl) (by decide) (by omega) ?_ ?_ rfl ?_ ?_ rfl
-  · intro env
-    apply add_mem_ge
-    rw [eval_add_rfl, eval_add_rfl, eval_num_rfl, eval_mul_rfl, eval_num_rfl, eval_num_rfl,
-      eval_mul_rfl, eval_num_rfl]
-    have hnn : (0 : Int) ≤ (OPCODE_LOG_DATA_PER_BYTE : Int) * env (.operand 1) :=
-      Int.mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)
-    change (OPCODE_LOG_BASE + OPCODE_LOG_TOPIC * n.val : Nat) ≤
-      (OPCODE_LOG_BASE : Int) + OPCODE_LOG_TOPIC * n.val + OPCODE_LOG_DATA_PER_BYTE * env (.operand 1)
-    omega
+  · exact fun _ => lower_log n
   · revert n; decide
   · revert n; decide +kernel
   · revert n; decide +kernel

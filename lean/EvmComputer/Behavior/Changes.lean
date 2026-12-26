@@ -71,6 +71,17 @@ theorem changeFrame_agree (op : Op) (stack : List U256) (original current : U256
 
 /-! ## Steps -/
 
+/-- A step that goes on with no error does not halt. -/
+theorem not_halts_next {a : Evm f Nat} (h : a.error = none) : ¬Gas.Halts (.ok (.next a)) := by
+  rintro (⟨_, h', -⟩ | ⟨_, _, h', he, -⟩)
+  · cases h'
+  · cases h'; rw [h] at he; cases he
+
+/-- A step that starts a child does not halt. -/
+theorem not_halts_child {a : Evm f Nat} {m : Message f} {r : Evm f Nat → Except EvmError (Evm f Nat)} :
+    ¬Gas.Halts (.ok (.child a m r)) := by
+  rintro (⟨_, h', -⟩ | ⟨_, _, h', -⟩) <;> cases h'
+
 /-- Whether two steps show a change: they go on with the same gas and another stack or other
 accounts to delete, or they run other code. -/
 def stepsDiffer : Except EvmError (StepResult f Nat) → Except EvmError (StepResult g Nat) → Bool
@@ -95,9 +106,10 @@ theorem not_sameStep {op : Op} (stack : List U256)
   · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, Bool.or_eq_true,
       bne_iff_ne] at differ
     obtain ⟨⟨⟨ha, hb⟩, gas⟩, differ⟩ := differ
-    rcases h with h | h | h | h | ⟨e, h, -⟩ | ⟨x, y, h, h', hxy⟩
+    rcases h with h | h | ⟨h, -⟩ | h | h | ⟨e, h, -⟩ | ⟨x, y, h, h', hxy⟩
     · rw [OutOfGas, ha] at h; cases h
     · rw [OutOfGas, hb] at h; cases h
+    · exact not_halts_next ha h
     · cases h
     · cases h
     · cases h
@@ -107,9 +119,10 @@ theorem not_sameStep {op : Op} (stack : List U256)
       · exact d (by rw [agree.stack])
       · exact d (by rw [agree.substate.accountsToDelete])
   · simp only [bne_iff_ne] at differ
-    rcases h with h | h | h | h | ⟨e, h, -⟩ | ⟨x, y, h, h', hxy⟩
+    rcases h with h | h | ⟨h, -⟩ | h | h | ⟨e, h, -⟩ | ⟨x, y, h, h', hxy⟩
     · exact h
     · exact h
+    · exact not_halts_child h
     · cases h
     · cases h
     · cases h
@@ -230,9 +243,10 @@ theorem selfdestruct_dencun : ¬SameStep False .shapella .dencun .selfdestruct :
   obtain ⟨a, ha, hae, hag, had⟩ := step_selfdestruct_empty .shapella (by decide) (by decide) (by decide)
   obtain ⟨b, hb, hbe, hbg, hbd⟩ := step_selfdestruct_empty .dencun (by decide) (by decide) (by decide)
   rw [ha, hb] at h
-  rcases h with h | h | h | h | ⟨e, h, -⟩ | ⟨x, y, hx, hy, hxy⟩
+  rcases h with h | h | ⟨h, -⟩ | h | h | ⟨e, h, -⟩ | ⟨x, y, hx, hy, hxy⟩
   · rw [OutOfGas, hae] at h; cases h
   · rw [OutOfGas, hbe] at h; cases h
+  · exact not_halts_next hae h
   · cases h
   · cases h
   · cases h
@@ -411,9 +425,10 @@ private theorem not_sameStep_call (op : Op) (kind : CallKind)
   obtain ⟨b, n, r', hn, hnc⟩ :=
     step_call_dencun_pectra ch hch op kind .pectra (by decide) (by decide) hopP hi1P hi2P
   rw [hm, hn] at h
-  rcases h with h | h | h | h | ⟨e, h, -⟩ | ⟨x, y, hx, hy, hxy⟩
+  rcases h with h | h | ⟨h, -⟩ | h | h | ⟨e, h, -⟩ | ⟨x, y, hx, hy, hxy⟩
   · exact h
   · exact h
+  · exact not_halts_child h
   · cases h
   · cases h
   · cases h
@@ -487,5 +502,19 @@ theorem creation_spuriousDragon : ¬SameCreation .tangerineWhistle .spuriousDrag
       · rw [h1, h2] at nonces
         exact absurd (nonces.1.symm.trans nonces.2) (by decide)
       · exact absurd h (by decide)
+
+/-! ## Moves of ether -/
+
+/-- From Glamsterdam, a move of ether to another account adds a log (EIP-7708). -/
+theorem transferLog_glamsterdam [Gas.Early f] : ¬SameTransferLog f .glamsterdam := by
+  intro h
+  have h := congrArg Array.size (h #[] (Address.ofNat 0) (Address.ofNat 1) 1)
+  have ne : Address.ofNat 0 ≠ Address.ofNat 1 := by decide +kernel
+  simp [pushTransferLog, Gas.not_glamsterdam, ne, Nat.le_refl,
+    show Fork.glamsterdam ≤ .glamsterdam from Nat.le_refl _] at h
+
+/-- Before Glamsterdam, no move of ether adds a log. -/
+theorem sameTransferLog [Gas.Early f] [Gas.Early g] : SameTransferLog f g := fun _ _ _ _ => by
+  simp only [pushTransferLog, Gas.not_glamsterdam, false_and, ↓reduceIte]
 
 end EvmComputer.Behavior

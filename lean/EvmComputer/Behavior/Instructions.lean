@@ -3,7 +3,7 @@ module
 public import EvmComputer.Behavior.Steps
 
 /-!
-# Instructions that behave the same at every fork before Glamsterdam
+# Instructions that behave the same at every fork
 
 Each instruction but PREVRANDAO, SSTORE, SELFDESTRUCT, the calls and the creations does the same at
 each fork that has it, apart from its price (`sameStep_plain`).
@@ -19,7 +19,8 @@ open EthLib.Execution.State (TransactionState)
 open Gas (Early not_glamsterdam)
 
 variable {f g : Fork} {ρ : Prop} {σ : TransactionState → TransactionState → Prop}
-variable {a : Evm f Nat} {b : Evm g Nat}
+variable {M N : Type} [GasMeter M] [GasMeter N] [LawfulGasMeter M] [LawfulGasMeter N]
+variable {a : Evm f M} {b : Evm g N}
 
 /-! ## Shapes that instructions share -/
 
@@ -30,13 +31,13 @@ theorem push_agree (h : FrameAgree σ ρ a b) {x y : U256} (e : x = y) (n : Nat 
   subst e
   exact (pushWord_agree h x).bind fun _ _ h => .ok (advance_agree h n)
 
-theorem readFrame_agree (h : FrameAgree σ ρ a b) (m n : Nat) {va : Evm f Nat → U256}
-    {vb : Evm g Nat → U256} (hv : ∀ a b, FrameAgree σ ρ a b → va a = vb b) :
+theorem readFrame_agree (h : FrameAgree σ ρ a b) (m n : Nat) {va : Evm f M → U256}
+    {vb : Evm g N → U256} (hv : ∀ a b, FrameAgree σ ρ a b → va a = vb b) :
     ResultAgree (FrameAgree σ ρ) (readFrame m va a) (readFrame n vb b) :=
   (chargeGas_agree h m n).bind fun a' b' h' => push_agree h' (hv a' b' h')
 
-theorem readNumber_agree (h : FrameAgree σ ρ a b) (m n : Nat) {va : Evm f Nat → Nat}
-    {vb : Evm g Nat → Nat} (hv : va a = vb b) :
+theorem readNumber_agree (h : FrameAgree σ ρ a b) (m n : Nat) {va : Evm f M → Nat}
+    {vb : Evm g N → Nat} (hv : va a = vb b) :
     ResultAgree (FrameAgree σ ρ) (readNumber m va a) (readNumber n vb b) := by
   unfold readNumber
   rw [hv]
@@ -165,11 +166,11 @@ theorem revertStep_agree (h : FrameAgree σ ρ a b) :
 
 /-- GAS pushes the gas left, so it agrees on frames that it leaves with the same gas. -/
 theorem gas_agree (m n : Nat) :
-    InstructionAgree ρ (readFrame (fork := f) m fun evm => BitVec.ofNat 256 (GasMeter.gasLeft evm.gas))
-      (readFrame (fork := g) n fun evm => BitVec.ofNat 256 (GasMeter.gasLeft evm.gas)) := by
+    InstructionAgree ρ (readFrame (fork := f) (Meter := M) m fun evm => BitVec.ofNat 256 (GasMeter.gasLeft evm.gas))
+      (readFrame (fork := g) (Meter := N) n fun evm => BitVec.ofNat 256 (GasMeter.gasLeft evm.gas)) := by
   intro a b h
   refine .of_result ((chargeGas_agree h m n).bind fun a' b' h' => ?_)
-  by_cases e : a'.gas = b'.gas
+  by_cases e : GasMeter.gasLeft a'.gas = GasMeter.gasLeft b'.gas
   · exact (push_agree h' (by simp only [e])).mono fun _ _ h => h.weaken.next
   · -- The frames do not leave the same gas, and only their stacks matter to the push.
     simp only [pushWord, h'.stack, Stack.push]
@@ -344,7 +345,7 @@ theorem tstoreStep_agree (h : FrameAgree Eq ρ a b) :
   · exact .error _
   · exact .ok (advance_agree (by exact { h3 with state := by simp only [h3.state, h3.message.currentTarget] }))
 
-theorem popTopics_agree (n : Nat) : ∀ {a : Evm f Nat} {b : Evm g Nat}, FrameAgree σ ρ a b →
+theorem popTopics_agree (n : Nat) : ∀ {a : Evm f M} {b : Evm g N}, FrameAgree σ ρ a b →
     ResultAgree (WithFrame σ ρ) (popTopics a n) (popTopics b n) := by
   induction n with
   | zero => exact fun h => .ok ⟨rfl, h⟩
@@ -383,10 +384,10 @@ def IsSpecial : Op → Bool
   | .create | .create2 => true
   | _ => false
 
-/-- The steps of an opcode with no fork rule but its price agree at two forks before
+/-- The steps of an opcode with no fork rule but its price agree at two forks, the first before
 Glamsterdam. -/
-theorem sameStep_plain [Early f] [Early g] {op : Op} (hop : IsSpecial op = false)
-    (since : op.since ≤ f) (hfg : f ≤ g) : SameStep ρ f g op := by
+theorem sameStep_plain [Early f] {op : Op} (hop : IsSpecial op = false)
+    (since : op.since ≤ f) (hfg : f ≤ g) : SameStep ρ f g op M N := by
   have since' : op.since ≤ g := Nat.le_trans since hfg
   have lt : ¬op.since = .glamsterdam := fun h => not_glamsterdam (fork := f) (h ▸ since)
   cases op <;> first

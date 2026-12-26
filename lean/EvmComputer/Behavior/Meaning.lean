@@ -2,6 +2,7 @@ module
 
 public import EthLib.Execution.Evm.Interpreter
 public import EthLib.Execution.Evm.Call.MessageCall
+public import EvmComputer.Gas.Meaning
 
 /-!
 # What an unchanged behavior means
@@ -14,7 +15,10 @@ of a gas meter is compared, so the definition also relates frames with different
 that a call or a creation passes on is gas too, and is not compared.
 
 A step that runs out of gas is related to every step: the gas formula and the error condition say
-when that happens. GAS pushes the gas left, so steps are compared when they leave the same gas.
+when that happens. GAS pushes the gas left, so steps are compared when they leave the same gas. Two
+steps that both halt with an error agree, whatever the errors: either takes all the gas of the frame and
+undoes its changes, and no opcode reads which error it was. From Glamsterdam some opcodes check for a
+static frame before they pop the stack, which changes only that.
 
 The refund that a step adds is gas too: `Gas.RefundsExactly` gives it at each fork.
 
@@ -32,7 +36,8 @@ and storage, with an absent account read as the empty one (`SameReads`).
 Three things are not compared:
 
 * What EthLib does to run the message of a call: before Paris, it gives an absent target an empty
-  account, and it moves the ether. The precompiles that a fork adds have their own histories.
+  account, and it moves the ether. The precompiles that a fork adds have their own histories. The log of
+  the move is compared (`SameTransferLog`): EIP-7708 adds it at Glamsterdam.
 * The output of a creation that halts with an error. It is empty from Byzantium, the fork that adds
   the opcodes that could read it.
 * The blob schedule of a block, which sets what BLOBBASEFEE gives. It is configuration of the chain,
@@ -167,12 +172,13 @@ def StepAgree [GasMeter M] [GasMeter N] (refund : Prop) :
         ResultAgree (FrameAgree Eq refund) (resume c) (resume' d)
   | _, _ => False
 
-/-- The steps of an opcode from agreeing frames agree at `f` and `g`, unless one of them runs out
-of gas. -/
-def SameStep (refund : Prop) (f g : Fork) (op : Op) : Prop :=
-  ∀ (a : Evm f Nat) (b : Evm g Nat) (hpc : a.pc < a.code.size),
+/-- The steps of an opcode from agreeing frames agree at `f` and `g`, with the meters `M` and `N`,
+unless one of them runs out of gas, or both halt with an error. -/
+def SameStep (refund : Prop) (f g : Fork) (op : Op) (M N : Type := Nat) [GasMeter M] [GasMeter N] :
+    Prop :=
+  ∀ (a : Evm f M) (b : Evm g N) (hpc : a.pc < a.code.size),
     Op.ofByte f a.code[a.pc] = some op → FrameAgree Eq refund a b →
-      OutOfGas (step f a) ∨ OutOfGas (step g b) ∨
+      OutOfGas (step f a) ∨ OutOfGas (step g b) ∨ (Gas.Halts (step f a) ∧ Gas.Halts (step g b)) ∨
         ResultAgree (StepAgree refund) (step f a) (step g b)
 
 /-! ## Creations
@@ -199,10 +205,27 @@ def SameCreation (f g : Fork) : Prop :=
         a'.gas = b'.gas ∧
           FrameAgree (StateAgree f g) True (dropFailedOutput a') (dropFailedOutput b')
 
-/-- An opcode behaves the same at `f` and `g`, apart from gas: its steps do, and for a creation, what
-runs before and after the init code. -/
+/-! ## Moves of ether -/
+
+/-- The opcodes that can move ether to another account. CALLCODE sends it to the same account. -/
+def MovesEther (op : Op) : Prop := op = .call ∨ op = .create ∨ op = .create2 ∨ op = .selfdestruct
+
+/-- A move of ether adds the same log at `f` and `g`, or none at both. -/
+def SameTransferLog (f g : Fork) : Prop :=
+  ∀ logs sender recipient amount,
+    pushTransferLog f logs sender recipient amount = pushTransferLog g logs sender recipient amount
+
+/-- An opcode behaves the same at `f` and at a later fork `g`, apart from gas: its steps do, and for an
+opcode that moves ether, the log of the move. For a creation, so does what runs before and after the
+init code, when both forks are before Glamsterdam.
+
+From Glamsterdam the steps have its meter. There every creation differs by the log of its move, so
+`SameCreation`, which compares the gas of the code too, has nothing to add. -/
 def SameBehavior (f g : Fork) (op : Op) : Prop :=
-  SameStep False f g op ∧ (op = .create ∨ op = .create2 → SameCreation f g)
+  (MovesEther op → SameTransferLog f g) ∧
+    if g < .glamsterdam then
+      SameStep False f g op ∧ (op = .create ∨ op = .create2 → SameCreation f g)
+    else SameStep False f g op Nat StateGasMeter
 
 /-! ## Precompiles -/
 

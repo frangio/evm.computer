@@ -74,18 +74,57 @@ theorem charge_nat {gas after amount : Nat} (h : GasMeter.charge gas amount = .o
   · cases h
   · cases h; omega
 
+/-- The meter after a charge of execution gas that it can pay. -/
+def paid (meter : Meter) (amount : Nat) : Meter :=
+  match GasMeter.charge meter amount with
+  | .ok after => after
+  | .error _ => meter
+
+/-- A meter whose charges of execution gas are exact: one fails exactly when the gas left is short,
+takes the amount from the gas held, and uses no state gas. EthLib's laws of a meter give only a
+bound. -/
+class ExactGasMeter (Meter : Type) [GasMeter Meter] : Prop where
+  charge_eq (meter : Meter) (amount : Nat) : GasMeter.charge meter amount =
+    if GasMeter.gasLeft meter < amount then .error .outOfGas else .ok (paid meter amount)
+  held {meter after : Meter} {amount : Nat} : GasMeter.charge meter amount = .ok after →
+    (GasMeter.gasHeld after : Int) = GasMeter.gasHeld meter - amount
+  used {meter after : Meter} {amount : Nat} : GasMeter.charge meter amount = .ok after →
+    GasMeter.stateGasUsed after = GasMeter.stateGasUsed meter
+
+instance : ExactGasMeter Nat where
+  charge_eq meter amount := by
+    by_cases h : meter < amount <;> simp [paid, GasMeter.charge, GasMeter.gasLeft, h]
+  held := charge_nat
+  used _ := rfl
+
+instance : ExactGasMeter StateGasMeter where
+  charge_eq meter amount := by
+    by_cases h : meter.gasLeft < amount <;>
+      simp [paid, GasMeter.charge, StateGasMeter.charge, GasMeter.gasLeft, h]
+  held {meter after amount} h := by
+    simp only [GasMeter.charge, StateGasMeter.charge] at h
+    split at h
+    · cases h
+    · cases h; simp only [GasMeter.gasHeld, StateGasMeter.gasHeld]; omega
+  used {meter after amount} h := by
+    simp only [GasMeter.charge, StateGasMeter.charge] at h
+    split at h
+    · cases h
+    · cases h; rfl
+
 /-- An instruction takes exactly `cost` of the frame it starts from: each run that succeeds
-leaves `cost evm` less gas. -/
-abbrev TakesBy (run : Evm fork Nat → Except EvmError (Evm fork Nat))
-    (cost : Evm fork Nat → Int) : Prop :=
-  ∀ evm after, run evm = .ok after → (after.gas : Int) = evm.gas - cost evm
+leaves `cost evm` less execution gas. -/
+abbrev TakesBy (run : Evm fork Meter → Except EvmError (Evm fork Meter))
+    (cost : Evm fork Meter → Int) : Prop :=
+  ∀ evm after, run evm = .ok after →
+    (GasMeter.gasHeld after.gas : Int) = GasMeter.gasHeld evm.gas - cost evm
 
 /-- A step of an opcode that has an instruction runs that instruction, and starts no child. So the
 opcode pays what its instruction takes, with `used` 0. -/
 theorem means_of_instruction {op : Op} {e : Expr} (since : op.since ≤ fork)
-    (h : ∃ run, instruction (Meter := Nat) fork op = some run ∧
+    (h : ∃ run, instruction (Meter := Meter) fork op = some run ∧
       TakesBy run fun evm => e.eval (envOf (addressOperand op) evm 0)) :
-    Means fork op e := by
+    Means fork op e Meter := by
   obtain ⟨run, hrun, hc⟩ := h
   refine ⟨since, ?_, ?_⟩
   · intro evm after hpc hop _ hstep _
@@ -136,6 +175,12 @@ theorem chargeGas_nat {evm after : Evm fork Nat} {n : Nat}
     (h : chargeGas evm n = .ok after) : (after.gas : Int) = evm.gas - n :=
   charge_nat (chargeGas_gas h)
 
+/-- A charge in a frame takes the amount from the execution gas it holds. -/
+theorem chargeGas_held [ExactGasMeter Meter] {evm after : Evm fork Meter} {n : Nat}
+    (h : chargeGas evm n = .ok after) :
+    (GasMeter.gasHeld after.gas : Int) = GasMeter.gasHeld evm.gas - n :=
+  ExactGasMeter.held (chargeGas_gas h)
+
 /-! ## Accesses to accounts -/
 
 /-- Whether an access to an account is cold: never before Berlin. -/
@@ -156,17 +201,17 @@ theorem accessAddress_eq (evm : Evm fork Meter) (a : Address) :
 /-! ## Instructions that pay one price -/
 
 /-- An instruction that takes `n` from every frame. -/
-abbrev TakesExactly (run : Evm fork Nat → Except EvmError (Evm fork Nat)) (n : Nat) : Prop :=
+abbrev TakesExactly (run : Evm fork Meter → Except EvmError (Evm fork Meter)) (n : Nat) : Prop :=
   TakesBy run fun _ => n
 
-theorem unaryOp_takes {cost : Nat} {f : U256 → U256} :
-    TakesExactly (unaryOp (fork := fork) (Meter := Nat) cost f) cost := by
+theorem unaryOp_takes [ExactGasMeter Meter] {cost : Nat} {f : U256 → U256} :
+    TakesExactly (unaryOp (fork := fork) (Meter := Meter) cost f) cost := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  have h2 := chargeGas_nat h2
+  have h2 := chargeGas_held h2
   rw [popWord_gas h1] at h2
   rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3]
   exact h2

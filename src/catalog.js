@@ -3,11 +3,13 @@ import schema from '../data/opcodes.schema.json' with { type: 'json' }
 
 const validate = new Ajv().compile(schema)
 
-const eraEntry = ({ fork, changes, gas, refund, calculator, halts }) => ({
+const eraEntry = ({ fork, changes, gas, refund, state, gasRange, calculator, halts }) => ({
   fork,
   changes,
   gas,
   ...(refund ? { refund } : {}),
+  ...(state ? { state } : {}),
+  ...(gasRange ? { gasRange } : {}),
   ...(calculator ? { calculator } : {}),
   ...(halts ? { halts } : {}),
 })
@@ -15,13 +17,13 @@ const eraEntry = ({ fork, changes, gas, refund, calculator, halts }) => ({
 // Builds the v1 catalog from `lean/`'s export. The stack is null for DUPN, SWAPN and EXCHANGE,
 // whose operands depend on their immediate byte.
 // Each cost gets a calculator: the WebAssembly function named after the opcode or the precompile, in
-// the export's module, takes the inputs of the gas and refund formulas in order, and returns both
-// values. A cost with no inputs shows its values. Each era of a history has its own formulas, and
+// the export's module, takes the inputs of the gas, refund and state gas formulas in order, and returns
+// their values. A cost with no inputs shows its values. Each era of a history has its own formulas, and
 // names its own function.
 export function fromInstructions({ instructions, precompiles = [] }) {
   return {
     version: 1,
-    opcodes: instructions.map(({ code, name, fork, immediates, immediateLimits, inputs, outputs, gas, refund, gasRange, calculator, halts, history }) => ({
+    opcodes: instructions.map(({ code, name, fork, immediates, immediateLimits, inputs, outputs, gas, refund, state, gasRange, calculator, halts, history }) => ({
       code,
       name,
       fork,
@@ -30,17 +32,19 @@ export function fromInstructions({ instructions, precompiles = [] }) {
       stack: inputs && outputs ? { before: inputs, after: outputs } : null,
       gas,
       ...(refund ? { refund } : {}),
+      ...(state ? { state } : {}),
       ...(gasRange ? { gasRange } : {}),
       ...(calculator ? { calculator } : {}),
       ...(halts ? { halts } : {}),
       ...(history ? { history: history.map(eraEntry) } : {}),
     })),
-    precompiles: precompiles.map(({ code, name, fork, gas, refund, calculator, callData, output, history }) => ({
+    precompiles: precompiles.map(({ code, name, fork, gas, refund, state, calculator, callData, output, history }) => ({
       code,
       name,
       fork,
       gas,
       ...(refund ? { refund } : {}),
+      ...(state ? { state } : {}),
       ...(calculator ? { calculator } : {}),
       callData,
       output,
@@ -104,7 +108,7 @@ export function rowLabel({ family, items }) {
   return family ? { code: `${code[0]}…`, name: `${name}–${items.at(-1).name.slice(family.length)}` } : { code, name }
 }
 
-// The data covers forks up to Fusaka, and only names what comes with Glamsterdam.
+// Whether an instruction or an era of its history comes with Glamsterdam, the fork after Fusaka.
 export const isUpcoming = ({ fork }) => fork === 'Glamsterdam'
 
 // The gas of an entry in a few characters: 3, 100–2600, or 30+ when it has no upper limit. A

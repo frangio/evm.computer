@@ -208,7 +208,7 @@ theorem gasRange_fixed {op : Op} {n : Nat} {cond : Expr}
     (fun _ _ _ => Int.le_refl _) ⟨_, wit, rfl⟩ ⟨fun _ _ _ => Int.le_refl _, _, wit, rfl⟩
 
 /-- The cost of EXP in a frame: its base price and its price for each byte of the exponent. -/
-theorem expCost_eval (evm : Evm fork Nat) :
+theorem expCost_eval {Meter : Type} [GasMeter Meter] (evm : Evm fork Meter) :
     (expCost fork).eval (envOf (addressOperand .exp) evm 0) =
       ((OPCODE_EXP_BASE + expPerByteCost fork *
         Nat.clog 256 ((evm.stack.val.getD 1 0).toNat + 1) : Nat) : Int) := by

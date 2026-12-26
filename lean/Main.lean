@@ -20,11 +20,14 @@ def calculatorJson (inputs : List (String × Bool)) (function : List (String × 
 def haltsJson (halts : Option (String × String)) : Json :=
   Lean.toJson (halts.map fun (need, cond) => Json.mkObj [("need", need), ("when", cond)])
 
+def rangeJson (range : Option (Nat × Option Nat)) : Json :=
+  Lean.toJson (range.map fun (lo, hi) => Json.mkObj [("min", lo), ("max", Lean.toJson hi)])
+
 def Era.toJson (e : Era) : Json :=
   Json.mkObj [("fork", e.fork), ("changes", Lean.toJson e.changes), ("gas", e.gas),
-    ("refund", Lean.toJson e.refund),
+    ("refund", Lean.toJson e.refund), ("state", Lean.toJson e.state),
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · [("function", e.function)]))),
-    ("halts", haltsJson e.halts)]
+    ("halts", haltsJson e.halts), ("gasRange", rangeJson e.gasRange)]
 
 /-- An entry, with its immediates and their limits when it has any. -/
 def Entry.toJson (e : Entry) : Json :=
@@ -35,11 +38,10 @@ def Entry.toJson (e : Entry) : Json :=
         ("invalid", Json.mkObj [("first", first), ("last", last)])])]
   let fields : List (String × Json) := [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
-    ("gas", e.gas), ("refund", Lean.toJson e.refund),
+    ("gas", e.gas), ("refund", Lean.toJson e.refund), ("state", Lean.toJson e.state),
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
     ("halts", haltsJson e.halts),
-    ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
-      Json.mkObj [("min", lo), ("max", Lean.toJson hi)])),
+    ("gasRange", rangeJson e.gasRange),
     ("history", Json.arr (e.history.map Era.toJson).toArray)]
   Json.mkObj (fields ++ immediates ++ limits)
 
@@ -54,7 +56,7 @@ def layoutJson (l : Precompiles.Layout) : Json :=
 
 def PrecompileEntry.toJson (e : PrecompileEntry) : Json :=
   Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
-    ("inputs", Lean.toJson e.inputs), ("gas", e.gas), ("refund", Lean.toJson e.refund),
+    ("inputs", Lean.toJson e.inputs), ("gas", e.gas), ("refund", Lean.toJson e.refund), ("state", Lean.toJson e.state),
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
     ("callData", layoutJson e.callData), ("output", layoutJson e.output),
     ("history", Json.arr (e.history.map Era.toJson).toArray)]

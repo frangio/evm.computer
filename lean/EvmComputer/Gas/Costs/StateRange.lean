@@ -36,17 +36,17 @@ open StateCosts
 /-! ## Witness frames -/
 
 /-- An account with nonce 1 and balance 1: it is alive, and a SELFDESTRUCT of it sends ether. -/
-def richAccount : Account := { nonce := 1, balance := 1, codeHash := default }
+@[expose] def richAccount : Account := { nonce := 1, balance := 1, codeHash := default }
 
 /-- `baseState` with `richAccount` at the address 0, the running contract of `frame`: SSTORE needs
 an account to write, and SELFDESTRUCT a balance to send. -/
-def richState : TransactionState :=
+@[expose] def richState : TransactionState :=
   { baseState with
     accountWrites :=
       (∅ : Std.ExtTreeMap Address (Option Account)).insert default (some richAccount) }
 
 /-- `baseSubstate` that has accessed the address 0, and the slot 0 of the address 0. -/
-def warmSubstate : Substate :=
+@[expose] def warmSubstate : Substate :=
   { baseSubstate with
     accessedAddresses := (∅ : Std.ExtTreeSet Address).insert default
     accessedStorageKeys := (∅ : Std.ExtTreeMap Address (Std.ExtTreeSet EthLib.Base.Bytes32)).insert

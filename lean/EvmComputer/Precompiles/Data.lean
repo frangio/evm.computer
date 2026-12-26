@@ -246,7 +246,7 @@ def gasCost (fork : Fork) (a : Nat) : Option Expr :=
 
 /-- The forks after the one that adds a precompile that change what it does apart from its gas:
 MODEXP rejects a length above 1024 bytes from Fusaka, by EIP-7823. `EvmComputer.Behavior` proves
-that these are all of them before Glamsterdam. -/
+that these are all of them up to Glamsterdam. -/
 def behaviorForks : Nat → List Fork
   | 0x05 => [.fusaka]
   | _ => []

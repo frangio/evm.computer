@@ -51,21 +51,32 @@ without installing Astro. The build also rejects duplicate codes and names.
   language. It is `0` for most instructions, and `childrefund` for a call or a creation, which adds
   what its child does. It stays apart from `gas` because the transaction pays it back at its end, up
   to a cap. The page leaves out a refund of `0`.
-- `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas`, `refund`
-  and `calculator` as above. `code` is the address in uppercase hex without `0x`, at least two digits,
+- `state` is the text of the state gas that the step uses (EIP-8037). It is `0` before Glamsterdam. For a
+  call or a creation it is `childstate`, what its child uses, plus any price that applies
+  `if childsucceeds`. It stays apart from `gas` because it comes out of the reservoir first. The page
+  leaves out a state gas of `0`.
+- `gasRange` is the least and greatest execution gas, without a child's. `max` is null when some step
+  takes at least 2^64.
+- `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas`, `refund`,
+  `state` and `calculator` as above. `code` is the address in uppercase hex without `0x`, at least two digits,
   such as `0A` or `100`, and its page has three digits, as in `/precompile/00A`. A precompile has
   no stack, and its formula reads numbers from the call data, such as `size`. No precompile shares a
   name with an instruction.
-- `calculator.inputs` lists the inputs of the two formulas in the order their WebAssembly function
+- `calculator.inputs` lists the inputs of the three formulas in the order their WebAssembly function
   takes them, each with its text and whether it is a yes/no fact. The function returns the execution
-  gas and the refund, a signed number that leaves out a child's. It is named after the instruction,
+  gas, the refund and the state gas. The last two are signed and leave out a child's, and the state gas
+  is that of a child that succeeds. The function is named after the instruction,
   in the WAT module at `gas.wat` of `data/instructions.json`.
 - `history` lists the eras of the instruction or the precompile, oldest first. Each has the `fork`
-  that starts it, its `gas`, `refund`, `halts` and `calculator`, and `changes`: `introduced` for the first, then
-  `gas` when the gas formula changed, `halts` when the error condition `when` did, `refund` when the
-  refund did, and `behavior` when what it does apart from gas did. An era's
-  calculator also names its `function`: the instruction for the formulas at Fusaka, or a name such
-  as `SLOAD@Istanbul`. The page lists each fork with its changes.
+  that starts it, its `gas`, `refund`, `state`, `halts`, `gasRange` and `calculator`, and `changes`:
+  `introduced` for the first, then `gas` when the gas formula changed, `halts` when the error condition
+  `when` did, `refund` when the refund did, `state` when the state gas did, and `behavior` when what it
+  does apart from gas did. An era's calculator also names its `function`: the instruction for the
+  formulas that the page shows first, or a name such as `SLOAD@Istanbul`. The page lists each fork with
+  its changes, and shows the rules of Glamsterdam under the history when that fork changes them.
+
+The page first shows an instruction's rules at Fusaka, the last fork before Glamsterdam, or at
+Glamsterdam for the four instructions that it adds.
 
 Astro renders the overview and the details from `src/components/`. The stack effects in the
 overview, and the immediates beside the names, use short names, which `src/effects.js`
@@ -97,8 +108,9 @@ EthLib's dependencies.
 
 `lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when
 EthLib's own readers read the entry's code and fork back as the opcode's byte and fork, its name
-is the opcode's mnemonic, its gas is the text of a formula that EthLib's interpreter pays at Fusaka,
-the last fork before Glamsterdam, and its refund is the text of what the interpreter adds there. It proves that every entry describes an opcode, that
+is the opcode's mnemonic, its gas is the text of a formula that EthLib's interpreter pays at the fork that
+the page shows first, and its refund and state gas are the texts of what the interpreter adds and uses
+there. It proves that every entry describes an opcode, that
 exactly one entry describes each EthLib opcode, and that names are distinct. Each name is the
 uppercase name of the opcode's constructor in EthLib, with the number for PUSH, DUP, SWAP and LOG.
 
@@ -113,16 +125,22 @@ when all bytes are valid, as for PUSH.
 
 Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
 `⌈log256⌉`, `⌊log2⌋`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as
-`cold(address)` or `childgas`, the gas a call's child used. A cost is a vector of two components
-(`Cost` in `Gas/Syntax.lean`): the execution gas that a step takes, and the refund that it adds.
-`Gas/Meaning.lean` says what each claims about EthLib's interpreter (`Means`, `RefundsExactly`), and
-`Gas/Costs/` proves each opcode's execution gas, group by group, and its refund in `Refund.lean`.
+`cold(address)` or `childgas`, the gas a call's child used. A cost is a vector of three components
+(`Cost` in `Gas/Syntax.lean`): the execution gas that a step takes, the refund that it adds, and the
+state gas that it uses. `Gas/Meaning.lean` says what each claims about EthLib's interpreter (`Means`,
+`RefundsExactly`, `StateExactly`), and `Gas/Costs/` proves them for each opcode, group by group.
+`Gas.lean` joins the groups: `costAt_pays` holds at every fork.
 `Gas/Parse.lean` proves that printing is injective, so each text has one meaning.
+
+Glamsterdam has its own formulas, in `Gas/AmsterdamTable.lean`, as it meters the state that a step adds
+apart from its execution (EIP-8037) and prices accesses and writes anew (EIP-8038). State gas comes out
+of the reservoir first and then out of the gas left, so a step that pays it needs
+`execution + max(0, state − reservoir)` of gas left.
 
 The calculator runs WebAssembly that `Gas/Wasm.lean` compiles from each cost. Its correctness
 is proved against [Talos](https://github.com/cajal-technologies/talos)'s semantics of
-WebAssembly: a function returns the values of both components or traps when a value leaves
-[0, 2⁶³), where only the refund itself can be negative. The
+WebAssembly: a function returns the values of the three components or traps when a value leaves
+[0, 2⁶³), where only the refund and the state gas can be negative. The
 exporter checks that Talos's decoder reads the shipped WAT text back as the proved module. An
 address is never an input: a comparison of two addresses is one yes/no input.
 
@@ -138,19 +156,24 @@ given enough stack, and `Gas/Costs/` proves it for each opcode. `need` is the ga
 for calls and creations, where it leaves out the gas the child uses.
 
 Each entry's `history` comes from the same formulas at every fork. The tables in `Gas/Table.lean`
-take the fork, and `Gas/Costs/` proves them at each fork before Glamsterdam, whose state gas they do
-not cover. `Instructions/Data.lean` evaluates every fork and starts an era where the texts change.
+take the fork, up to Fusaka, and `costAt` in `Gas/AmsterdamTable.lean` adds Glamsterdam.
+`Instructions/Data.lean` evaluates every fork and starts an era where the texts change.
 `DescribesHistory` in `Instructions.lean` says what that means: at each fork that has the
-instruction, the last era that has started gives what EthLib's interpreter pays, what it refunds and
-when it halts.
-The precompiles have a history of the same form. `gasRange` is for Fusaka only.
+instruction, the last era that has started gives what EthLib's interpreter pays, what it refunds, the
+state gas that it uses and when it halts.
+The precompiles have a history of the same form, without `halts`. EthLib gives them the same prices at
+Glamsterdam as at Fusaka.
+
+`gasRange` is proved for each opcode at Fusaka and at Glamsterdam (`rangeAt_spec`, `rangeAt_isSome`): bounds on the formula, and frames whose steps take both ends.
 
 The forks tagged `behavior` are written by hand in `Behavior/Data.lean` and
 `Precompiles/Data.lean`, and `Behavior.lean` proves the lists exact: a fork is listed if and only if
 EthLib's step there differs from the step at the fork before it. `Behavior/Meaning.lean` says what
 is compared: the steps from any two frames that are equal but for gas, and for a creation also what
 runs before and after its init code. It does not compare how a call's message starts, where before
-Paris an absent target gets an empty account, nor which precompiles exist. If a new EthLib changes an
+Paris an absent target gets an empty account, nor which precompiles exist. At Glamsterdam it lists the
+opcodes that move ether, which then add a log (EIP-7708); it does not compare how a creation ends there,
+where the limit on code grows (EIP-7954). If a new EthLib changes an
 instruction's behavior, the proof fails until the list has the fork.
 
 Only the JSON printing is unproved. To move to a newer EthLib, change the commit in the

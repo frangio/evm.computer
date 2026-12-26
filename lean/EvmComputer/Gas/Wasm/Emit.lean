@@ -6,12 +6,12 @@ import Interpreter.Wasm.Validate
 /-!
 # Compiling gas formulas to WebAssembly
 
-The gas calculator runs each cost as a WebAssembly function that returns its execution gas and its
-refund. This file defines folds over gas formulas (`Alg`, `Expr.fold`), compiles a cost to a Talos
+The gas calculator runs each cost as a WebAssembly function that returns its execution gas, its refund
+and its state gas. This file defines folds over gas formulas (`Alg`, `Expr.fold`), compiles a cost to a Talos
 `Wasm.Function` (`compile`), puts the costs of a page in one module (`gasModule`), prints that module as WAT text (`gasWat`), and
 checks that Talos's decoder reads the text back to a matching, valid module (`watMatches`).
 
-Values are natural numbers below `2^63` in `i64`s, but a refund can be negative: when its formula is a
+Values are natural numbers below `2^63` in `i64`s, but a refund or a state gas can be negative: when its formula is a
 difference, the two sides are such numbers, and the result is a signed `i64`. A comparison `a = b` or `a ≠ b` of two address
 terms (`Expr.addressPair`) is an input of its own, the bit `.same a b`. The generated code is
 straight line: a check that fails traps by dividing by zero (`i32.const 1; ok; i32.div_u; drop`).
@@ -203,14 +203,16 @@ def signedCode (addr : Nat → Bool) (ix : Input → Nat) (n : Nat) : Expr → P
 def Cost.inputIndex (addr : Nat → Bool) (c : Cost) (i : Input) : Nat := (c.inputs addr).idxOf i
 
 /-- The function of a cost, when `addr` says which operands are addresses: one i64 parameter per
-input, in the order of `Cost.inputs addr`, two i64 scratch locals, and two i64 results, the
-execution gas and the refund that the step adds itself, which is signed. -/
+input, in the order of `Cost.inputs addr`, two i64 scratch locals, and three i64 results: the
+execution gas, and the refund and the state gas of the step itself, which are signed. The state gas is
+0 for a cost that has none. -/
 def compile (addr : Nat → Bool) (c : Cost) : Function where
   params := (c.inputs addr).map fun _ => .i64
   locals := [.i64, .i64]
   body := compileCode addr (c.inputIndex addr) (c.inputs addr).length c.execution ++
-    signedCode addr (c.inputIndex addr) (c.inputs addr).length c.refund.ownExpr
-  results := [.i64, .i64]
+    (signedCode addr (c.inputIndex addr) (c.inputs addr).length c.refund.ownExpr ++
+      signedCode addr (c.inputIndex addr) (c.inputs addr).length c.state.ownExpr)
+  results := [.i64, .i64, .i64]
 
 /-- The module of the costs of a page, each a name, the operands that are addresses, and a
 formula: function `k` is the `k`th cost, exported under its name. -/

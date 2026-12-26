@@ -31,7 +31,7 @@ namespace StateCosts
 /-! ## Frames -/
 
 /-- A pop changes only the stack. -/
-theorem popWord_frame {evm after : Evm fork Nat} {x : U256}
+theorem popWord_frame {Meter : Type} {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) :
     ∃ s, after = { evm with stack := s } ∧ evm.stack.val = x :: s.val := by
   obtain ⟨⟨_, s⟩, h1, h⟩ := bind_ok_iff.mp h
@@ -140,7 +140,7 @@ theorem balanceStep_takes [Early fork] :
   cases h
   dsimp only
   rw [accountPrice_eval rfl balanceCost_berlin hs, show (advance e3).gas = e3.gas from rfl, pushWord_gas h3,
-    show (recordAccountRead e2 (toAddressMasked w)).gas = e2.gas from rfl, chargeGas_nat h2]
+    show (recordAccountRead e2 (toAddressMasked w)).gas = e2.gas from rfl, chargeGas_held h2]
 
 theorem extcodesizeStep_takes [Early fork] :
     TakesBy (extcodesizeStep (fork := fork) (Meter := Nat)) fun evm =>
@@ -155,7 +155,7 @@ theorem extcodesizeStep_takes [Early fork] :
   cases h
   dsimp only
   rw [accountPrice_eval rfl externalBaseCost_berlin hs, show (advance e3).gas = e3.gas from rfl, pushWord_gas h3,
-    show (recordAccountRead e2 (toAddressMasked w)).gas = e2.gas from rfl, chargeGas_nat h2]
+    show (recordAccountRead e2 (toAddressMasked w)).gas = e2.gas from rfl, chargeGas_held h2]
 
 theorem extcodehashStep_takes [Early fork] :
     TakesBy (extcodehashStep (fork := fork) (Meter := Nat)) fun evm =>
@@ -169,7 +169,7 @@ theorem extcodehashStep_takes [Early fork] :
   cases h
   dsimp only
   rw [accountPrice_eval rfl extcodehashCost_berlin hs, show (advance e3).gas = e3.gas from rfl, pushWord_gas h3,
-    show (recordAccountRead e2 (toAddressMasked w)).gas = e2.gas from rfl, chargeGas_nat h2]
+    show (recordAccountRead e2 (toAddressMasked w)).gas = e2.gas from rfl, chargeGas_held h2]
 
 /-- Whether an access to a slot of the running contract is cold: never before Berlin. -/
 abbrev coldSlot (evm : Evm fork Nat) (k : EthLib.Base.Bytes32) : Bool :=
@@ -215,7 +215,7 @@ theorem sloadStep_takes :
   dsimp only
   rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3,
     show ∀ e : Evm fork Nat, ∀ a k, (recordStorageRead e a k).gas = e.gas from fun _ _ _ => rfl,
-    chargeGas_nat h2, slotPrice_eval hs]
+    chargeGas_held h2, slotPrice_eval hs]
 
 /-! ## SSTORE and SELFDESTRUCT
 
@@ -774,11 +774,11 @@ theorem haltsIff_of_run {op : Op} {need cond : Expr} (since : op.since ≤ fork)
     {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
     (hrun : instruction (Meter := Nat) fork op = some run) (takes : Nat)
     (htakes : ∀ imm, ∃ l, op.stackWords imm = some (takes, l))
-    (hA : ∀ evm after, evm.memory.size % 32 = 0 → run evm = .ok after →
+    (hA : ∀ evm after : Evm fork Nat, evm.memory.size % 32 = 0 → run evm = .ok after →
       (after.error = none ∨ after.error = some .revert) →
       (need.eval (envOf (addressOperand op) evm 0) ≤ evm.gas ∧
         cond.eval (envOf (addressOperand op) evm 0) = 0))
-    (hB : ∀ evm, evm.memory.size % 32 = 0 → takes ≤ evm.stack.val.length →
+    (hB : ∀ evm : Evm fork Nat, evm.memory.size % 32 = 0 → takes ≤ evm.stack.val.length →
       need.eval (envOf (addressOperand op) evm 0) ≤ evm.gas →
       cond.eval (envOf (addressOperand op) evm 0) = 0 → Clean (run evm) evm.error) :
     HaltsIff fork op need cond := by
@@ -809,6 +809,7 @@ theorem haltsIff_of_run {op : Op} {need cond : Expr} (since : op.since ≤ fork)
         · cases he
         · cases ha; rcases hc with hc | hc <;> rw [hc] at hae <;> cases hae; exact hne rfl
       · have := hA evm after hm hr hc
+        show ¬((evm.gas : Int) < _ ∨ _)
         omega
     · have hsome : ∃ e, after.error = some e ∧ e ≠ .revert := by
         cases h : after.error with
@@ -825,7 +826,7 @@ theorem haltsIff_of_run {op : Op} {need cond : Expr} (since : op.since ≤ fork)
 theorem ok_bind {ε α β : Type} (x : α) (g : α → Except ε β) :
     (Except.ok x : Except ε α) >>= g = g x := rfl
 
-theorem popWord_of_pos {evm : Evm fork Nat} (h : 0 < evm.stack.val.length) :
+theorem popWord_of_pos {Meter : Type} {evm : Evm fork Meter} (h : 0 < evm.stack.val.length) :
     ∃ x s, evm.stack.val = x :: s.val ∧ popWord evm = .ok (x, { evm with stack := s }) := by
   rcases hstack : evm.stack with ⟨_ | ⟨x, rest⟩, hl⟩
   · simp [hstack] at h
@@ -837,7 +838,7 @@ theorem chargeGas_ok {evm : Evm fork Nat} {n : Nat} (h : n ≤ evm.gas) :
     chargeGas evm n = .ok { evm with gas := evm.gas - n } := by
   simp [chargeGas, GasMeter.charge, Nat.not_lt.mpr h, bind, Except.bind, pure, Except.pure]
 
-theorem pushWord_ok {evm : Evm fork Nat} {x : U256} (h : evm.stack.val.length < STACK_LIMIT) :
+theorem pushWord_ok {Meter : Type} {evm : Evm fork Meter} {x : U256} (h : evm.stack.val.length < STACK_LIMIT) :
     pushWord evm x = .ok { evm with stack := ⟨x :: evm.stack.val, h⟩ } := by
   simp [pushWord, Stack.push, Nat.ne_of_lt h, bind, Except.bind, pure, Except.pure]
 
@@ -864,7 +865,7 @@ theorem clean_mapError {α : Type} {x : Except EthLib.Execution.State.StateError
   | error e => exact .inl ⟨_, rfl, rfl⟩
   | ok a => exact hg a
 
-theorem pop_lt {evm : Evm fork Nat} {w : U256} {s : Stack} (hs : evm.stack.val = w :: s.val) :
+theorem pop_lt {Meter : Type} {evm : Evm fork Meter} {w : U256} {s : Stack} (hs : evm.stack.val = w :: s.val) :
     s.val.length < STACK_LIMIT := by
   have := evm.stack.property; rw [hs] at this; simp only [List.length_cons] at this
   exact this
@@ -1103,22 +1104,22 @@ theorem stateHalt_iff [Early fork] {op : Op} {need cond : Expr} (since : op.sinc
     Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
   · exact haltsIff_of_run since rfl 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := balanceStep_takes evm after h; dsimp only at this; omega, rfl⟩)
+        have := balanceStep_takes evm after h; simp only [GasMeter.gasHeld] at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => balanceStep_clean evm ht hneed)
   · exact haltsIff_of_run since rfl 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := extcodesizeStep_takes evm after h; dsimp only at this; omega, rfl⟩)
+        have := extcodesizeStep_takes evm after h; simp only [GasMeter.gasHeld] at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => extcodesizeStep_clean evm ht hneed)
   · exact haltsIff_of_run since rfl 4 (fun _ => ⟨0, rfl⟩)
       (fun evm after hm h _ => ⟨by have := extcodecopyStep_takes evm after hm h; omega, rfl⟩)
       (fun evm hm ht hneed _ => extcodecopyStep_clean evm ht hm hneed)
   · exact haltsIff_of_run since (instruction_extcodehash since) 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := extcodehashStep_takes evm after h; dsimp only at this; omega, rfl⟩)
+        have := extcodehashStep_takes evm after h; simp only [GasMeter.gasHeld] at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => extcodehashStep_clean evm ht hneed)
   · exact haltsIff_of_run since rfl 1 (fun _ => ⟨1, rfl⟩)
       (fun evm after _ h _ => ⟨by
-        have := sloadStep_takes evm after h; dsimp only at this; omega, rfl⟩)
+        have := sloadStep_takes evm after h; simp only [GasMeter.gasHeld] at this; omega, rfl⟩)
       (fun evm _ ht hneed _ => sloadStep_clean evm ht hneed)
   · exact haltsIff_of_run since rfl 2 (fun _ => ⟨0, rfl⟩)
       (fun evm after _ h hok => ⟨by

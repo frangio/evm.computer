@@ -30,7 +30,7 @@ open EthLib.Base (Fork U256 bind_ok_iff)
 open EthLib.Execution.Evm
 open EthLib.Execution.Evm.GasCosts
 
-variable {fork : Fork}
+variable {fork : Fork} {Meter : Type} [GasMeter Meter] [ExactGasMeter Meter]
 
 /-! ## The costs -/
 
@@ -140,12 +140,14 @@ theorem mem_eval_ceil (env : Env) {ranges : List (Expr × Expr)} {ranges' : List
 
 /-! ## Parts of the instructions -/
 
-theorem popWord_memory {evm after : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem popWord_memory {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) : after.memory = evm.memory := by
   obtain ⟨⟨_, _⟩, -, h⟩ := bind_ok_iff.mp h
   cases h; rfl
 
-theorem popTopics_frame {evm after : Evm fork Nat} {n : Nat} {topics}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem popTopics_frame {evm after : Evm fork Meter} {n : Nat} {topics}
     (h : popTopics evm n = .ok (topics, after)) :
     after.gas = evm.gas ∧ after.memory = evm.memory := by
   induction n generalizing evm topics with
@@ -158,26 +160,27 @@ theorem popTopics_frame {evm after : Evm fork Nat} {n : Nat} {topics}
     exact ⟨g.trans (popWord_gas h1), m.trans (popWord_memory h1)⟩
 
 /-- A charge of a price and of the growth of memory takes both from the gas left. -/
-theorem chargeGasAndMemory_nat {evm after : Evm fork Nat} {cost : Nat} {ranges}
+theorem chargeGasAndMemory_held {evm after : Evm fork Meter} {cost : Nat} {ranges}
     (h : chargeGasAndMemory evm cost ranges = .ok after) :
-    (after.gas : Int) = evm.gas - (cost + (extendMemory evm.memory.size ranges).cost : Nat) := by
+    (GasMeter.gasHeld after.gas : Int) = GasMeter.gasHeld evm.gas - (cost + (extendMemory evm.memory.size ranges).cost : Nat) := by
   obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
   cases h
-  have h2 := chargeGas_nat h1
+  have h2 := chargeGas_held h1
   exact h2
 
 /-- An instruction takes exactly `cost` of each frame whose memory size is a multiple of 32. -/
-abbrev TakesByAligned (run : Evm fork Nat → Except EvmError (Evm fork Nat))
-    (cost : Evm fork Nat → Int) : Prop :=
+abbrev TakesByAligned (run : Evm fork Meter → Except EvmError (Evm fork Meter))
+    (cost : Evm fork Meter → Int) : Prop :=
   ∀ evm after, evm.memory.size % 32 = 0 → run evm = .ok after →
-    (after.gas : Int) = evm.gas - cost evm
+    (GasMeter.gasHeld after.gas : Int) = GasMeter.gasHeld evm.gas - cost evm
 
+omit [ExactGasMeter Meter] in
 /-- `means_of_instruction` for an instruction that takes its cost only from the frames whose
 memory size is a multiple of 32, which are the frames that `Means` speaks of. -/
 theorem means_of_aligned {op : Op} {e : Expr} (since : op.since ≤ fork)
-    (h : ∃ run, instruction (Meter := Nat) fork op = some run ∧
+    (h : ∃ run, instruction (Meter := Meter) fork op = some run ∧
       TakesByAligned run fun evm => e.eval (envOf (addressOperand op) evm 0)) :
-    Means fork op e := by
+    Means fork op e Meter := by
   obtain ⟨run, hrun, hc⟩ := h
   refine ⟨since, ?_, ?_⟩
   · intro evm after hpc hop hmod hstep _
@@ -201,24 +204,27 @@ theorem means_of_aligned {op : Op} {e : Expr} (since : op.since ≤ fork)
 abbrev RangesAre (env : Env) (ranges : List (Expr × Expr)) (ranges' : List (U256 × U256)) : Prop :=
   List.Forall₂ (fun r r' => r.1.eval env = r'.1.toNat ∧ r.2.eval env = r'.2.toNat) ranges ranges'
 
+omit [ExactGasMeter Meter] in
 /-- A charge of a price and of the growth of memory, as `base + mem(…)`. -/
-theorem gas_add_mem {evm : Evm fork Nat} {gas : Nat} {c : Nat} {ranges' : List (U256 × U256)}
+theorem gas_add_mem {evm : Evm fork Meter} {gas : Nat} {c : Nat} {ranges' : List (U256 × U256)}
     {base : Expr} {ranges : List (Expr × Expr)} (hmod : evm.memory.size % 32 = 0)
-    (hc : (gas : Int) = evm.gas - (c + (extendMemory evm.memory.size ranges').cost : Nat))
+    (hc : (gas : Int) = GasMeter.gasHeld evm.gas - (c + (extendMemory evm.memory.size ranges').cost : Nat))
     (hbase : base.eval (envOf (fun _ => false) evm 0) = c) (hr : RangesAre (envOf (fun _ => false) evm 0) ranges ranges') :
-    (gas : Int) = evm.gas - (Expr.add base (.mem ranges)).eval (envOf (fun _ => false) evm 0) := by
+    (gas : Int) = GasMeter.gasHeld evm.gas - (Expr.add base (.mem ranges)).eval (envOf (fun _ => false) evm 0) := by
   rw [eval_add, hbase, mem_eval _ hr hmod, hc, Int.natCast_add]; rfl
 
+omit [ExactGasMeter Meter] in
 /-- A charge of only the growth of memory, as `mem(…)`. -/
-theorem gas_mem {evm : Evm fork Nat} {gas : Nat} {ranges' : List (U256 × U256)}
+theorem gas_mem {evm : Evm fork Meter} {gas : Nat} {ranges' : List (U256 × U256)}
     {ranges : List (Expr × Expr)} (hmod : evm.memory.size % 32 = 0)
-    (hc : (gas : Int) = evm.gas - (0 + (extendMemory evm.memory.size ranges').cost : Nat))
+    (hc : (gas : Int) = GasMeter.gasHeld evm.gas - (0 + (extendMemory evm.memory.size ranges').cost : Nat))
     (hr : RangesAre (envOf (fun _ => false) evm 0) ranges ranges') :
-    (gas : Int) = evm.gas - (Expr.mem ranges).eval (envOf (fun _ => false) evm 0) := by
+    (gas : Int) = GasMeter.gasHeld evm.gas - (Expr.mem ranges).eval (envOf (fun _ => false) evm 0) := by
   rw [mem_eval _ hr hmod, hc, Nat.zero_add]
   rfl
 
-theorem operand_eval {evm : Evm fork Nat} {i : Nat} {x : U256} (h : evm.stack.val.getD i 0 = x) :
+omit [ExactGasMeter Meter] in
+theorem operand_eval {evm : Evm fork Meter} {i : Nat} {x : U256} (h : evm.stack.val.getD i 0 = x) :
     (memOpd i).eval (envOf (fun _ => false) evm 0) = x.toNat := by
   rw [← h]; rfl
 
@@ -231,44 +237,44 @@ theorem divCeil_eval (env : Env) {a : Expr} {n : Nat} (h : a.eval env = n) :
 
 /-! ## The instructions -/
 
-theorem mstore_takes : TakesByAligned (mstoreStep (fork := fork) (Meter := Nat))
+theorem mstore_takes : TakesByAligned (mstoreStep (fork := fork) (Meter := Meter))
     fun evm => (Expr.add (.num OPCODE_MSTORE_BASE) (.mem [(memOpd 0, .num 32)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨value, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h3
+  have hc := chargeGasAndMemory_held h3
   rw [popWord_memory h2, popWord_memory h1, popWord_gas h2, popWord_gas h1] at hc
   have hs := popWord_stack h1
   exact gas_add_mem hmod hc rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)
 
-theorem mstore8_takes : TakesByAligned (mstore8Step (fork := fork) (Meter := Nat))
+theorem mstore8_takes : TakesByAligned (mstore8Step (fork := fork) (Meter := Meter))
     fun evm => (Expr.add (.num OPCODE_MSTORE8_BASE) (.mem [(memOpd 0, .num 1)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨value, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h3
+  have hc := chargeGasAndMemory_held h3
   rw [popWord_memory h2, popWord_memory h1, popWord_gas h2, popWord_gas h1] at hc
   have hs := popWord_stack h1
   exact gas_add_mem hmod hc rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)
 
-theorem mload_takes : TakesByAligned (mloadStep (fork := fork) (Meter := Nat))
+theorem mload_takes : TakesByAligned (mloadStep (fork := fork) (Meter := Meter))
     fun evm => (Expr.add (.num OPCODE_MLOAD_BASE) (.mem [(memOpd 0, .num 32)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h3
+  have hc := chargeGasAndMemory_held h3
   rw [popWord_memory h1, popWord_gas h1] at hc
   have hs := popWord_stack h1
   rw [show (advance e4).gas = e4.gas from rfl, pushWord_gas h4]
   exact gas_add_mem hmod hc rfl (.cons ⟨operand_eval (by simp [hs]), rfl⟩ .nil)
 
-theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter := Nat))
+theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter := Meter))
     fun evm => (Expr.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (memOpd 1))
       (.mem [(memOpd 0, memOpd 1)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
@@ -277,7 +283,7 @@ theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter :=
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h3
+  have hc := chargeGasAndMemory_held h3
   rw [popWord_memory h2, popWord_memory h1, popWord_gas h2, popWord_gas h1] at hc
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
@@ -288,8 +294,8 @@ theorem keccak256_takes : TakesByAligned (keccak256Step (fork := fork) (Meter :=
   rw [eval_add, eval_num, eval_mul, eval_num, divCeil_eval _ hsize]
   simp only [keccak256Cost, Int.natCast_add, Int.natCast_mul]
 
-theorem copyToMemory_takes {base : Nat} {source : Evm fork Nat → ByteArray} :
-    TakesByAligned (fun evm => copyToMemory (fork := fork) (Meter := Nat) base (source evm) evm)
+theorem copyToMemory_takes {base : Nat} {source : Evm fork Meter → ByteArray} :
+    TakesByAligned (fun evm => copyToMemory (fork := fork) (Meter := Meter) base (source evm) evm)
     fun evm => (Expr.add (perWord base OPCODE_COPY_PER_WORD (memOpd 2))
       (.mem [(memOpd 0, memOpd 2)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
@@ -298,7 +304,7 @@ theorem copyToMemory_takes {base : Nat} {source : Evm fork Nat → ByteArray} :
   obtain ⟨⟨size, e3⟩, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h4
+  have hc := chargeGasAndMemory_held h4
   rw [popWord_memory h3, popWord_memory h2, popWord_memory h1, popWord_gas h3, popWord_gas h2,
     popWord_gas h1] at hc
   have hs1 := popWord_stack h1
@@ -310,7 +316,7 @@ theorem copyToMemory_takes {base : Nat} {source : Evm fork Nat → ByteArray} :
   rw [eval_add, eval_num, eval_mul, eval_num, divCeil_eval _ hsize]
   simp only [Int.natCast_add, Int.natCast_mul]
 
-theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Nat))
+theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Meter))
     fun evm => (Expr.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (memOpd 2))
       (.mem [(memOpd 1, memOpd 2), (memOpd 0, memOpd 2)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
@@ -319,7 +325,7 @@ theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Nat))
   obtain ⟨⟨len, e3⟩, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h4
+  have hc := chargeGasAndMemory_held h4
   rw [popWord_memory h3, popWord_memory h2, popWord_memory h1, popWord_gas h3, popWord_gas h2,
     popWord_gas h1] at hc
   have hs1 := popWord_stack h1
@@ -332,7 +338,7 @@ theorem mcopy_takes : TakesByAligned (mcopyStep (fork := fork) (Meter := Nat))
   rw [eval_add, eval_num, eval_mul, eval_num, divCeil_eval _ hlen]
   simp only [Int.natCast_add, Int.natCast_mul]
 
-theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork) (Meter := Nat))
+theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork) (Meter := Meter))
     fun evm => (Expr.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (memOpd 2))
       (.mem [(memOpd 0, memOpd 2)])).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
@@ -340,7 +346,7 @@ theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork)
   obtain ⟨⟨offset, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨size, e3⟩, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
-  have hc := chargeGas_nat h4
+  have hc := chargeGas_held h4
   have hg : after.gas = e4.gas := by
     split at h
     · cases h
@@ -357,7 +363,7 @@ theorem returndatacopy_takes : TakesByAligned (returndatacopyStep (fork := fork)
   rw [eval_add, eval_num, eval_mul, eval_num, divCeil_eval _ hsize]
   simp only [Int.natCast_add, Int.natCast_mul]
 
-theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := Nat) n)
+theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := Meter) n)
     fun evm => (Expr.add (.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
       (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (memOpd 1))) (.mem [(memOpd 0, memOpd 1)])).eval
         (envOf (fun _ => false) evm 0) := by
@@ -366,7 +372,7 @@ theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := N
   obtain ⟨⟨size, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨topics, e3⟩, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
-  have hc := chargeGasAndMemory_nat h4
+  have hc := chargeGasAndMemory_held h4
   have hg : after.gas = e4.gas := by
     split at h
     · cases h
@@ -386,21 +392,21 @@ theorem log_takes {n : Nat} : TakesByAligned (logStep (fork := fork) (Meter := N
   rw [hsize']
   omega
 
-theorem haltWithOutput_takes : TakesByAligned (haltWithOutput (fork := fork) (Meter := Nat))
+theorem haltWithOutput_takes : TakesByAligned (haltWithOutput (fork := fork) (Meter := Meter))
     fun evm => (Expr.mem [(memOpd 0, memOpd 1)]).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨⟨start, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨size, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  have hc := chargeGasAndMemory_nat h3
+  have hc := chargeGasAndMemory_held h3
   rw [popWord_memory h2, popWord_memory h1, popWord_gas h2, popWord_gas h1] at hc
   have hs1 := popWord_stack h1
   have hs2 := popWord_stack h2
   exact gas_mem hmod hc
     (.cons ⟨operand_eval (by simp [hs1]), operand_eval (by simp [hs1, hs2])⟩ .nil)
 
-theorem revert_takes : TakesByAligned (revertStep (fork := fork) (Meter := Nat))
+theorem revert_takes : TakesByAligned (revertStep (fork := fork) (Meter := Meter))
     fun evm => (Expr.mem [(memOpd 0, memOpd 1)]).eval (envOf (fun _ => false) evm 0) := by
   intro evm after hmod h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
@@ -409,15 +415,16 @@ theorem revert_takes : TakesByAligned (revertStep (fork := fork) (Meter := Nat))
 
 /-! ## The costs are what EthLib charges -/
 
+omit [ExactGasMeter Meter] in
 private theorem instruction_revert (since : Op.revert.since ≤ fork) :
-    instruction (Meter := Nat) fork .revert = some revertStep := by
+    instruction (Meter := Meter) fork .revert = some revertStep := by
   have h : Fork.byzantium ≤ fork := since
   exact show Option.orElse (if Fork.byzantium ≤ fork then some revertStep else none) _ =
     some revertStep by simp [h]
 
 /-- Each cost is what EthLib's interpreter charges at a fork that has the opcode. -/
 theorem memoryCost_means {op : Op} {e : Expr} (since : op.since ≤ fork)
-    (h : memoryCost op = some e) : Means fork op e := by
+    (h : memoryCost op = some e) : Means fork op e Meter := by
   cases op <;> cases h
   case keccak256 => exact means_of_aligned since ⟨_, rfl, keccak256_takes⟩
   case mload => exact means_of_aligned since ⟨_, rfl, mload_takes⟩
@@ -462,75 +469,79 @@ theorem perWord_eval (env : Env) {b p n : Nat} {s : Expr} (hs : s.eval env = n) 
 
 /-- An instruction fails exactly when the gas left is below `need` or `cond` holds, in every frame
 with whole words of memory and at least `k` words on the stack. -/
-abbrev FailsIff (run : Evm fork Nat → Except EvmError (Evm fork Nat)) (k : Nat)
+abbrev FailsIff (run : Evm fork Meter → Except EvmError (Evm fork Meter)) (k : Nat)
     (need cond : Expr) : Prop :=
   ∀ evm, evm.memory.size % 32 = 0 → k ≤ evm.stack.val.length →
-    ((∃ e, run evm = .error e) ↔ (evm.gas : Int) < need.eval (envOf (fun _ => false) evm 0) ∨
+    ((∃ e, run evm = .error e) ↔ (GasMeter.gasLeft evm.gas : Int) < need.eval (envOf (fun _ => false) evm 0) ∨
       cond.eval (envOf (fun _ => false) evm 0) ≠ 0)
 
+omit [GasMeter Meter] [ExactGasMeter Meter] in
 /-- The words of a stack of at least two. -/
-theorem stack_two {evm : Evm fork Nat} (h : 2 ≤ evm.stack.val.length) :
+theorem stack_two {evm : Evm fork Meter} (h : 2 ≤ evm.stack.val.length) :
     ∃ a b rest, evm.stack.val = a :: b :: rest := by
   rcases hs : evm.stack.val with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [hs] at h
   exact ⟨a, b, rest, rfl⟩
 
-theorem stack_three {evm : Evm fork Nat} (h : 3 ≤ evm.stack.val.length) :
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem stack_three {evm : Evm fork Meter} (h : 3 ≤ evm.stack.val.length) :
     ∃ a b c rest, evm.stack.val = a :: b :: c :: rest := by
   rcases hs : evm.stack.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;> simp [hs] at h
   exact ⟨a, b, c, rest, rfl⟩
 
-private theorem chargeGas_eq {evm : Evm fork Nat} {n : Nat} :
-    chargeGas evm n = if evm.gas < n then .error .outOfGas else .ok { evm with gas := evm.gas - n } := by
-  by_cases h : evm.gas < n <;>
-    simp only [chargeGas, GasMeter.charge, h, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+private theorem chargeGas_eq {evm : Evm fork Meter} {n : Nat} :
+    chargeGas evm n = if GasMeter.gasLeft evm.gas < n then .error .outOfGas else .ok { evm with gas := paid evm.gas n } := by
+  by_cases h : GasMeter.gasLeft evm.gas < n <;>
+    simp only [chargeGas, ExactGasMeter.charge_eq, h, ↓reduceIte, bind, Except.bind, pure, Except.pure]
 
-private theorem chargeGasAndMemory_eq {evm : Evm fork Nat} {c : Nat} {rs : List (U256 × U256)} :
+private theorem chargeGasAndMemory_eq {evm : Evm fork Meter} {c : Nat} {rs : List (U256 × U256)} :
     chargeGasAndMemory evm c rs =
       let ext := extendMemory evm.memory.size rs
-      if evm.gas < c + ext.cost then .error .outOfGas
+      if GasMeter.gasLeft evm.gas < c + ext.cost then .error .outOfGas
       else .ok { evm with
-        gas := evm.gas - (c + ext.cost),
+        gas := paid evm.gas (c + ext.cost),
         memory := memoryExtend evm.memory ext.expandBy } := by
-  by_cases h : evm.gas < c + (extendMemory evm.memory.size rs).cost <;>
+  by_cases h : GasMeter.gasLeft evm.gas < c + (extendMemory evm.memory.size rs).cost <;>
     simp only [chargeGasAndMemory, chargeGas_eq, h, ↓reduceIte, bind, Except.bind, pure, Except.pure]
 
-private theorem chargeGasAndMemory_bind_pure_fails {evm : Evm fork Nat} {c : Nat}
-    {rs : List (U256 × U256)} {f : Evm fork Nat → Evm fork Nat} :
+private theorem chargeGasAndMemory_bind_pure_fails {evm : Evm fork Meter} {c : Nat}
+    {rs : List (U256 × U256)} {f : Evm fork Meter → Evm fork Meter} :
     (∃ e, (chargeGasAndMemory evm c rs >>= fun a => pure (f a)) = .error e) ↔
-      (evm.gas : Int) < ((c + (extendMemory evm.memory.size rs).cost : Nat) : Int) ∨ (0 : Int) ≠ 0 := by
+      (GasMeter.gasLeft evm.gas : Int) < ((c + (extendMemory evm.memory.size rs).cost : Nat) : Int) ∨ (0 : Int) ≠ 0 := by
   rw [chargeGasAndMemory_eq]
-  by_cases hgas : evm.gas < c + (extendMemory evm.memory.size rs).cost
+  by_cases hgas : GasMeter.gasLeft evm.gas < c + (extendMemory evm.memory.size rs).cost
   · simp only [hgas, ↓reduceIte, bind, Except.bind, ne_eq, not_true_eq_false, or_false]
     exact ⟨fun _ => by exact_mod_cast hgas, fun _ => ⟨_, rfl⟩⟩
   · simp only [hgas, ↓reduceIte, bind, Except.bind, pure, Except.pure, ne_eq, not_true_eq_false,
       or_false]
     exact ⟨fun ⟨_, h⟩ => (by cases h), fun h => absurd (by exact_mod_cast h) hgas⟩
 
-private theorem pushWord_eq_ok {evm : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+private theorem pushWord_eq_ok {evm : Evm fork Meter} {x : U256}
     (h : evm.stack.val.length < STACK_LIMIT) :
     ∃ after, pushWord evm x = .ok after := by
   have hne : evm.stack.val.length ≠ STACK_LIMIT := Nat.ne_of_lt h
   simp only [pushWord, Stack.push, hne, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
 
-private theorem chargeGasAndMemory_bind_push_fails {evm : Evm fork Nat} {c : Nat}
-    {rs : List (U256 × U256)} {v : Evm fork Nat → U256} {f : Evm fork Nat → Evm fork Nat}
+private theorem chargeGasAndMemory_bind_push_fails {evm : Evm fork Meter} {c : Nat}
+    {rs : List (U256 × U256)} {v : Evm fork Meter → U256} {f : Evm fork Meter → Evm fork Meter}
     (hlt : evm.stack.val.length < STACK_LIMIT) :
     (∃ e, (chargeGasAndMemory evm c rs >>= fun a => pushWord a (v a) >>= fun b => pure (f b)) =
         .error e) ↔
-      (evm.gas : Int) < ((c + (extendMemory evm.memory.size rs).cost : Nat) : Int) ∨ (0 : Int) ≠ 0 := by
+      (GasMeter.gasLeft evm.gas : Int) < ((c + (extendMemory evm.memory.size rs).cost : Nat) : Int) ∨ (0 : Int) ≠ 0 := by
   rw [chargeGasAndMemory_eq]
-  by_cases hgas : evm.gas < c + (extendMemory evm.memory.size rs).cost
+  by_cases hgas : GasMeter.gasLeft evm.gas < c + (extendMemory evm.memory.size rs).cost
   · simp only [hgas, ↓reduceIte, bind, Except.bind, ne_eq, not_true_eq_false, or_false]
     exact ⟨fun _ => by exact_mod_cast hgas, fun _ => ⟨_, rfl⟩⟩
   · simp only [hgas, ↓reduceIte, bind, Except.bind, ne_eq, not_true_eq_false, or_false]
     obtain ⟨b, hpush⟩ := pushWord_eq_ok (evm := { evm with
       memory := memoryExtend evm.memory (extendMemory evm.memory.size rs).expandBy,
-      gas := evm.gas - (c + (extendMemory evm.memory.size rs).cost) }) (x := v _) hlt
+      gas := paid evm.gas (c + (extendMemory evm.memory.size rs).cost) }) (x := v _) hlt
     rw [hpush]
     exact ⟨fun ⟨_, h⟩ => (by cases h), fun h => absurd (by exact_mod_cast h) hgas⟩
 
-private theorem popWord_step {evm : Evm fork Nat} {x : U256} {rest : List U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+private theorem popWord_step {evm : Evm fork Meter} {x : U256} {rest : List U256}
     (h : evm.stack.val = x :: rest) :
     ∃ hr, popWord evm = .ok (x, { evm with stack := ⟨rest, hr⟩ }) := by
   rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, vjd, gas, running, message, output, rd, state,
@@ -538,7 +549,7 @@ private theorem popWord_step {evm : Evm fork Nat} {x : U256} {rest : List U256}
   simp only at h; subst h
   exact ⟨_, rfl⟩
 
-theorem mstore_fails : FailsIff (mstoreStep (fork := fork) (Meter := Nat)) 2
+theorem mstore_fails : FailsIff (mstoreStep (fork := fork) (Meter := Meter)) 2
     (.add (.num OPCODE_MSTORE_BASE) (.mem [(memOpd 0, .num 32)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
@@ -549,7 +560,7 @@ theorem mstore_fails : FailsIff (mstoreStep (fork := fork) (Meter := Nat)) 2
   simp only [mstoreStep, bind, Except.bind, hp1, hp2]
   exact chargeGasAndMemory_bind_pure_fails
 
-theorem mstore8_fails : FailsIff (mstore8Step (fork := fork) (Meter := Nat)) 2
+theorem mstore8_fails : FailsIff (mstore8Step (fork := fork) (Meter := Meter)) 2
     (.add (.num OPCODE_MSTORE8_BASE) (.mem [(memOpd 0, .num 1)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
@@ -560,7 +571,7 @@ theorem mstore8_fails : FailsIff (mstore8Step (fork := fork) (Meter := Nat)) 2
   simp only [mstore8Step, bind, Except.bind, hp1, hp2]
   exact chargeGasAndMemory_bind_pure_fails
 
-theorem mload_fails : FailsIff (mloadStep (fork := fork) (Meter := Nat)) 1
+theorem mload_fails : FailsIff (mloadStep (fork := fork) (Meter := Meter)) 1
     (.add (.num OPCODE_MLOAD_BASE) (.mem [(memOpd 0, .num 32)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, rest, hs⟩ : ∃ a rest, evm.stack.val = a :: rest := by
@@ -574,7 +585,7 @@ theorem mload_fails : FailsIff (mloadStep (fork := fork) (Meter := Nat)) 1
   simp only [mloadStep, bind, Except.bind, hp1]
   exact chargeGasAndMemory_bind_push_fails hlt
 
-theorem keccak256_fails : FailsIff (keccak256Step (fork := fork) (Meter := Nat)) 2
+theorem keccak256_fails : FailsIff (keccak256Step (fork := fork) (Meter := Meter)) 2
     (.add (perWord OPCODE_KECCAK256_BASE OPCODE_KECCAK256_PER_WORD (memOpd 1)) (.mem [(memOpd 0, memOpd 1)]))
     (.num 0) := by
   intro evm hmod hlen
@@ -589,8 +600,8 @@ theorem keccak256_fails : FailsIff (keccak256Step (fork := fork) (Meter := Nat))
   simp only [keccak256Step, keccak256Cost, bind, Except.bind, hp1, hp2]
   exact chargeGasAndMemory_bind_push_fails hlt
 
-theorem copyToMemory_fails {base : Nat} {source : Evm fork Nat → ByteArray} :
-    FailsIff (fun evm => copyToMemory (fork := fork) (Meter := Nat) base (source evm) evm) 3
+theorem copyToMemory_fails {base : Nat} {source : Evm fork Meter → ByteArray} :
+    FailsIff (fun evm => copyToMemory (fork := fork) (Meter := Meter) base (source evm) evm) 3
     (.add (perWord base OPCODE_COPY_PER_WORD (memOpd 2)) (.mem [(memOpd 0, memOpd 2)])) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, c, rest, hs⟩ := stack_three hlen
@@ -603,7 +614,7 @@ theorem copyToMemory_fails {base : Nat} {source : Evm fork Nat → ByteArray} :
   simp only [copyToMemory, bind, Except.bind, hp1, hp2, hp3]
   exact chargeGasAndMemory_bind_pure_fails
 
-theorem mcopy_fails : FailsIff (mcopyStep (fork := fork) (Meter := Nat)) 3
+theorem mcopy_fails : FailsIff (mcopyStep (fork := fork) (Meter := Meter)) 3
     (.add (perWord OPCODE_MCOPY_BASE OPCODE_COPY_PER_WORD (memOpd 2))
       (.mem [(memOpd 1, memOpd 2), (memOpd 0, memOpd 2)])) (.num 0) := by
   intro evm hmod hlen
@@ -618,7 +629,7 @@ theorem mcopy_fails : FailsIff (mcopyStep (fork := fork) (Meter := Nat)) 3
   simp only [mcopyStep, bind, Except.bind, hp1, hp2, hp3]
   exact chargeGasAndMemory_bind_pure_fails
 
-theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Meter := Nat)) 3
+theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Meter := Meter)) 3
     (.add (perWord OPCODE_RETURNDATACOPY_BASE OPCODE_RETURNDATACOPY_PER_WORD (memOpd 2))
       (.mem [(memOpd 0, memOpd 2)])) (.lt (.term .returndatasize) (.add (memOpd 1) (memOpd 2))) := by
   intro evm hmod hlen
@@ -636,7 +647,7 @@ theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Mete
   obtain ⟨hr3, hp3⟩ := popWord_step (evm := { evm with stack := ⟨c :: rest, hr2⟩ }) rfl
   simp only [returndatacopyStep, bind, Except.bind, hp1, hp2, hp3, chargeGas_eq, pure, Except.pure,
     throw, throwThe, MonadExcept.throw, MonadExceptOf.throw, ofBool]
-  by_cases hgas : evm.gas <
+  by_cases hgas : GasMeter.gasLeft evm.gas <
       OPCODE_RETURNDATACOPY_BASE + OPCODE_RETURNDATACOPY_PER_WORD * wordCount c.toNat +
         (extendMemory evm.memory.size [(a, c)]).cost
   · simp only [hgas, ↓reduceIte]
@@ -652,7 +663,7 @@ theorem returndatacopy_fails : FailsIff (returndatacopyStep (fork := fork) (Mete
         Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false, or_false]
       exact ⟨fun ⟨_, h⟩ => (by cases h), fun h => absurd (by exact_mod_cast h) hgas⟩
 
-theorem haltWithOutput_fails : FailsIff (haltWithOutput (fork := fork) (Meter := Nat)) 2
+theorem haltWithOutput_fails : FailsIff (haltWithOutput (fork := fork) (Meter := Meter)) 2
     (.mem [(memOpd 0, memOpd 1)]) (.num 0) := by
   intro evm hmod hlen
   obtain ⟨a, b, rest, hs⟩ := stack_two hlen
@@ -667,19 +678,21 @@ theorem haltWithOutput_fails : FailsIff (haltWithOutput (fork := fork) (Meter :=
   rw [Nat.zero_add] at h
   exact h
 
-theorem revert_fails : FailsIff (revertStep (fork := fork) (Meter := Nat)) 2
+theorem revert_fails : FailsIff (revertStep (fork := fork) (Meter := Meter)) 2
     (.mem [(memOpd 0, memOpd 1)]) (.num 0) := by
   intro evm hmod hlen
   rw [← haltWithOutput_fails evm hmod hlen]
   simp only [revertStep, bind, Except.bind]
   cases haltWithOutput evm <;> simp [pure, Except.pure]
 
-theorem popWord_ok {evm : Evm fork Nat} {x : U256} {rest : List U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem popWord_ok {evm : Evm fork Meter} {x : U256} {rest : List U256}
     (h : evm.stack.val = x :: rest) :
     ∃ hr, popWord evm = .ok (x, { evm with stack := ⟨rest, hr⟩ }) :=
   popWord_step h
 
-theorem popTopics_ok (n : Nat) : ∀ (evm : Evm fork Nat), n ≤ evm.stack.val.length →
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem popTopics_ok (n : Nat) : ∀ (evm : Evm fork Meter), n ≤ evm.stack.val.length →
     ∃ topics hr, popTopics evm n = .ok (topics, { evm with stack := ⟨evm.stack.val.drop n, hr⟩ }) := by
   induction n with
   | zero => intro evm _; exact ⟨[], by simpa using evm.stack.property, rfl⟩
@@ -693,7 +706,7 @@ theorem popTopics_ok (n : Nat) : ∀ (evm : Evm fork Nat), n ≤ evm.stack.val.l
       simp only [popTopics, bind, Except.bind, hp, ht]
       rfl
 
-theorem log_fails {n : Nat} : FailsIff (logStep (fork := fork) (Meter := Nat) n) (n + 2)
+theorem log_fails {n : Nat} : FailsIff (logStep (fork := fork) (Meter := Meter) n) (n + 2)
     (.add (.add (.add (.num OPCODE_LOG_BASE) (.mul (.num OPCODE_LOG_TOPIC) (.num n)))
       (.mul (.num OPCODE_LOG_DATA_PER_BYTE) (memOpd 1))) (.mem [(memOpd 0, memOpd 1)])) (.term .static) := by
   intro evm hmod hlen
@@ -717,7 +730,7 @@ theorem log_fails {n : Nat} : FailsIff (logStep (fork := fork) (Meter := Nat) n)
     (by simp [hs] at hlen ⊢; omega)
   simp only [logStep, bind, Except.bind, hp1, hp2, ht, chargeGasAndMemory_eq, pure, Except.pure,
     throw, throwThe, MonadExcept.throw, MonadExceptOf.throw, bit]
-  by_cases hgas : evm.gas < logCost n b + (extendMemory evm.memory.size [(a, b)]).cost
+  by_cases hgas : GasMeter.gasLeft evm.gas < logCost n b + (extendMemory evm.memory.size [(a, b)]).cost
   · simp only [hgas, ↓reduceIte]
     exact ⟨fun _ => .inl (by exact_mod_cast hgas), fun _ => ⟨_, rfl⟩⟩
   · simp only [hgas, ↓reduceIte]
@@ -731,32 +744,37 @@ theorem log_fails {n : Nat} : FailsIff (logStep (fork := fork) (Meter := Nat) n)
 /-! ### The frame's error -/
 
 /-- An instruction leaves the frame's error as it was, or sets it to REVERT. -/
-abbrev KeepsError (run : Evm fork Nat → Except EvmError (Evm fork Nat)) : Prop :=
+abbrev KeepsError (run : Evm fork Meter → Except EvmError (Evm fork Meter)) : Prop :=
   ∀ evm after, run evm = .ok after → after.error = evm.error ∨ after.error = some .revert
 
-theorem popWord_error {evm after : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem popWord_error {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) : after.error = evm.error := by
   obtain ⟨⟨_, _⟩, -, h⟩ := bind_ok_iff.mp h
   cases h; rfl
 
-theorem chargeGas_error {evm after : Evm fork Nat} {n : Nat}
+omit [ExactGasMeter Meter] in
+theorem chargeGas_error {evm after : Evm fork Meter} {n : Nat}
     (h : chargeGas evm n = .ok after) : after.error = evm.error := by
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
   cases h; rfl
 
-theorem chargeGasAndMemory_error {evm after : Evm fork Nat} {c : Nat} {r : List (U256 × U256)}
+omit [ExactGasMeter Meter] in
+theorem chargeGasAndMemory_error {evm after : Evm fork Meter} {c : Nat} {r : List (U256 × U256)}
     (h : chargeGasAndMemory evm c r = .ok after) : after.error = evm.error := by
   obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
   cases h
   have h2 := chargeGas_error h1
   exact h2
 
-theorem pushWord_error {evm after : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem pushWord_error {evm after : Evm fork Meter} {x : U256}
     (h : pushWord evm x = .ok after) : after.error = evm.error := by
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
   cases h; rfl
 
-theorem popTopics_error {evm after : Evm fork Nat} {n : Nat} {topics}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem popTopics_error {evm after : Evm fork Meter} {n : Nat} {topics}
     (h : popTopics evm n = .ok (topics, after)) : after.error = evm.error := by
   induction n generalizing evm topics with
   | zero => cases h; rfl
@@ -766,7 +784,8 @@ theorem popTopics_error {evm after : Evm fork Nat} {n : Nat} {topics}
     cases h
     exact (ih h2).trans (popWord_error h1)
 
-theorem mstore_keeps : KeepsError (mstoreStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem mstore_keeps : KeepsError (mstoreStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -774,7 +793,8 @@ theorem mstore_keeps : KeepsError (mstoreStep (fork := fork)) := by
   cases h
   exact .inl ((chargeGasAndMemory_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
 
-theorem mstore8_keeps : KeepsError (mstore8Step (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem mstore8_keeps : KeepsError (mstore8Step (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -782,7 +802,8 @@ theorem mstore8_keeps : KeepsError (mstore8Step (fork := fork)) := by
   cases h
   exact .inl ((chargeGasAndMemory_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
 
-theorem mload_keeps : KeepsError (mloadStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem mload_keeps : KeepsError (mloadStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
@@ -790,7 +811,8 @@ theorem mload_keeps : KeepsError (mloadStep (fork := fork)) := by
   cases h
   exact .inl ((pushWord_error h4).trans ((chargeGasAndMemory_error h3).trans (popWord_error h1)))
 
-theorem keccak256_keeps : KeepsError (keccak256Step (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem keccak256_keeps : KeepsError (keccak256Step (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -800,8 +822,9 @@ theorem keccak256_keeps : KeepsError (keccak256Step (fork := fork)) := by
   exact .inl ((pushWord_error h4).trans ((chargeGasAndMemory_error h3).trans
     ((popWord_error h2).trans (popWord_error h1))))
 
-theorem copyToMemory_keeps {base : Nat} {source : Evm fork Nat → ByteArray} :
-    KeepsError (fun evm => copyToMemory (fork := fork) base (source evm) evm) := by
+omit [ExactGasMeter Meter] in
+theorem copyToMemory_keeps {base : Nat} {source : Evm fork Meter → ByteArray} :
+    KeepsError (fun evm => copyToMemory (fork := fork) (Meter := Meter) base (source evm) evm) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -811,7 +834,8 @@ theorem copyToMemory_keeps {base : Nat} {source : Evm fork Nat → ByteArray} :
   exact .inl ((chargeGasAndMemory_error h4).trans ((popWord_error h3).trans
     ((popWord_error h2).trans (popWord_error h1))))
 
-theorem mcopy_keeps : KeepsError (mcopyStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem mcopy_keeps : KeepsError (mcopyStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -821,7 +845,8 @@ theorem mcopy_keeps : KeepsError (mcopyStep (fork := fork)) := by
   exact .inl ((chargeGasAndMemory_error h4).trans ((popWord_error h3).trans
     ((popWord_error h2).trans (popWord_error h1))))
 
-theorem returndatacopy_keeps : KeepsError (returndatacopyStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem returndatacopy_keeps : KeepsError (returndatacopyStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -834,7 +859,8 @@ theorem returndatacopy_keeps : KeepsError (returndatacopyStep (fork := fork)) :=
   exact .inl (he.trans ((chargeGas_error h4).trans ((popWord_error h3).trans
     ((popWord_error h2).trans (popWord_error h1)))))
 
-theorem log_keeps {n : Nat} : KeepsError (logStep (fork := fork) n) := by
+omit [ExactGasMeter Meter] in
+theorem log_keeps {n : Nat} : KeepsError (logStep (fork := fork) (Meter := Meter) n) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -847,7 +873,8 @@ theorem log_keeps {n : Nat} : KeepsError (logStep (fork := fork) n) := by
   exact .inl (he.trans ((chargeGasAndMemory_error h4).trans ((popTopics_error h3).trans
     ((popWord_error h2).trans (popWord_error h1)))))
 
-theorem haltWithOutput_keeps : KeepsError (haltWithOutput (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem haltWithOutput_keeps : KeepsError (haltWithOutput (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -855,21 +882,23 @@ theorem haltWithOutput_keeps : KeepsError (haltWithOutput (fork := fork)) := by
   cases h
   exact .inl ((chargeGasAndMemory_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
 
-theorem revert_keeps : KeepsError (revertStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem revert_keeps : KeepsError (revertStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
   cases h; exact .inr rfl
 
 /-! ### The halts -/
 
+omit [ExactGasMeter Meter] in
 /-- An opcode whose instruction keeps the frame's error and fails exactly by `FailsIff` halts
 exactly when the gas left is below `need` or `cond` holds. -/
 theorem haltsIff_of_instruction {op : Op} {need cond : Expr} {k : Nat} (since : op.since ≤ fork)
     (haddr : addressOperand op = fun _ => false)
-    (hk : ∀ evm : Evm fork Nat, StackFits op evm → k ≤ evm.stack.val.length)
-    (h : ∃ run, instruction (Meter := Nat) fork op = some run ∧ KeepsError run ∧
+    (hk : ∀ evm : Evm fork Meter, StackFits op evm → k ≤ evm.stack.val.length)
+    (h : ∃ run, instruction (Meter := Meter) fork op = some run ∧ KeepsError run ∧
       FailsIff run k need cond) :
-    HaltsIff fork op need cond := by
+    HaltsIff fork op need cond Meter := by
   obtain ⟨run, hrun, hkeep, hfail⟩ := h
   refine ⟨since, ?_⟩
   intro evm hpc hop hmod hnone hfits habort
@@ -890,20 +919,21 @@ theorem haltsIff_of_instruction {op : Op} {need cond : Expr} {k : Nat} (since : 
         · cases herr; exact absurd rfl hne
     · rintro ⟨e, he⟩; cases he
 
+omit [ExactGasMeter Meter] in
 private theorem halts_of {op : Op} {need cond : Expr} {k : Nat}
-    {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
-    (since : op.since ≤ fork) (hrun : instruction (Meter := Nat) fork op = some run)
+    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (since : op.since ≤ fork) (hrun : instruction (Meter := Meter) fork op = some run)
     (hkeep : KeepsError run) (hfail : FailsIff run k need cond)
     (haddr : addressOperand op = fun _ => false)
-    (hk : ∀ evm : Evm fork Nat, StackFits op evm → k ≤ evm.stack.val.length) :
-    HaltsIff fork op need cond :=
+    (hk : ∀ evm : Evm fork Meter, StackFits op evm → k ≤ evm.stack.val.length) :
+    HaltsIff fork op need cond Meter :=
   haltsIff_of_instruction since haddr hk ⟨run, hrun, hkeep, hfail⟩
 
 /-- Each opcode that grows memory halts, at a fork that has it, exactly when its gas left is
 below its cost or its own condition holds. -/
 theorem memoryHalt_iff {op : Op} {need cond : Expr} (since : op.since ≤ fork)
     (h : memoryHalt op = some (need, cond)) :
-    HaltsIff fork op need cond := by
+    HaltsIff fork op need cond Meter := by
   unfold memoryHalt at h
   cases hm : memoryCost op with
   | none => simp only [hm, Option.map_none, reduceCtorEq] at h

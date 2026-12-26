@@ -28,8 +28,8 @@ open Calls (checkGas_eq callKind createKind step_call step_create kindOf)
 /-! ## Opcodes that add none -/
 
 /-- An instruction other than SSTORE and SELFDESTRUCT keeps the refund counter. -/
-theorem instruction_refund {op : Op} {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
-    {evm after : Evm fork Nat} (hs : op ≠ .sstore) (hd : op ≠ .selfdestruct)
+theorem instruction_refund {Meter : Type} [GasMeter Meter] {op : Op} {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    {evm after : Evm fork Meter} (hs : op ≠ .sstore) (hd : op ≠ .selfdestruct)
     (hrun : instruction fork op = some run) (h : run evm = .ok after) :
     refundOf after = refundOf evm := by
   have context : SameContext evm after → refundOf after = refundOf evm := fun h =>
@@ -64,11 +64,11 @@ theorem instruction_refund {op : Op} {run : Evm fork Nat → Except EvmError (Ev
 
 /-- An opcode whose instruction is `run` starts no child, so it adds what `run` does on each run that
 does not halt exceptionally. -/
-theorem refunds_of_run {op : Op} {r : Refund} {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
-    (hrun : instruction (Meter := Nat) fork op = some run)
+theorem refunds_of_run {Meter : Type} [GasMeter Meter] {op : Op} {r : Refund} {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (hrun : instruction (Meter := Meter) fork op = some run)
     (hc : ∀ evm after, run evm = .ok after → (after.error = none ∨ after.error = some .revert) →
       refundOf after = refundOf evm + r.eval (envOf (addressOperand op) evm 0) 0) :
-    RefundsExactly fork op r := by
+    RefundsExactly fork op r Meter := by
   refine ⟨?_, ?_⟩
   · intro evm after hpc hop hstep herr
     simp only [step, stepWith, hpc, dite_true, hop, hrun] at hstep
@@ -124,15 +124,19 @@ theorem keepReads {evm : Evm fork Meter} {halted : Evm fork Meter → α} {x : E
 
 end Gives
 
+variable {Meter : Type} [GasMeter Meter]
+
 /-- A frame has the refund counter `n`. -/
-abbrev HasRefund (n : Int) (evm : Evm fork Nat) : Prop := refundOf evm = n
+abbrev HasRefund (n : Int) (evm : Evm fork Meter) : Prop := refundOf evm = n
 
-variable {n : Int} {evm : Evm fork Nat}
+variable {n : Int} {evm : Evm fork Meter}
 
+omit [GasMeter Meter] in
 theorem popWord_refund (h : HasRefund n evm) : Gives (fun p => HasRefund n p.2) (popWord evm) := by
   unfold popWord
   exact (Gives.any _).bind fun _ _ => .ok h
 
+omit [GasMeter Meter] in
 theorem pushWord_refund (h : HasRefund n evm) (x : U256) :
     Gives (HasRefund n) (pushWord evm x) := by
   unfold pushWord
@@ -143,6 +147,7 @@ theorem chargeGas_refund (h : HasRefund n evm) (m : Nat) :
   unfold chargeGas
   exact (Gives.any _).bind fun _ _ => .ok h
 
+omit [GasMeter Meter] in
 theorem accessAddress_refund (h : HasRefund n evm) (x : Address) :
     HasRefund n (accessAddress evm x).2 := by
   unfold accessAddress
@@ -152,6 +157,7 @@ theorem skipCall_refund (h : HasRefund n evm) (m r : Nat) :
     Gives (HasRefund n) (skipCall evm m r) :=
   Gives.bind (P := HasRefund n) (pushWord_refund (by exact h) _) fun _ h => .ok h
 
+omit [GasMeter Meter] in
 theorem popCallOperands_refund (kind : CallKind) (h : HasRefund n evm) :
     Gives (fun p => HasRefund n p.2) (popCallOperands kind evm) := by
   refine (popWord_refund h).bind fun p1 h1 => (popWord_refund h1).bind fun p2 h2 => ?_
@@ -174,15 +180,18 @@ theorem accessDelegation_refund (h : HasRefund n evm) (x : Address) (m : Nat) :
     exact accessAddress_refund h _
   · exact .ok h
 
-theorem payCall_refund [Early fork] (h : HasRefund n evm) (kind : CallKind) (call : CallOperands)
-    (m x k : Nat) : Gives (fun p => HasRefund n p.2) (payCall kind call m x k evm) := by
-  simp only [payCall_eq, not_glamsterdam, false_and, ↓reduceIte]
-  exact (chargeGas_refund h _).bind fun _ h => .ok h
-
 theorem chargeStateGas_refund (h : HasRefund n evm) (m : Nat) :
     Gives (HasRefund n) (chargeStateGas evm m) := by
   unfold chargeStateGas
   exact (Gives.any _).bind fun _ _ => .ok h
+
+theorem payCall_refund (h : HasRefund n evm) (kind : CallKind) (call : CallOperands)
+    (m x k : Nat) : Gives (fun p => HasRefund n p.2) (payCall kind call m x k evm) := by
+  rw [payCall_eq]
+  split
+  · exact (chargeGas_refund h _).bind fun _ h => (chargeStateGas_refund h _).bind fun _ h =>
+      (chargeGas_refund h _).bind fun _ h => .ok h
+  · exact (chargeGas_refund h _).bind fun _ h => .ok h
 
 theorem chargeGasAndMemory_refund (h : HasRefund n evm) (m : Nat) (ranges) :
     Gives (HasRefund n) (chargeGasAndMemory evm m ranges) := by
@@ -191,12 +200,12 @@ theorem chargeGasAndMemory_refund (h : HasRefund n evm) (m : Nat) (ranges) :
 
 /-- A result adds the refund of its child to `n`: the next frame has `n`, and a frame that goes on
 from a child has `n` and the counter of the child, if the child succeeds. -/
-def Adds (n : Int) : StepResult fork Nat → Prop
+def Adds (n : Int) : StepResult fork Meter → Prop
   | .next after => HasRefund n after
   | .child _ _ resume => ∀ child after, resume child = .ok after →
       refundOf after = n + if child.error.isNone then refundOf child else 0
 
-theorem resumeCall_refund {caller child after : Evm fork Nat} (hn : HasRefund n caller) {m : Nat}
+theorem resumeCall_refund {caller child after : Evm fork Meter} (hn : HasRefund n caller) {m : Nat}
     {start size : U256} (h : resumeCall fork caller m start size child = .ok after) :
     refundOf after = n + if child.error.isNone then refundOf child else 0 := by
   obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
@@ -207,7 +216,7 @@ theorem resumeCall_refund {caller child after : Evm fork Nat} (hn : HasRefund n 
   by_cases hc : child.error.isNone <;>
     simp [hc, advance, incorporateChild_eq, refillStateGas, refundOf]
 
-theorem resumeCreate_refund {caller child after : Evm fork Nat} (hn : HasRefund n caller) {m : Nat}
+theorem resumeCreate_refund {caller child after : Evm fork Meter} (hn : HasRefund n caller) {m : Nat}
     {address : Address} (h : resumeCreate fork caller m address child = .ok after) :
     refundOf after = n + if child.error.isNone then refundOf child else 0 := by
   obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
@@ -231,10 +240,13 @@ theorem finishCall_refund (h : HasRefund n evm) (kind : CallKind) (call : CallOp
   · exact .map (skipCall_refund (by exact h) _ _)
   · exact .ok fun _ _ hr => resumeCall_refund (by exact h) hr
 
-theorem callStep_refund [Early fork] (kind : CallKind) (h : HasRefund n evm) :
+theorem callStep_refund (kind : CallKind) (h : HasRefund n evm) :
     Gives (Adds n) (callStep kind evm) := by
-  simp only [callStep_eq, not_glamsterdam, false_and, ↓reduceIte, checkGas_eq]
+  rw [callStep_eq]
   refine (popCallOperands_refund kind h).bind fun p h1 => ?_
+  dsimp only
+  split
+  · exact .error
   refine (Gives.any _).bind fun _ _ => ?_
   have h2 : HasRefund n (recordAccountRead (accessAddress p.2 p.1.address).2 p.1.address) :=
     accessAddress_refund h1 _
@@ -259,10 +271,14 @@ theorem launchCreate_refund (h : HasRefund n evm) (value : U256) (code : ByteArr
   · exact .ok fun _ _ hr => resumeCreate_refund (by exact h3) hr
   · exact Gives.bind (P := HasRefund n) (pushWord_refund (by exact h3) _) fun _ h => .ok h
 
-theorem createStep_refund [Early fork] (kind : CreateKind) (h : HasRefund n evm) :
+theorem createStep_refund (kind : CreateKind) (h : HasRefund n evm) :
     Gives (Adds n) (createStep kind evm) := by
   unfold createStep createStepUsing
-  simp only [not_glamsterdam, false_and, ↓reduceIte]
+  dsimp only
+  by_cases hs : fork ≥ .glamsterdam ∧ evm.message.isStatic = true
+  · rw [ite_eq_left hs]
+    exact .error
+  rw [ite_eq_right hs]
   refine (popWord_refund h).bind fun _ h1 => (popWord_refund h1).bind fun _ h2 =>
     (popWord_refund h2).bind fun p h3 => ?_
   have salt : Gives (fun p => HasRefund n p.2) (kind.popScheme p.2) := by
@@ -278,9 +294,9 @@ theorem createStep_refund [Early fork] (kind : CreateKind) (h : HasRefund n evm)
   exact launchCreate_refund h5 _ _ _
 
 /-- An opcode whose step adds only the refund of its child. -/
-theorem refunds_child {op : Op} (h : ∀ (evm : Evm fork Nat) (hpc : evm.pc < evm.code.size),
+theorem refunds_child {op : Op} (h : ∀ (evm : Evm fork Meter) (hpc : evm.pc < evm.code.size),
     Op.ofByte fork evm.code[evm.pc] = some op → Gives (Adds (refundOf evm)) (step fork evm)) :
-    RefundsExactly fork op .child :=
+    RefundsExactly fork op .child Meter :=
   ⟨fun evm _ hpc hop hstep _ => (h evm hpc hop _ hstep).trans (Int.add_zero _).symm,
     fun evm _ _ _ hpc hop hstep child after hr => h evm hpc hop _ hstep child after hr⟩
 

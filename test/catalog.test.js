@@ -76,9 +76,9 @@ test('gives each era of an instruction and of a precompile a calculator with its
   const { buffer } = (await wabt()).parseWat('gas.wat', exported.gas.wat).toBinary({})
   const { instance } = await WebAssembly.instantiate(buffer)
   const eras = (name) => entries.find((entry) => entry.name === name).history
-  const runBoth = (era, values) =>
+  const runAll = (era, values) =>
     instance.exports[era.calculator.function](...era.calculator.inputs.map(({ name }) => BigInt(values[name]))).map(Number)
-  const run = (era, values) => runBoth(era, values)[0]
+  const run = (era, values) => runAll(era, values)[0]
 
   // The prices of EIP-150, EIP-1884 and EIP-2929, for a cold slot.
   assert.deepEqual(
@@ -94,21 +94,39 @@ test('gives each era of an instruction and of a precompile a calculator with its
       ['Istanbul', ['gas', 'halts', 'refund'], 800],
       ['Berlin', ['gas', 'refund'], 100],
       ['London', ['refund'], 100],
+      ['Glamsterdam', ['gas', 'refund', 'state'], 100],
     ],
   )
-  // The refunds of EIP-2200, EIP-2929 and EIP-3529 for a warm slot, apart from the gas.
+  // The refunds of EIP-2200, EIP-2929, EIP-3529 and EIP-8038 for a warm slot, apart from the gas.
   const refunds = (original, current, value) =>
     eras('SSTORE').map((era) => {
       const slot = { 'cold(this, key)': 0, 'original(key)': original, 'current(key)': current, value }
-      return runBoth(era, slot)[1]
+      return runAll(era, slot)[1]
     })
-  assert.deepEqual(refunds(1, 1, 0), [15000, 15000, 15000, 4800]) // clear a slot
-  assert.deepEqual(refunds(1, 0, 2), [0, -15000, -15000, -4800]) // fill it again
-  assert.deepEqual(refunds(1, 0, 1), [0, -10800, -12200, -2000]) // put back its value
-  assert.deepEqual(refunds(0, 1, 0), [15000, 19200, 19900, 19900]) // put back 0
+  assert.deepEqual(refunds(1, 1, 0), [15000, 15000, 15000, 4800, 11616]) // clear a slot
+  assert.deepEqual(refunds(1, 0, 2), [0, -15000, -15000, -4800, -11616]) // fill it again
+  assert.deepEqual(refunds(1, 0, 1), [0, -10800, -12200, -2000, -1616]) // put back its value
+  assert.deepEqual(refunds(0, 1, 0), [15000, 19200, 19900, 19900, 10000]) // put back 0
+  // EIP-8037 prices a new slot as 64 bytes of state and a new account as 120, at 1530 each, apart from
+  // the gas. A slot that the transaction empties again gives its price back.
+  const glamsterdam = (name, values) =>
+    runAll(eras(name).at(-1), new Proxy(values, { get: (known, key) => known[key] ?? 0 }))
+  assert.deepEqual(glamsterdam('SSTORE', { value: 1 }), [10100, 0, 97920])
+  assert.deepEqual(glamsterdam('SSTORE', { 'current(key)': 1 }), [100, 10000, -97920])
+  assert.deepEqual(glamsterdam('SSTORE', { 'original(key)': 1, 'current(key)': 1, value: 2 }), [10100, 0, 0])
+  assert.deepEqual(glamsterdam('CALL', { value: 1, 'dead(address)': 1, childgas: 2300 }), [11400, 0, 183600])
+  assert.deepEqual(glamsterdam('CREATE', { 'dead(created)': 1 }), [12000, 0, 183600])
+  assert.deepEqual(glamsterdam('SLOTNUM', {}), [2, 0, 0])
+  // The ranges of the execution gas at Glamsterdam: a new slot costs the most, state gas apart.
+  assert.deepEqual(eras('SSTORE').at(-1).gasRange, { min: 100, max: 12100 })
+  assert.deepEqual(eras('CREATE').at(-1).gasRange, { min: 12000, max: null })
+  // No earlier fork has state gas.
+  for (const { history } of entries) {
+    for (const { fork, state } of history) assert.ok(fork === 'Glamsterdam' || state === '0' || state === undefined, fork)
+  }
   // EIP-3529 ends the refund of SELFDESTRUCT, which only the first deletion of an account adds.
   const selfdestruct = (era, deleted) =>
-    runBoth(era, new Proxy({}, { get: (_, name) => (name === 'deleted(this)' ? deleted : 0) }))[1]
+    runAll(era, new Proxy({}, { get: (_, name) => (name === 'deleted(this)' ? deleted : 0) }))[1]
   assert.deepEqual(
     eras('SELFDESTRUCT').map((era) => [era.fork, selfdestruct(era, 0), selfdestruct(era, 1)]),
     [
@@ -118,6 +136,7 @@ test('gives each era of an instruction and of a precompile a calculator with its
       ['Berlin', 24000, 0],
       ['London', 0, 0],
       ['Dencun', 0, 0],
+      ['Glamsterdam', 0, 0],
     ],
   )
   assert.equal(eras('CALL').at(-1).refund, 'childrefund')

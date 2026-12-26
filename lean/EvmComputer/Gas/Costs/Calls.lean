@@ -86,7 +86,7 @@ theorem map_ok_iff {ε α β : Type} {f : α → β} {x : Except ε α} {y : β}
   cases x <;> simp [Functor.map, Except.map]
 
 /-- What the access to the delegate that `code` names costs, from Pectra. -/
-def delegateCost (evm : Evm fork Nat) (code : ByteArray) : Nat :=
+def delegateCost (evm : Evm fork Meter) (code : ByteArray) : Nat :=
   if .pectra ≤ fork then
     match delegatedAddress code with
     | some d => accountAccessCost fork (coldAccount evm d)
@@ -99,7 +99,7 @@ theorem checkGas_eq [Early fork] (evm : Evm fork Nat) (n : Nat) : checkGas evm n
 /-- An access to a delegate keeps the gas and the state's accounts, fails only with an error that
 aborts, and costs the access to the delegate that the code of the address names, after the
 address joined the accessed set. -/
-theorem accessDelegation_ok {evm after : Evm fork Nat} {a : Address} {known : Nat}
+theorem accessDelegation_ok [GasMeter Meter] {evm after : Evm fork Meter} {a : Address} {known : Nat}
     {callee : Callee} (h : accessDelegation evm a known = .ok (callee, after)) :
     after.gas = evm.gas ∧ (after.state.isAccountAlive = evm.state.isAccountAlive ∧
         after.state.accountExists = evm.state.accountExists) ∧
@@ -404,7 +404,7 @@ theorem value_app {addr : Nat → Bool} {evm : Evm fork Nat} {used : Nat} {f : F
 theorem value_used {addr : Nat → Bool} {evm : Evm fork Nat} {used : Nat} :
     Term.value addr evm used .used = used := rfl
 
-theorem value_callAddr_ne {evm : Evm fork Nat} {used i : Nat} (h : i ≠ 1) :
+theorem value_callAddr_ne [GasMeter Meter] {evm : Evm fork Meter} {used i : Nat} (h : i ≠ 1) :
     Term.value callAddr evm used (.operand i) = (evm.stack.val.getD i 0).toNat := by
   simp [Term.value, callAddr, h]
 
@@ -435,7 +435,7 @@ private theorem eval_not {env : Env} {a : Expr} :
 private theorem val_operand {addr : Nat → Bool} {evm : Evm fork Nat} {u i : Nat} :
     Term.value addr evm u (.operand i) =
       if addr i then (evm.stack.val.getD i 0).toNat % 2 ^ 160 else (evm.stack.val.getD i 0).toNat := rfl
-private theorem val_static {addr : Nat → Bool} {evm : Evm fork Nat} {u : Nat} :
+private theorem val_static [GasMeter Meter] {addr : Nat → Bool} {evm : Evm fork Meter} {u : Nat} :
     Term.value addr evm u .static = bit evm.message.isStatic := rfl
 
 private theorem ofBool_ne_zero (p : Prop) [Decidable p] : (ofBool (decide p) ≠ 0) = p := by
@@ -601,15 +601,15 @@ theorem none_orElse {α : Type} {b : Option α} : (none <|> b) = b := rfl
 
 theorem some_orElse {α : Type} {a : α} {b : Option α} : (some a <|> b) = some a := rfl
 
-theorem instruction_call {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
-    instruction (Meter := Nat) fork op = none := by
+theorem instruction_call [GasMeter Meter] {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
+    instruction (Meter := Meter) fork op = none := by
   cases op <;> simp only [callKind, reduceCtorEq] at hk <;> rfl
 
-theorem step_call {evm : Evm fork Nat} {op : Op} {kind : CallKind} (since : op.since ≤ fork)
+theorem step_call [GasMeter Meter] {evm : Evm fork Meter} {op : Op} {kind : CallKind} (since : op.since ≤ fork)
     (hpc : evm.pc < evm.code.size) (hop : Op.ofByte fork evm.code[evm.pc] = some op)
     (hk : callKind op = some kind) :
     step fork evm = callStep kind evm ∧ burned (stepWithCharges fork evm).2 = 0 := by
-  have hnone := instruction_call (fork := fork) hk
+  have hnone := instruction_call (Meter := Meter) (fork := fork) hk
   have hrun : ∀ {α : Type} (run : CallKind → α), callInstructionFor run fork op = some (run kind) := by
     intro α run
     cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
@@ -646,16 +646,16 @@ theorem callStep_formula [Early fork] {kind : CallKind} {evm : Evm fork Nat} {r 
 -- A copy of the private lemmas of EthLib's `Proofs/Evm/Call/Charges.lean`, which this checkout
 -- does not build: the creation step is its step with charges, less the charges.
 
-theorem map_keepReads {α β : Type} (f : α → β) (evm : Evm fork Nat)
-    (halted : Evm fork Nat → α) (rest : Except EvmError α) :
+theorem map_keepReads [GasMeter Meter] {α β : Type} (f : α → β) (evm : Evm fork Meter)
+    (halted : Evm fork Meter → α) (rest : Except EvmError α) :
     f <$> keepReads evm halted rest = keepReads evm (f ∘ halted) (f <$> rest) := by
   cases rest with
   | ok result => rfl
   | error e =>
     cases h : e.aborts <;> simp [keepReads, h, Functor.map, Except.map]
 
-theorem map_launchCreateUsing {α β : Type} (f : α → β)
-    (finish : StepResult fork Nat → Option (Address × Nat) → α) (evm : Evm fork Nat)
+theorem map_launchCreateUsing [GasMeter Meter] {α β : Type} (f : α → β)
+    (finish : StepResult fork Meter → Option (Address × Nat) → α) (evm : Evm fork Meter)
     (value : U256) (initCode : ByteArray) (salt : CreateScheme) :
     f <$> launchCreateUsing finish evm value initCode salt =
       launchCreateUsing (fun result collided => f (finish result collided))
@@ -681,9 +681,9 @@ theorem hashCost_eq (create2 : Bool) (size : Nat) : (kindOf create2).hashCost si
     if create2 then OPCODE_KECCAK256_PER_WORD * wordCount size else 0 := by
   cases create2 <;> rfl
 
-theorem map_createStepUsing {α β : Type} (f : α → β)
-    (finish : StepResult fork Nat → Option (Address × Nat) → α) (create2 : Bool)
-    (evm : Evm fork Nat) :
+theorem map_createStepUsing [GasMeter Meter] {α β : Type} (f : α → β)
+    (finish : StepResult fork Meter → Option (Address × Nat) → α) (create2 : Bool)
+    (evm : Evm fork Meter) :
     f <$> createStepUsing finish (kindOf create2) evm =
       createStepUsing (fun result collided => f (finish result collided)) (kindOf create2) evm := by
   unfold createStepUsing
@@ -702,7 +702,7 @@ theorem map_createStepUsing {α β : Type} (f : α → β)
     · rfl
     · exact map_launchCreateUsing f finish evm value _ salt
 
-theorem createStep_eq_fst (create2 : Bool) (evm : Evm fork Nat) :
+theorem createStep_eq_fst [GasMeter Meter] (create2 : Bool) (evm : Evm fork Meter) :
     createStep (kindOf create2) evm = Prod.fst <$> createStepWithCharges (kindOf create2) evm := by
   unfold createStepWithCharges createStep
   rw [map_createStepUsing]
@@ -900,22 +900,22 @@ theorem createExpr_eval [Early fork] {create2 : Bool} {evm : Evm fork Nat} {valu
     simp only [envOf, value_used] <;>
     omega
 
-theorem instruction_create {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
-    instruction (Meter := Nat) fork op = none := by
+theorem instruction_create [GasMeter Meter] {op : Op} {create2 : Bool} (hk : createKind op = some create2) :
+    instruction (Meter := Meter) fork op = none := by
   cases op <;> simp only [createKind, reduceCtorEq] at hk <;> rfl
 
-theorem step_create {evm : Evm fork Nat} {op : Op} {create2 : Bool} (since : op.since ≤ fork)
+theorem step_create [GasMeter Meter] {evm : Evm fork Meter} {op : Op} {create2 : Bool} (since : op.since ≤ fork)
     (hpc : evm.pc < evm.code.size) (hop : Op.ofByte fork evm.code[evm.pc] = some op)
     (hk : createKind op = some create2) :
     step fork evm = createStep (kindOf create2) evm ∧
       ∀ r c, createStepWithCharges (kindOf create2) evm = .ok (r, c) →
         burned (stepWithCharges fork evm).2 = collided c := by
-  have hnone := instruction_create (fork := fork) hk
+  have hnone := instruction_create (Meter := Meter) (fork := fork) hk
   have hcall : ∀ {α : Type} (run : CallKind → α), callInstructionFor run fork op = none := by
     intro α run
     cases op <;> simp only [createKind, reduceCtorEq] at hk <;> rfl
-  have hrun : createInstruction (Meter := Nat) fork op = some (createStep (kindOf create2)) ∧
-      createInstructionWithCharges (Meter := Nat) fork op =
+  have hrun : createInstruction (Meter := Meter) fork op = some (createStep (kindOf create2)) ∧
+      createInstructionWithCharges (Meter := Meter) fork op =
         some (createStepWithCharges (kindOf create2)) := by
     cases op <;> simp only [createKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
       first
@@ -955,6 +955,7 @@ theorem callExpr_means [Early fork] {op : Op} {kind : CallKind} (since : op.sinc
     obtain ⟨F, ht, hF⟩ := callStep_formula hstep aligned
     rw [hb, hF 0]
     have := ht hne
+    simp only [heldOf, GasMeter.gasHeld]
     omega
   · intro evm caller message resume hpc hop aligned hstep child after hle hres
     dsimp only
@@ -998,7 +999,7 @@ theorem exists_cons {α : Type} {l : List α} (h : 0 < l.length) : ∃ x r, l = 
   | nil => simp at h
   | cons x r => exact ⟨x, r, rfl⟩
 
-theorem popWord_ok {evm : Evm fork Nat} (h : 0 < evm.stack.val.length) :
+theorem popWord_ok {evm : Evm fork Meter} (h : 0 < evm.stack.val.length) :
     ∃ x after, popWord evm = .ok (x, after) := by
   obtain ⟨x, r, hxr⟩ := exists_cons h
   have hle : r.length ≤ STACK_LIMIT := by
@@ -1006,11 +1007,11 @@ theorem popWord_ok {evm : Evm fork Nat} (h : 0 < evm.stack.val.length) :
   have hp : evm.stack.pop = .ok (x, ⟨r, hle⟩) := Stack.pop_eq_ok_iff.mpr hxr
   exact ⟨x, _, by simp only [popWord, hp, bind, Except.bind, pure, Except.pure]; rfl⟩
 
-theorem popWord_len {evm after : Evm fork Nat} {x : U256} (h : popWord evm = .ok (x, after)) :
+theorem popWord_len {evm after : Evm fork Meter} {x : U256} (h : popWord evm = .ok (x, after)) :
     after.stack.val.length + 1 = evm.stack.val.length := by
   rw [popWord_stack h]; simp
 
-theorem popCallOperands_ok {kind : CallKind} {evm : Evm fork Nat}
+theorem popCallOperands_ok {kind : CallKind} {evm : Evm fork Meter}
     (h : (if kind.sendsValue then 7 else 6) ≤ evm.stack.val.length) :
     ∃ call after, popCallOperands kind evm = .ok (call, after) := by
   obtain ⟨_, e1, h1⟩ := popWord_ok (evm := evm) (by split at h <;> omega)
@@ -1041,27 +1042,27 @@ theorem popCallOperands_ok {kind : CallKind} {evm : Evm fork Nat}
     exact ⟨_, _, by simp only [popCallOperands, popCallValue, hk, h1, h2, h3, h4, h5, h6, h7,
       bind, Except.bind, pure, Except.pure, ite_true]; rfl⟩
 
-theorem pushWord_ok {evm : Evm fork Nat} (x : U256) (room : evm.stack.val.length < 1024) :
+theorem pushWord_ok {evm : Evm fork Meter} (x : U256) (room : evm.stack.val.length < 1024) :
     ∃ s, pushWord evm x = .ok { evm with stack := s } := by
   unfold pushWord Stack.push
   split
   · rename_i h; simp only [STACK_LIMIT] at h; omega
   · exact ⟨_, rfl⟩
 
-theorem skipCall_ok {evm : Evm fork Nat} {g r : Nat} (room : evm.stack.val.length < 1024) :
+theorem skipCall_ok [GasMeter Meter] {evm : Evm fork Meter} {g r : Nat} (room : evm.stack.val.length < 1024) :
     ∃ after, skipCall evm g r = .ok after ∧ after.error = evm.error := by
   obtain ⟨s, hs⟩ := pushWord_ok
-    (evm := ({ evm with gas := GasMeter.credit evm.gas g r, returnData := ByteArray.empty } : Evm fork Nat)) 0 room
+    (evm := ({ evm with gas := GasMeter.credit evm.gas g r, returnData := ByteArray.empty } : Evm fork Meter)) 0 room
   unfold skipCall
   rw [hs]
   exact ⟨_, rfl, rfl⟩
 
-theorem skipCall_ne_error {evm : Evm fork Nat} {g r : Nat} {e : EvmError}
+theorem skipCall_ne_error [GasMeter Meter] {evm : Evm fork Meter} {g r : Nat} {e : EvmError}
     (room : evm.stack.val.length < 1024) : skipCall evm g r ≠ .error e := by
   obtain ⟨_, h, -⟩ := skipCall_ok (g := g) (r := r) room
   rw [h]; nofun
 
-theorem skipCall_err {evm after : Evm fork Nat} {g r : Nat} (h : skipCall evm g r = .ok after) :
+theorem skipCall_err [GasMeter Meter] {evm after : Evm fork Meter} {g r : Nat} (h : skipCall evm g r = .ok after) :
     after.error = evm.error := by
   obtain ⟨_, h1, h⟩ := bind_ok_iff.mp h
   cases h
@@ -1074,10 +1075,10 @@ theorem map_error_iff {ε α β : Type} {f : α → β} {x : Except ε α} {e : 
   cases x <;> simp [Functor.map, Except.map]
 
 /-- A paid call fails only with the static check of CALL with value, when its stack has room. -/
-theorem finishCall_static {kind : CallKind} {call : CallOperands} {callee : Callee}
-    {sub expandBy : Nat} {paid : Evm fork Nat} {e : EvmError}
+theorem finishCall_static [GasMeter Meter] {kind : CallKind} {call : CallOperands} {callee : Callee}
+    {sub new expandBy : Nat} {paid : Evm fork Meter} {e : EvmError}
     (room : paid.stack.val.length < 1024)
-    (h : finishCall kind call callee sub 0 expandBy paid = .error e) :
+    (h : finishCall kind call callee sub new expandBy paid = .error e) :
     kind = .call ∧ paid.message.isStatic = true ∧ call.value ≠ 0 := by
   unfold finishCall finishCallUsing at h
   split at h
@@ -1091,9 +1092,9 @@ theorem finishCall_static {kind : CallKind} {call : CallOperands} {callee : Call
     · cases h
 
 /-- A paid call that goes on passed the static check, and keeps the error of its frame. -/
-theorem finishCall_goes {kind : CallKind} {call : CallOperands} {callee : Callee}
-    {sub expandBy : Nat} {paid : Evm fork Nat} {r : StepResult fork Nat}
-    (h : finishCall kind call callee sub 0 expandBy paid = .ok r) :
+theorem finishCall_goes [GasMeter Meter] {kind : CallKind} {call : CallOperands} {callee : Callee}
+    {sub new expandBy : Nat} {paid : Evm fork Meter} {r : StepResult fork Meter}
+    (h : finishCall kind call callee sub new expandBy paid = .ok r) :
     ¬(kind = .call ∧ paid.message.isStatic = true ∧ call.value ≠ 0) ∧
       ∀ after, r = .next after → after.error = paid.error := by
   unfold finishCall finishCallUsing at h
@@ -1163,7 +1164,7 @@ theorem not_halts_ok {r : StepResult fork Nat} (h : ∀ after, r = .next after �
   · cases h1
   · cases h1; rw [h after rfl] at h2; cases h2
 
-theorem stip_eval {evm : Evm fork Nat} {v : U256} {used : Nat}
+theorem stip_eval [GasMeter Meter] {evm : Evm fork Meter} {v : U256} {used : Nat}
     (hv2 : evm.stack.val.getD 2 0 = v) :
     (Expr.ite (.num 2300) (.ne (opd 2) (.num 0))).eval (envOf callAddr evm used) =
       (stipendOf v : Int) := by
@@ -1176,7 +1177,7 @@ theorem stip_eval {evm : Evm fork Nat} {v : U256} {used : Nat}
     have h0 : v ≠ 0#256 := h
     simp [h0, this, GasCosts.CALL_STIPEND]
 
-theorem callCond_eval {kind : CallKind} {evm : Evm fork Nat} {v : U256} {used : Nat}
+theorem callCond_eval [GasMeter Meter] {kind : CallKind} {evm : Evm fork Meter} {v : U256} {used : Nat}
     (hv2 : kind = .call → evm.stack.val.getD 2 0 = v) :
     (callCond kind).eval (envOf callAddr evm used) ≠ 0 ↔
       (kind = .call ∧ evm.message.isStatic = true ∧ v ≠ 0) := by

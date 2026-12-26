@@ -22,23 +22,23 @@ open EthLib.Base (Fork U256 bind_ok_iff)
 open EthLib.Execution.Evm
 open EthLib.Execution.Evm.GasCosts
 
-variable {fork : Fork}
+variable {fork : Fork} {Meter : Type} [GasMeter Meter] [ExactGasMeter Meter]
 
 /-! ## Instructions -/
 
 theorem binaryOp_takes {cost : Nat} {f : U256 → U256 → U256} :
-    TakesExactly (binaryOp (fork := fork) (Meter := Nat) cost f) cost := by
+    TakesExactly (binaryOp (fork := fork) (Meter := Meter) cost f) cost := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e4).gas = e4.gas from rfl, pushWord_gas h4, chargeGas_nat h3,
+  rw [show (advance e4).gas = e4.gas from rfl, pushWord_gas h4, chargeGas_held h3,
     popWord_gas h2, popWord_gas h1]
 
 theorem ternaryOp_takes {cost : Nat} {f : U256 → U256 → U256 → U256} :
-    TakesExactly (ternaryOp (fork := fork) (Meter := Nat) cost f) cost := by
+    TakesExactly (ternaryOp (fork := fork) (Meter := Meter) cost f) cost := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -46,19 +46,19 @@ theorem ternaryOp_takes {cost : Nat} {f : U256 → U256 → U256 → U256} :
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   obtain ⟨e5, h5, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e5).gas = e5.gas from rfl, pushWord_gas h5, chargeGas_nat h4,
+  rw [show (advance e5).gas = e5.gas from rfl, pushWord_gas h5, chargeGas_held h4,
     popWord_gas h3, popWord_gas h2, popWord_gas h1]
 
-theorem popStep_takes : TakesExactly (popStep (fork := fork) (Meter := Nat)) OPCODE_POP := by
+theorem popStep_takes : TakesExactly (popStep (fork := fork) (Meter := Meter)) OPCODE_POP := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e2).gas = e2.gas from rfl, chargeGas_nat h2, popWord_gas h1]
+  rw [show (advance e2).gas = e2.gas from rfl, chargeGas_held h2, popWord_gas h1]
 
 /-- PUSHn pays its price in EthLib's table. -/
 theorem pushN_takes {n : Fin 33} :
-    TakesExactly (pushN (fork := fork) (Meter := Nat) n) (Op.constantGas fork (.push n)) := by
+    TakesExactly (pushN (fork := fork) (Meter := Meter) n) (Op.constantGas fork (.push n)) := by
   have : (if n.val = 0 then OPCODE_PUSH0 else OPCODE_PUSH) = Op.constantGas fork (.push n) := by
     show _ = if n = 0 then OPCODE_PUSH0 else OPCODE_PUSH
     by_cases h : n = 0 <;> simp [h]
@@ -67,48 +67,49 @@ theorem pushN_takes {n : Fin 33} :
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e2 (1 + n)).gas = e2.gas from rfl, pushWord_gas h2, chargeGas_nat h1]
+  rw [show (advance e2 (1 + n)).gas = e2.gas from rfl, pushWord_gas h2, chargeGas_held h1]
 
 theorem dupN_takes {n : Fin 16} :
-    TakesExactly (dupN (fork := fork) (Meter := Nat) n) OPCODE_DUP := by
+    TakesExactly (dupN (fork := fork) (Meter := Meter) n) OPCODE_DUP := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   split at h
   · cases h
   · obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
     cases h
-    rw [show (advance e2).gas = e2.gas from rfl, pushWord_gas h2, chargeGas_nat h1]
+    rw [show (advance e2).gas = e2.gas from rfl, pushWord_gas h2, chargeGas_held h1]
 
 theorem swapN_takes {n : Fin 16} :
-    TakesExactly (swapN (fork := fork) (Meter := Nat) n) OPCODE_SWAP := by
+    TakesExactly (swapN (fork := fork) (Meter := Meter) n) OPCODE_SWAP := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   split at h
   · split at h
     · cases h
-    · cases h; have h1 := chargeGas_nat h1; exact h1
+    · cases h; have h1 := chargeGas_held h1; exact h1
   · cases h
 
+omit [ExactGasMeter Meter] in
 /-- STOP charges nothing. -/
-theorem stopStep_takes : TakesExactly (stopStep (fork := fork) (Meter := Nat)) 0 := by
+theorem stopStep_takes : TakesExactly (stopStep (fork := fork) (Meter := Meter)) 0 := by
   intro evm after h
   cases h
   simp [advance]
 
-theorem jumpStep_takes : TakesExactly (jumpStep (fork := fork) (Meter := Nat)) OPCODE_JUMP := by
+theorem jumpStep_takes : TakesExactly (jumpStep (fork := fork) (Meter := Meter)) OPCODE_JUMP := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   split at h
-  · cases h; rw [chargeGas_nat h2, popWord_gas h1]
+  · cases h; rw [chargeGas_held h2, popWord_gas h1]
   · cases h
 
-theorem jumpiStep_takes : TakesExactly (jumpiStep (fork := fork) (Meter := Nat)) OPCODE_JUMPI := by
+theorem jumpiStep_takes : TakesExactly (jumpiStep (fork := fork) (Meter := Meter)) OPCODE_JUMPI := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
-  have h3 := chargeGas_nat h3
+  have h3 := chargeGas_held h3
   rw [popWord_gas h2, popWord_gas h1] at h3
   split at h
   · cases h; exact h3
@@ -117,22 +118,22 @@ theorem jumpiStep_takes : TakesExactly (jumpiStep (fork := fork) (Meter := Nat))
     · cases h
 
 theorem jumpdestStep_takes :
-    TakesExactly (jumpdestStep (fork := fork) (Meter := Nat)) OPCODE_JUMPDEST := by
+    TakesExactly (jumpdestStep (fork := fork) (Meter := Meter)) OPCODE_JUMPDEST := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   cases h
-  have h1 := chargeGas_nat h1
+  have h1 := chargeGas_held h1
   exact h1
 
-theorem readFrame_takes {cost : Nat} {value : Evm fork Nat → U256} :
+theorem readFrame_takes {cost : Nat} {value : Evm fork Meter → U256} :
     TakesExactly (readFrame cost value) cost := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e2).gas = e2.gas from rfl, pushWord_gas h2, chargeGas_nat h1]
+  rw [show (advance e2).gas = e2.gas from rfl, pushWord_gas h2, chargeGas_held h1]
 
-theorem readNumber_takes {cost : Nat} {value : Evm fork Nat → Nat} :
+theorem readNumber_takes {cost : Nat} {value : Evm fork Meter → Nat} :
     TakesExactly (readNumber cost value) cost := by
   intro evm after h
   unfold readNumber at h
@@ -143,49 +144,49 @@ theorem readNumber_takes {cost : Nat} {value : Evm fork Nat → Nat} :
 
 /-- SELFBALANCE records a read of the running account, which leaves the gas, then reads its
 balance. -/
-theorem selfbalance_takes {cost : Nat} {value : Evm fork Nat → U256} :
+theorem selfbalance_takes {cost : Nat} {value : Evm fork Meter → U256} :
     TakesExactly (fun evm => readFrame cost value (recordAccountRead evm evm.message.currentTarget))
       cost :=
   fun evm after h => readFrame_takes (recordAccountRead evm evm.message.currentTarget) after h
 
 theorem calldataloadStep_takes :
-    TakesExactly (calldataloadStep (fork := fork) (Meter := Nat)) OPCODE_CALLDATALOAD := by
+    TakesExactly (calldataloadStep (fork := fork) (Meter := Meter)) OPCODE_CALLDATALOAD := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_nat h2, popWord_gas h1]
+  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_held h2, popWord_gas h1]
 
 theorem blockhashStep_takes :
-    TakesExactly (blockhashStep (fork := fork) (Meter := Nat)) OPCODE_BLOCKHASH := by
+    TakesExactly (blockhashStep (fork := fork) (Meter := Meter)) OPCODE_BLOCKHASH := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_nat h2, popWord_gas h1]
+  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_held h2, popWord_gas h1]
 
 theorem blobhashStep_takes {h : .dencun ≤ fork} :
-    TakesExactly (blobhashStep (fork := fork) (Meter := Nat) h) OPCODE_BLOBHASH := by
+    TakesExactly (blobhashStep (fork := fork) (Meter := Meter) h) OPCODE_BLOBHASH := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_nat h2, popWord_gas h1]
+  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_held h2, popWord_gas h1]
 
-theorem tloadStep_takes : TakesExactly (tloadStep (fork := fork) (Meter := Nat)) OPCODE_TLOAD := by
+theorem tloadStep_takes : TakesExactly (tloadStep (fork := fork) (Meter := Meter)) OPCODE_TLOAD := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   obtain ⟨e3, h3, h⟩ := bind_ok_iff.mp h
   cases h
-  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_nat h2, popWord_gas h1]
+  rw [show (advance e3).gas = e3.gas from rfl, pushWord_gas h3, chargeGas_held h2, popWord_gas h1]
 
 /-- TSTORE pays its price; in a static frame it then fails, which is no step that goes on. -/
 theorem tstoreStep_takes :
-    TakesExactly (tstoreStep (fork := fork) (Meter := Nat)) OPCODE_TSTORE := by
+    TakesExactly (tstoreStep (fork := fork) (Meter := Meter)) OPCODE_TSTORE := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -193,7 +194,7 @@ theorem tstoreStep_takes :
   split at h
   · cases h
   · cases h
-    rw [show (advance { e3 with state := _ }).gas = e3.gas from rfl, chargeGas_nat h3,
+    rw [show (advance { e3 with state := _ }).gas = e3.gas from rfl, chargeGas_held h3,
       popWord_gas h2, popWord_gas h1]
 
 /-- EthLib's count of the bytes of a word is `⌈log256(x + 1)⌉`. -/
@@ -228,7 +229,7 @@ theorem exponentBytes_eq_clog (x : U256) : exponentBytes x = Nat.clog 256 (x.toN
 
 /-- EXP pays its base price, and its price per byte of the exponent. -/
 theorem expStep_takes :
-    TakesBy (expStep (Meter := Nat) fork) fun evm =>
+    TakesBy (expStep (Meter := Meter) fork) fun evm =>
       (expCost fork).eval (envOf (addressOperand .exp) evm 0) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
@@ -237,15 +238,16 @@ theorem expStep_takes :
   obtain ⟨e4, h4, h⟩ := bind_ok_iff.mp h
   cases h
   have hx : evm.stack.val.getD 1 0 = x := by rw [popWord_stack h1, popWord_stack h2]; rfl
-  rw [show (advance e4).gas = e4.gas from rfl, pushWord_gas h4, chargeGas_nat h3,
+  rw [show (advance e4).gas = e4.gas from rfl, pushWord_gas h4, chargeGas_held h3,
     popWord_gas h2, popWord_gas h1]
   simp only [expCost, Expr.eval, envOf, Term.value, addressOperand, Bool.false_eq_true,
     ite_false, hx, exponentBytes_eq_clog]
   push_cast
   rfl
 
+omit [ExactGasMeter Meter] in
 /-- An instruction that takes `n` takes any number equal to `n`. -/
-theorem takes_of_eq {run : Evm fork Nat → Except EvmError (Evm fork Nat)} {n m : Nat}
+theorem takes_of_eq {run : Evm fork Meter → Except EvmError (Evm fork Meter)} {n m : Nat}
     (h : TakesExactly run n) (e : n = m) : TakesExactly run m :=
   e ▸ h
 
@@ -260,7 +262,7 @@ theorem fixedCost_wellFormed {op : Op} {e : Expr} (h : fixedCost fork op = some 
 
 /-- Each fixed cost is what EthLib's interpreter takes at a fork that has the opcode. -/
 theorem fixedCost_means {op : Op} {e : Expr} (since : op.since ≤ fork)
-    (h : fixedCost fork op = some e) : Means fork op e := by
+    (h : fixedCost fork op = some e) : Means fork op e Meter := by
   cases op <;> cases h
   case prevrandao =>
     -- It reads the difficulty before Paris, at the same price.
@@ -308,11 +310,11 @@ on (`FixedKeepsError`), so the step halts only by failing. -/
 /-- A run fails exactly when the gas left is below `need` or `cond` holds, in every frame whose
 stack has the `k` words that it takes and room for the `l` words it leaves, and whose run does not
 fail with an error that aborts the whole run. -/
-abbrev FixedFailsIff (run : Evm fork Nat → Except EvmError (Evm fork Nat)) (k l : Nat)
+abbrev FixedFailsIff (run : Evm fork Meter → Except EvmError (Evm fork Meter)) (k l : Nat)
     (need cond : Expr) : Prop :=
-  ∀ evm : Evm fork Nat, k ≤ evm.stack.val.length → evm.stack.val.length - k + l ≤ 1024 →
+  ∀ evm : Evm fork Meter, k ≤ evm.stack.val.length → evm.stack.val.length - k + l ≤ 1024 →
     (∀ e, run evm = .error e → e.aborts = false) →
-    ((∃ e, run evm = .error e) ↔ (evm.gas : Int) < need.eval (envOf (fun _ => false) evm 0) ∨
+    ((∃ e, run evm = .error e) ↔ (GasMeter.gasLeft evm.gas : Int) < need.eval (envOf (fun _ => false) evm 0) ∨
       cond.eval (envOf (fun _ => false) evm 0) ≠ 0)
 
 /-- A word is 0 exactly when its number is. -/
@@ -327,7 +329,8 @@ private theorem iff_of_lt {P : Prop} {a b : Nat} (h : P ↔ a < b) :
   simp only [Int.natCast_zero, ne_eq, not_true_eq_false, or_false, Int.ofNat_lt]
   exact h
 
-private theorem popWord_eq_ok {evm : Evm fork Nat} (h : 0 < evm.stack.val.length) :
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+private theorem popWord_eq_ok {evm : Evm fork Meter} (h : 0 < evm.stack.val.length) :
     ∃ x rest, ∃ hr : rest.length ≤ STACK_LIMIT,
       evm.stack.val = x :: rest ∧
       popWord evm = .ok (x, { evm with stack := ⟨rest, hr⟩ }) := by
@@ -336,39 +339,40 @@ private theorem popWord_eq_ok {evm : Evm fork Nat} (h : 0 < evm.stack.val.length
   · cases h
   · exact ⟨x, rest, Nat.le_of_succ_le hstk, rfl, rfl⟩
 
-private theorem chargeGas_bind_error_iff {evm : Evm fork Nat} {cost : Nat}
-    {f : Evm fork Nat → Except EvmError (Evm fork Nat)} :
+private theorem chargeGas_bind_error_iff {evm : Evm fork Meter} {cost : Nat}
+    {f : Evm fork Meter → Except EvmError (Evm fork Meter)} :
     (∃ e, (chargeGas evm cost >>= f) = .error e) ↔
-      evm.gas < cost ∨ ∃ e, f { evm with gas := evm.gas - cost } = .error e := by
-  simp only [chargeGas, GasMeter.charge, bind, Except.bind, pure, Except.pure]
+      GasMeter.gasLeft evm.gas < cost ∨ ∃ e, f { evm with gas := paid evm.gas cost } = .error e := by
+  simp only [chargeGas, ExactGasMeter.charge_eq, bind, Except.bind, pure, Except.pure]
   split_ifs with h
   · exact ⟨fun _ => .inl h, fun _ => ⟨_, rfl⟩⟩
   · exact ⟨fun he => .inr he, fun | .inl h' => absurd h' h | .inr he => he⟩
 
-private theorem pushWord_eq_ok {evm : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+private theorem pushWord_eq_ok {evm : Evm fork Meter} {x : U256}
     (h : evm.stack.val.length < 1024) :
     ∃ after, pushWord evm x = .ok after := by
   have hne : evm.stack.val.length ≠ STACK_LIMIT := Nat.ne_of_lt h
   simp only [pushWord, Stack.push, bind, Except.bind, pure, Except.pure, hne]
   exact ⟨_, rfl⟩
 
-private theorem chargeGas_push_fails {evm : Evm fork Nat} {cost : Nat}
-    {val : Evm fork Nat → U256} {step : Nat} (h : evm.stack.val.length < 1024) :
+private theorem chargeGas_push_fails {evm : Evm fork Meter} {cost : Nat}
+    {val : Evm fork Meter → U256} {step : Nat} (h : evm.stack.val.length < 1024) :
     (∃ e, (chargeGas evm cost >>= fun e1 =>
         pushWord e1 (val e1) >>= fun e2 => pure (advance e2 step)) = .error e) ↔
-      evm.gas < cost := by
+      GasMeter.gasLeft evm.gas < cost := by
   rw [chargeGas_bind_error_iff]
   constructor
   · rintro (hlt | ⟨e, he⟩)
     · exact hlt
-    · obtain ⟨e2, hp⟩ := pushWord_eq_ok (evm := { evm with gas := evm.gas - cost }) (x := val _) h
+    · obtain ⟨e2, hp⟩ := pushWord_eq_ok (evm := { evm with gas := paid evm.gas cost }) (x := val _) h
       rw [hp, ok_bind] at he
       cases he
   · exact .inl
 
-private theorem chargeGas_pure_fails {evm : Evm fork Nat} {cost : Nat}
-    {f : Evm fork Nat → Evm fork Nat} :
-    (∃ e, (chargeGas evm cost >>= fun e1 => pure (f e1)) = .error e) ↔ evm.gas < cost := by
+private theorem chargeGas_pure_fails {evm : Evm fork Meter} {cost : Nat}
+    {f : Evm fork Meter → Evm fork Meter} :
+    (∃ e, (chargeGas evm cost >>= fun e1 => pure (f e1)) = .error e) ↔ GasMeter.gasLeft evm.gas < cost := by
   rw [chargeGas_bind_error_iff]
   constructor
   · rintro (hlt | ⟨_, he⟩)
@@ -377,7 +381,7 @@ private theorem chargeGas_pure_fails {evm : Evm fork Nat} {cost : Nat}
   · exact .inl
 
 theorem unaryOp_fails {cost : Nat} {f : U256 → U256} :
-    FixedFailsIff (unaryOp (fork := fork) cost f) 1 1 (.num cost) (.num 0) := by
+    FixedFailsIff (unaryOp (fork := fork) (Meter := Meter) cost f) 1 1 (.num cost) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, rest, hr, hs, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
   unfold unaryOp
@@ -386,7 +390,7 @@ theorem unaryOp_fails {cost : Nat} {f : U256 → U256} :
     (by show rest.length < 1024; rw [hs] at hl; simp at hl; omega))
 
 theorem binaryOp_fails {cost : Nat} {f : U256 → U256 → U256} :
-    FixedFailsIff (binaryOp (fork := fork) cost f) 2 1 (.num cost) (.num 0) := by
+    FixedFailsIff (binaryOp (fork := fork) (Meter := Meter) cost f) 2 1 (.num cost) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, r1, hr1, hs1, hp1⟩ := popWord_eq_ok (evm := evm) (by omega)
   obtain ⟨y, r2, hr2, hs2, hp2⟩ := popWord_eq_ok (evm := { evm with stack := ⟨r1, hr1⟩ })
@@ -397,7 +401,7 @@ theorem binaryOp_fails {cost : Nat} {f : U256 → U256 → U256} :
     (by show r2.length < 1024; rw [hs1] at hl; simp only at hs2; rw [hs2] at hl; simp at hl; omega))
 
 theorem ternaryOp_fails {cost : Nat} {f : U256 → U256 → U256 → U256} :
-    FixedFailsIff (ternaryOp (fork := fork) cost f) 3 1 (.num cost) (.num 0) := by
+    FixedFailsIff (ternaryOp (fork := fork) (Meter := Meter) cost f) 3 1 (.num cost) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, r1, hr1, hs1, hp1⟩ := popWord_eq_ok (evm := evm) (by omega)
   obtain ⟨y, r2, hr2, hs2, hp2⟩ := popWord_eq_ok (evm := { evm with stack := ⟨r1, hr1⟩ })
@@ -409,21 +413,22 @@ theorem ternaryOp_fails {cost : Nat} {f : U256 → U256 → U256 → U256} :
   exact iff_of_lt (chargeGas_push_fails (val := fun _ => f x y z) (step := 1)
     (by show r3.length < 1024; rw [hs1] at hl; simp only at hs2 hs3; rw [hs2, hs3] at hl; simp at hl; omega))
 
-theorem popStep_fails : FixedFailsIff (popStep (fork := fork)) 1 0 (.num OPCODE_POP) (.num 0) := by
+theorem popStep_fails : FixedFailsIff (popStep (fork := fork) (Meter := Meter)) 1 0 (.num OPCODE_POP) (.num 0) := by
   intro evm hk _ _
   obtain ⟨_, _, _, _, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
   unfold popStep
   rw [hp, ok_bind]; dsimp only
   exact iff_of_lt chargeGas_pure_fails
 
-theorem stopStep_fails : FixedFailsIff (stopStep (fork := fork)) 0 0 (.num 0) (.num 0) := by
+omit [ExactGasMeter Meter] in
+theorem stopStep_fails : FixedFailsIff (stopStep (fork := fork) (Meter := Meter)) 0 0 (.num 0) (.num 0) := by
   intro evm _ _ _
   simp only [stopStep, Expr.eval, Int.natCast_zero, ne_eq, not_true_eq_false, or_false]
   constructor
   · rintro ⟨_, h⟩; cases h
   · intro h; omega
 
-theorem jumpStep_fails : FixedFailsIff (jumpStep (fork := fork)) 1 0 (.num OPCODE_JUMP)
+theorem jumpStep_fails : FixedFailsIff (jumpStep (fork := fork) (Meter := Meter)) 1 0 (.num OPCODE_JUMP)
     (.not (.term (.app .jumpdest (.operand 0)))) := by
   intro evm hk _ _
   obtain ⟨x, _, _, hs, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
@@ -435,7 +440,7 @@ theorem jumpStep_fails : FixedFailsIff (jumpStep (fork := fork)) 1 0 (.num OPCOD
   · simp [h, pure, Except.pure]
   · simp [h, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]
 
-theorem jumpiStep_fails : FixedFailsIff (jumpiStep (fork := fork)) 2 0 (.num OPCODE_JUMPI)
+theorem jumpiStep_fails : FixedFailsIff (jumpiStep (fork := fork) (Meter := Meter)) 2 0 (.num OPCODE_JUMPI)
     (.and (.ne (.term (.operand 1)) (.num 0)) (.not (.term (.app .jumpdest (.operand 0))))) := by
   intro evm hk _ _
   obtain ⟨x, r1, hr1, hs1, hp1⟩ := popWord_eq_ok (evm := evm) (by omega)
@@ -453,7 +458,7 @@ theorem jumpiStep_fails : FixedFailsIff (jumpiStep (fork := fork)) 2 0 (.num OPC
     · simp [hy, hj, pure, Except.pure]
     · simp [hy, hj, word_toNat_eq_zero, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]
 
-theorem tstoreStep_fails : FixedFailsIff (tstoreStep (fork := fork)) 2 0 (.num OPCODE_TSTORE)
+theorem tstoreStep_fails : FixedFailsIff (tstoreStep (fork := fork) (Meter := Meter)) 2 0 (.num OPCODE_TSTORE)
     (.term .static) := by
   intro evm hk _ _
   obtain ⟨_, r1, hr1, hs1, hp1⟩ := popWord_eq_ok (evm := evm) (by omega)
@@ -467,12 +472,12 @@ theorem tstoreStep_fails : FixedFailsIff (tstoreStep (fork := fork)) 2 0 (.num O
   · simp [hs, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]
   · simp [hs, pure, Except.pure]
 
-theorem readFrame_fails {cost : Nat} {value : Evm fork Nat → U256} :
+theorem readFrame_fails {cost : Nat} {value : Evm fork Meter → U256} :
     FixedFailsIff (readFrame cost value) 0 1 (.num cost) (.num 0) := by
   intro evm _ hl _
   exact iff_of_lt (chargeGas_push_fails (val := value) (step := 1) (by omega))
 
-theorem readNumber_fails {cost : Nat} {value : Evm fork Nat → Nat} :
+theorem readNumber_fails {cost : Nat} {value : Evm fork Meter → Nat} :
     FixedFailsIff (readNumber cost value) 0 1 (.num cost) (.num 0) := by
   intro evm _ hl hab
   unfold readNumber at hab ⊢
@@ -480,27 +485,27 @@ theorem readNumber_fails {cost : Nat} {value : Evm fork Nat → Nat} :
   · exact readFrame_fails evm (Nat.zero_le _) hl hab
   · cases hcg : chargeGas evm cost with
     | error e =>
-      have : evm.gas < cost := by
-        simp only [chargeGas, GasMeter.charge, bind, Except.bind] at hcg
+      have : GasMeter.gasLeft evm.gas < cost := by
+        simp only [chargeGas, ExactGasMeter.charge_eq, bind, Except.bind] at hcg
         by_contra hn; simp [hn, pure, Except.pure] at hcg
       simp [bind, Except.bind, Expr.eval, this]
     | ok e =>
       simp [hcg, bind, Except.bind, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw,
         EvmError.aborts] at hab
 
-theorem selfbalance_fails {cost : Nat} {value : Evm fork Nat → U256} :
+theorem selfbalance_fails {cost : Nat} {value : Evm fork Meter → U256} :
     FixedFailsIff (fun evm => readFrame cost value (recordAccountRead evm evm.message.currentTarget)) 0 1
       (.num cost) (.num 0) :=
   fun evm hk hl hab =>
     readFrame_fails (recordAccountRead evm evm.message.currentTarget) hk hl hab
 
 theorem jumpdestStep_fails :
-    FixedFailsIff (jumpdestStep (fork := fork)) 0 0 (.num OPCODE_JUMPDEST) (.num 0) := by
+    FixedFailsIff (jumpdestStep (fork := fork) (Meter := Meter)) 0 0 (.num OPCODE_JUMPDEST) (.num 0) := by
   intro evm _ _ _
   exact iff_of_lt chargeGas_pure_fails
 
 theorem calldataloadStep_fails :
-    FixedFailsIff (calldataloadStep (fork := fork)) 1 1 (.num OPCODE_CALLDATALOAD) (.num 0) := by
+    FixedFailsIff (calldataloadStep (fork := fork) (Meter := Meter)) 1 1 (.num OPCODE_CALLDATALOAD) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, rest, hr, hs, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
   unfold calldataloadStep
@@ -509,7 +514,7 @@ theorem calldataloadStep_fails :
     (by show rest.length < 1024; rw [hs] at hl; simp at hl; omega))
 
 theorem blockhashStep_fails :
-    FixedFailsIff (blockhashStep (fork := fork)) 1 1 (.num OPCODE_BLOCKHASH) (.num 0) := by
+    FixedFailsIff (blockhashStep (fork := fork) (Meter := Meter)) 1 1 (.num OPCODE_BLOCKHASH) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, rest, hr, hs, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
   unfold blockhashStep
@@ -518,7 +523,7 @@ theorem blockhashStep_fails :
     (by show rest.length < 1024; rw [hs] at hl; simp at hl; omega))
 
 theorem blobhashStep_fails {h : .dencun ≤ fork} :
-    FixedFailsIff (blobhashStep (fork := fork) h) 1 1 (.num OPCODE_BLOBHASH) (.num 0) := by
+    FixedFailsIff (blobhashStep (fork := fork) (Meter := Meter) h) 1 1 (.num OPCODE_BLOBHASH) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, rest, hr, hs, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
   unfold blobhashStep
@@ -527,7 +532,7 @@ theorem blobhashStep_fails {h : .dencun ≤ fork} :
     (by show rest.length < 1024; rw [hs] at hl; simp at hl; omega))
 
 theorem tloadStep_fails :
-    FixedFailsIff (tloadStep (fork := fork)) 1 1 (.num OPCODE_TLOAD) (.num 0) := by
+    FixedFailsIff (tloadStep (fork := fork) (Meter := Meter)) 1 1 (.num OPCODE_TLOAD) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, rest, hr, hs, hp⟩ := popWord_eq_ok (evm := evm) (by omega)
   unfold tloadStep
@@ -536,7 +541,7 @@ theorem tloadStep_fails :
     (by show rest.length < 1024; rw [hs] at hl; simp at hl; omega))
 
 theorem expStep_fails :
-    FixedFailsIff (expStep (Meter := Nat) fork) 2 1 (expCost fork) (.num 0) := by
+    FixedFailsIff (expStep (Meter := Meter) fork) 2 1 (expCost fork) (.num 0) := by
   intro evm hk hl _
   obtain ⟨x, r1, hr1, hs1, hp1⟩ := popWord_eq_ok (evm := evm) (by omega)
   obtain ⟨y, r2, hr2, hs2, hp2⟩ := popWord_eq_ok (evm := { evm with stack := ⟨r1, hr1⟩ })
@@ -553,7 +558,7 @@ theorem expStep_fails :
   exact Int.ofNat_lt.symm
 
 theorem pushN_fails {n : Fin 33} :
-    FixedFailsIff (pushN (fork := fork) n) 0 1 (.num (Op.constantGas fork (.push n))) (.num 0) := by
+    FixedFailsIff (pushN (fork := fork) (Meter := Meter) n) 0 1 (.num (Op.constantGas fork (.push n))) (.num 0) := by
   have : (if n.val = 0 then OPCODE_PUSH0 else OPCODE_PUSH) = Op.constantGas fork (.push n) := by
     show _ = if n = 0 then OPCODE_PUSH0 else OPCODE_PUSH
     by_cases h : n = 0 <;> simp [h]
@@ -562,46 +567,50 @@ theorem pushN_fails {n : Fin 33} :
   exact iff_of_lt (chargeGas_push_fails (step := 1 + n.val) (by omega))
 
 theorem dupN_fails {n : Fin 16} :
-    FixedFailsIff (dupN (fork := fork) n) (n.val + 1) (n.val + 2) (.num OPCODE_DUP) (.num 0) := by
+    FixedFailsIff (dupN (fork := fork) (Meter := Meter) n) (n.val + 1) (n.val + 2) (.num OPCODE_DUP) (.num 0) := by
   intro evm hk hl _
   rcases evm with ⟨pc, ⟨stk, hstk⟩, memory, code, vjd, gas, running, message, output, rd, state,
     substate, error⟩
   simp only at hk hl ⊢
   have hget : stk[n.val]? = some stk[n.val] := List.getElem?_eq_getElem (by omega)
-  simp [dupN, chargeGas, GasMeter.charge, bind, Except.bind, pure, Except.pure, pushWord,
+  simp [dupN, chargeGas, ExactGasMeter.charge_eq, bind, Except.bind, pure, Except.pure, pushWord,
     Stack.push, STACK_LIMIT, Expr.eval]
   have hne : stk.length ≠ 1024 := by omega
   split_ifs <;> simp [hget, hne] <;> omega
 
 theorem swapN_fails {n : Fin 16} :
-    FixedFailsIff (swapN (fork := fork) n) (n.val + 2) (n.val + 2) (.num OPCODE_SWAP) (.num 0) := by
+    FixedFailsIff (swapN (fork := fork) (Meter := Meter) n) (n.val + 2) (n.val + 2) (.num OPCODE_SWAP) (.num 0) := by
   intro evm hk hl _
   rcases evm with ⟨pc, ⟨_ | ⟨top, rest⟩, hstk⟩, memory, code, vjd, gas, running, message, output,
     rd, state, substate, error⟩
   · simp at hk
   simp only [List.length] at hk hl ⊢
   have hget : rest[n.val]? = some rest[n.val] := List.getElem?_eq_getElem (by omega)
-  simp [swapN, chargeGas, GasMeter.charge, bind, Except.bind, pure, Except.pure, Expr.eval]
+  simp [swapN, chargeGas, ExactGasMeter.charge_eq, bind, Except.bind, pure, Except.pure, Expr.eval]
   split_ifs <;> simp [hget] <;> omega
 
 /-- A run that goes on keeps the frame's error. -/
-abbrev FixedKeepsError (run : Evm fork Nat → Except EvmError (Evm fork Nat)) : Prop :=
+abbrev FixedKeepsError (run : Evm fork Meter → Except EvmError (Evm fork Meter)) : Prop :=
   ∀ evm after, run evm = .ok after → after.error = evm.error
 
-private theorem popWord_error {evm after : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+private theorem popWord_error {evm after : Evm fork Meter} {x : U256}
     (h : popWord evm = .ok (x, after)) : after.error = evm.error := by
   obtain ⟨⟨_, _⟩, -, h⟩ := bind_ok_iff.mp h; cases h; rfl
 
-private theorem pushWord_error {evm after : Evm fork Nat} {x : U256}
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+private theorem pushWord_error {evm after : Evm fork Meter} {x : U256}
     (h : pushWord evm x = .ok after) : after.error = evm.error := by
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h; cases h; rfl
 
-private theorem chargeGas_error {evm after : Evm fork Nat} {n : Nat}
+omit [ExactGasMeter Meter] in
+private theorem chargeGas_error {evm after : Evm fork Meter} {n : Nat}
     (h : chargeGas evm n = .ok after) : after.error = evm.error := by
   obtain ⟨_, -, h⟩ := bind_ok_iff.mp h; cases h; rfl
 
+omit [ExactGasMeter Meter] in
 theorem unaryOp_keeps {cost : Nat} {f : U256 → U256} :
-    FixedKeepsError (unaryOp (fork := fork) cost f) := by
+    FixedKeepsError (unaryOp (fork := fork) (Meter := Meter) cost f) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
@@ -609,8 +618,9 @@ theorem unaryOp_keeps {cost : Nat} {f : U256 → U256} :
   cases h
   exact (pushWord_error h3).trans ((chargeGas_error h2).trans (popWord_error h1))
 
+omit [ExactGasMeter Meter] in
 theorem binaryOp_keeps {cost : Nat} {f : U256 → U256 → U256} :
-    FixedKeepsError (binaryOp (fork := fork) cost f) := by
+    FixedKeepsError (binaryOp (fork := fork) (Meter := Meter) cost f) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -620,8 +630,9 @@ theorem binaryOp_keeps {cost : Nat} {f : U256 → U256 → U256} :
   exact (pushWord_error h4).trans
     ((chargeGas_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
 
+omit [ExactGasMeter Meter] in
 theorem ternaryOp_keeps {cost : Nat} {f : U256 → U256 → U256 → U256} :
-    FixedKeepsError (ternaryOp (fork := fork) cost f) := by
+    FixedKeepsError (ternaryOp (fork := fork) (Meter := Meter) cost f) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -633,17 +644,20 @@ theorem ternaryOp_keeps {cost : Nat} {f : U256 → U256 → U256 → U256} :
     ((chargeGas_error h4).trans
       ((popWord_error h3).trans ((popWord_error h2).trans (popWord_error h1))))
 
-theorem popStep_keeps : FixedKeepsError (popStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem popStep_keeps : FixedKeepsError (popStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   cases h
   exact (chargeGas_error h2).trans (popWord_error h1)
 
-theorem stopStep_keeps : FixedKeepsError (stopStep (fork := fork)) := by
+omit [GasMeter Meter] [ExactGasMeter Meter] in
+theorem stopStep_keeps : FixedKeepsError (stopStep (fork := fork) (Meter := Meter)) := by
   intro evm after h; cases h; rfl
 
-theorem jumpStep_keeps : FixedKeepsError (jumpStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem jumpStep_keeps : FixedKeepsError (jumpStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
@@ -651,7 +665,8 @@ theorem jumpStep_keeps : FixedKeepsError (jumpStep (fork := fork)) := by
   · cases h; exact (chargeGas_error h2).trans (popWord_error h1)
   · cases h
 
-theorem jumpiStep_keeps : FixedKeepsError (jumpiStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem jumpiStep_keeps : FixedKeepsError (jumpiStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -663,12 +678,14 @@ theorem jumpiStep_keeps : FixedKeepsError (jumpiStep (fork := fork)) := by
     · cases h; exact he
     · cases h
 
-theorem jumpdestStep_keeps : FixedKeepsError (jumpdestStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem jumpdestStep_keeps : FixedKeepsError (jumpdestStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   cases h; have h1 := chargeGas_error h1; exact h1
 
-theorem tstoreStep_keeps : FixedKeepsError (tstoreStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem tstoreStep_keeps : FixedKeepsError (tstoreStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -677,7 +694,8 @@ theorem tstoreStep_keeps : FixedKeepsError (tstoreStep (fork := fork)) := by
   · cases h
   · cases h; exact (chargeGas_error h3).trans ((popWord_error h2).trans (popWord_error h1))
 
-theorem tloadStep_keeps : FixedKeepsError (tloadStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem tloadStep_keeps : FixedKeepsError (tloadStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
@@ -685,7 +703,8 @@ theorem tloadStep_keeps : FixedKeepsError (tloadStep (fork := fork)) := by
   cases h
   exact (pushWord_error h3).trans ((chargeGas_error h2).trans (popWord_error h1))
 
-theorem readFrame_keeps {cost : Nat} {value : Evm fork Nat → U256} :
+omit [ExactGasMeter Meter] in
+theorem readFrame_keeps {cost : Nat} {value : Evm fork Meter → U256} :
     FixedKeepsError (readFrame cost value) := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
@@ -693,7 +712,8 @@ theorem readFrame_keeps {cost : Nat} {value : Evm fork Nat → U256} :
   cases h
   exact (pushWord_error h2).trans (chargeGas_error h1)
 
-theorem readNumber_keeps {cost : Nat} {value : Evm fork Nat → Nat} :
+omit [ExactGasMeter Meter] in
+theorem readNumber_keeps {cost : Nat} {value : Evm fork Meter → Nat} :
     FixedKeepsError (readNumber cost value) := by
   intro evm after h
   unfold readNumber at h
@@ -701,13 +721,15 @@ theorem readNumber_keeps {cost : Nat} {value : Evm fork Nat → Nat} :
   · exact readFrame_keeps evm after h
   · obtain ⟨_, -, h⟩ := bind_ok_iff.mp h; cases h
 
-theorem selfbalance_keeps {cost : Nat} {value : Evm fork Nat → U256} :
+omit [ExactGasMeter Meter] in
+theorem selfbalance_keeps {cost : Nat} {value : Evm fork Meter → U256} :
     FixedKeepsError fun evm =>
       readFrame cost value (recordAccountRead evm evm.message.currentTarget) :=
   fun evm after h =>
     readFrame_keeps (recordAccountRead evm evm.message.currentTarget) after h
 
-theorem calldataloadStep_keeps : FixedKeepsError (calldataloadStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem calldataloadStep_keeps : FixedKeepsError (calldataloadStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
@@ -715,7 +737,8 @@ theorem calldataloadStep_keeps : FixedKeepsError (calldataloadStep (fork := fork
   cases h
   exact (pushWord_error h3).trans ((chargeGas_error h2).trans (popWord_error h1))
 
-theorem blockhashStep_keeps : FixedKeepsError (blockhashStep (fork := fork)) := by
+omit [ExactGasMeter Meter] in
+theorem blockhashStep_keeps : FixedKeepsError (blockhashStep (fork := fork) (Meter := Meter)) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
@@ -723,7 +746,8 @@ theorem blockhashStep_keeps : FixedKeepsError (blockhashStep (fork := fork)) := 
   cases h
   exact (pushWord_error h3).trans ((chargeGas_error h2).trans (popWord_error h1))
 
-theorem blobhashStep_keeps {h : .dencun ≤ fork} : FixedKeepsError (blobhashStep (fork := fork) h) := by
+omit [ExactGasMeter Meter] in
+theorem blobhashStep_keeps {h : .dencun ≤ fork} : FixedKeepsError (blobhashStep (fork := fork) (Meter := Meter) h) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
@@ -731,7 +755,8 @@ theorem blobhashStep_keeps {h : .dencun ≤ fork} : FixedKeepsError (blobhashSte
   cases h
   exact (pushWord_error h3).trans ((chargeGas_error h2).trans (popWord_error h1))
 
-theorem expStep_keeps : FixedKeepsError (expStep (Meter := Nat) fork) := by
+omit [ExactGasMeter Meter] in
+theorem expStep_keeps : FixedKeepsError (expStep (Meter := Meter) fork) := by
   intro evm after h
   obtain ⟨⟨_, e1⟩, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨⟨_, e2⟩, h2, h⟩ := bind_ok_iff.mp h
@@ -741,14 +766,16 @@ theorem expStep_keeps : FixedKeepsError (expStep (Meter := Nat) fork) := by
   exact (pushWord_error h4).trans
     ((chargeGas_error h3).trans ((popWord_error h2).trans (popWord_error h1)))
 
-theorem pushN_keeps {n : Fin 33} : FixedKeepsError (pushN (fork := fork) n) := by
+omit [ExactGasMeter Meter] in
+theorem pushN_keeps {n : Fin 33} : FixedKeepsError (pushN (fork := fork) (Meter := Meter) n) := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   obtain ⟨e2, h2, h⟩ := bind_ok_iff.mp h
   cases h
   exact (pushWord_error h2).trans (chargeGas_error h1)
 
-theorem dupN_keeps {n : Fin 16} : FixedKeepsError (dupN (fork := fork) n) := by
+omit [ExactGasMeter Meter] in
+theorem dupN_keeps {n : Fin 16} : FixedKeepsError (dupN (fork := fork) (Meter := Meter) n) := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   split at h
@@ -757,7 +784,8 @@ theorem dupN_keeps {n : Fin 16} : FixedKeepsError (dupN (fork := fork) n) := by
     cases h
     exact (pushWord_error h2).trans (chargeGas_error h1)
 
-theorem swapN_keeps {n : Fin 16} : FixedKeepsError (swapN (fork := fork) n) := by
+omit [ExactGasMeter Meter] in
+theorem swapN_keeps {n : Fin 16} : FixedKeepsError (swapN (fork := fork) (Meter := Meter) n) := by
   intro evm after h
   obtain ⟨e1, h1, h⟩ := bind_ok_iff.mp h
   split at h
@@ -766,20 +794,22 @@ theorem swapN_keeps {n : Fin 16} : FixedKeepsError (swapN (fork := fork) n) := b
     · cases h; have h1 := chargeGas_error h1; exact h1
   · cases h
 
+omit [ExactGasMeter Meter] in
 /-- A run that fails exactly by `FixedFailsIff` for `n` fails exactly so for any number equal to `n`. -/
-theorem fails_of_eq {run : Evm fork Nat → Except EvmError (Evm fork Nat)} {k l n m : Nat}
+theorem fails_of_eq {run : Evm fork Meter → Except EvmError (Evm fork Meter)} {k l n m : Nat}
     {cond : Expr} (h : FixedFailsIff run k l (.num n) cond) (e : n = m) :
     FixedFailsIff run k l (.num m) cond :=
   e ▸ h
 
+omit [ExactGasMeter Meter] in
 /-- An opcode whose instruction keeps the frame's error and fails exactly by `FixedFailsIff` halts
 exactly when its gas left is below `need` or `cond` holds. -/
 theorem fixed_haltsIff_of_instruction {op : Op} {need cond : Expr} {k l : Nat} (since : op.since ≤ fork)
     (haddr : addressOperand op = fun _ => false)
-    (h : ∃ run, instruction (Meter := Nat) fork op = some run ∧ FixedKeepsError run ∧
+    (h : ∃ run, instruction (Meter := Meter) fork op = some run ∧ FixedKeepsError run ∧
       FixedFailsIff run k l need cond)
     (hk : ∀ imm, op.stackWords imm = some (k, l)) :
-    HaltsIff fork op need cond := by
+    HaltsIff fork op need cond Meter := by
   obtain ⟨run, hrun, hkeep, hfail⟩ := h
   refine ⟨since, ?_⟩
   intro evm hpc hop _ hnone hfits habort
@@ -829,7 +859,7 @@ theorem fixedHalt_wellFormed {op : Op} {need cond : Expr} (h : fixedHalt fork op
 /-- Each opcode of `fixedCost` halts, at a fork that has it, exactly when its gas left is below its
 cost or its own error condition holds. -/
 theorem fixedHalt_iff {op : Op} {need cond : Expr} (since : op.since ≤ fork)
-    (h : fixedHalt fork op = some (need, cond)) : HaltsIff fork op need cond := by
+    (h : fixedHalt fork op = some (need, cond)) : HaltsIff fork op need cond Meter := by
   cases op <;> cases h
   case prevrandao =>
     by_cases paris : .paris ≤ fork

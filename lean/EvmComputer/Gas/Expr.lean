@@ -61,4 +61,10 @@ def Refund.eval (env : Env) (child : Int) : Refund → Int
   | .own e => e.eval env
   | .child => child
 
+/-- The value of a state gas, when the child of the step uses `child` and `succeeds` says whether there
+is a child that succeeds. -/
+def StateGas.eval (env : Env) (child : Int) (succeeds : Bool) : StateGas → Int
+  | .own e => e.eval env
+  | .child e => (if succeeds then e.eval env else 0) + child
+
 end EvmComputer.Gas

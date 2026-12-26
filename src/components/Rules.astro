@@ -1,0 +1,62 @@
+---
+import Calculator from './Calculator.astro'
+import styles from './Instruction.module.css'
+
+// The gas and errors of an instruction or a precompile at one fork, as rows of its facts. `function`
+// names the calculator's function.
+const { rules, function: name } = Astro.props
+const { gas, gasRange, refund, state, halts } = rules
+// A step that pays state gas needs gas left for what the reservoir does not cover, which the gas cost
+// does not say.
+const haltsWhen = halts
+  ? [halts.need.includes('reservoir') && `gasleft < ${halts.need}`, halts.when !== '0' && halts.when].filter(Boolean)
+  : []
+// What the calculator shows of the state gas: all of it, or the part that a successful child adds.
+const ownState = state?.startsWith('childstate') ? (state === 'childstate' ? null : 'child') : 'own'
+---
+
+<div>
+  <dt>gas cost</dt>
+  <dd>{gas}</dd>
+</div>
+{gasRange && String(gasRange.max) !== gas && (
+  <div>
+    <dt>gas range</dt>
+    <dd>
+      {gasRange.min === gasRange.max ? gasRange.min : `${gasRange.min} – ${gasRange.max ?? 'unbounded'}`}
+    </dd>
+  </div>
+)}
+{refund && refund !== '0' && (
+  <div>
+    <dt>refund</dt>
+    <dd>{refund}</dd>
+  </div>
+)}
+{state && state !== '0' && (
+  <div>
+    <dt>state gas</dt>
+    <dd>{state}</dd>
+  </div>
+)}
+{haltsWhen.length > 0 && (
+  <div>
+    <dt>halts when</dt>
+    <dd class={styles.conditions}>{haltsWhen.map((condition) => <p>{condition}</p>)}</dd>
+  </div>
+)}
+<div>
+  <dt>calculate</dt>
+  {rules.calculator ? (
+    <dd>
+      <Calculator
+        name={name}
+        inputs={rules.calculator.inputs}
+        refund={refund !== '0' && refund !== 'childrefund'}
+        state={state && state !== '0' ? ownState : null}
+      />
+    </dd>
+  ) : (
+    <dd class={styles.none}>Not available until the gas formula is known</dd>
+  )}
+</div>

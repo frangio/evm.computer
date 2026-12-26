@@ -112,6 +112,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* The rules from the next fork, under its name. */
+.next {
+  margin-top: 1.5rem;
+
+  & h3 {
+    padding-bottom: 0.75rem;
+    font-family: var(--sans);
+    font-size: 1.25rem;
+    font-weight: 400;
+  }
+}
+/* Each condition is enough on its own. */
+.conditions {
+  display: grid;
+  gap: 0.5rem;
+}
 /* A slice of the stack as a row of cells, from the top to the unchanged rest. */
 .words {
   display: flex;

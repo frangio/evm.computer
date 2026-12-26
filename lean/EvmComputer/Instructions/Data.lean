@@ -4,7 +4,7 @@ meta import Lean.Elab.BuiltinNotation
 public import EthLib.Execution.Evm.Op
 public import EthLib.Base.Hex
 public import EvmComputer.Operands.Data
-public import EvmComputer.Gas.Table
+public import EvmComputer.Gas.AmsterdamTable
 public import EvmComputer.Precompiles.Data
 public import EvmComputer.Behavior.Data
 
@@ -12,9 +12,10 @@ public import EvmComputer.Behavior.Data
 # Instruction data
 
 The list of EVM instructions that the site shows, read from EthLib's `Op`, together with each
-opcode's mnemonic, hex code, introducing fork, operands, gas formula, refund, error condition, gas
-range, calculator inputs, and history; and the precompiles that the site shows, from EthLib's table. A
-history is the forks that changed the gas formula, the error condition, the refund or the behavior.
+opcode's mnemonic, hex code, introducing fork, operands, gas formula, refund, state gas, error
+condition, gas range, calculator inputs, and history; and the precompiles that the site shows, from
+EthLib's table. A history is the forks that changed the gas formula, the error condition, the refund,
+the state gas or the behavior.
 -/
 
 @[expose] public section
@@ -23,7 +24,7 @@ namespace EvmComputer
 
 open EthLib.Base (Fork byteHexDigits)
 open EthLib.Execution.Evm (Op)
-open Gas (Expr Cost gasCost)
+open Gas (Expr Cost)
 
 /-- Every opcode, in the order of its byte: each byte that EthLib decodes. -/
 def all : List Op := (List.range 256).filterMap fun b => Op.decode (UInt8.ofNat b)
@@ -57,7 +58,10 @@ structure Rules where
   gas : String
   /-- The text of the refund that the step adds, or none when there is no formula. -/
   refund : Option String
-  /-- The inputs of the two formulas, in the order their calculator function takes them, each as
+  /-- The text of the state gas that the step uses, or none when there is no formula. It is `0` before
+  Glamsterdam. -/
+  state : Option String
+  /-- The inputs of the formulas, in the order their calculator function takes them, each as
   its text and whether it is a fact; none when there is no formula. -/
   calculator : Option (List (String × Bool))
   /-- The text of the gas the step needs to go on, and of the opcode's own error condition, or
@@ -70,10 +74,12 @@ structure Era extends Rules where
   fork : String
   /-- What the fork changed: `introduced` alone for the first era, and otherwise `gas` for the
   formula of the execution gas, `halts` for the opcode's own error condition, `refund` for the refund
-  that it adds, and `behavior` for what it does apart from gas. -/
+  that it adds, `state` for the state gas that it uses, and `behavior` for what it does apart from gas. -/
   changes : List String
   /-- The name of the calculator's function for this era's gas, if it has one. -/
   function : String
+  /-- The least and greatest execution gas at the fork, as in `Entry`, or none when not known. -/
+  gasRange : Option (Nat × Option Nat)
 
 /-! ## History -/
 
@@ -86,8 +92,11 @@ structure Timeline where
   address : Nat → Bool
   /-- The forks that the history covers, oldest first. -/
   forks : List Fork
+  /-- The fork whose rules the site shows first. -/
+  current : Fork
   gas : Fork → Option Cost
   halts : Fork → Option (Expr × Expr)
+  range : Fork → Option (Nat × Option Nat)
   /-- The forks that change the behavior. -/
   behavior : List Fork
 
@@ -99,6 +108,7 @@ variable (t : Timeline)
 def rules (fork : Fork) : Rules :=
   { gas := ((t.gas fork).map (·.execution.text t.operands)).getD "?",
     refund := (t.gas fork).map (·.refund.text t.operands),
+    state := (t.gas fork).map (·.state.text t.operands),
     calculator := (t.gas fork).map fun g =>
       (g.inputs t.address).map fun i => (i.text t.operands, i.isFact),
     halts := (t.halts fork).map fun (need, cond) => (need.text t.operands, cond.text t.operands) }
@@ -111,7 +121,8 @@ def changes (before : Option Rules) (fork : Fork) : List String :=
     (if before.gas = (t.rules fork).gas then [] else ["gas"]) ++
       (if before.halts.map (·.2) = (t.rules fork).halts.map (·.2) then [] else ["halts"]) ++
         (if before.refund = (t.rules fork).refund then [] else ["refund"]) ++
-          if fork ∈ t.behavior then ["behavior"] else []
+          (if before.state = (t.rules fork).state then [] else ["state"]) ++
+            if fork ∈ t.behavior then ["behavior"] else []
 
 /-- The forks of a list that start an era, with what each changed: those whose rules are not the
 rules before them, or that change the behavior. -/
@@ -124,55 +135,60 @@ def erasFrom (before : Option Rules) : List Fork → List (Fork × List String)
 /-- The forks that start an era, oldest first, with what each changed. -/
 def eras : List (Fork × List String) := t.erasFrom none t.forks
 
-/-- Whether the gas at a fork is that at `gasFork`: the texts and the inputs are. -/
+/-- Whether the gas at a fork is that at the current one: the texts and the inputs are. -/
 def isCurrent (fork : Fork) : Bool :=
-  (t.rules fork).gas = (t.rules Gas.gasFork).gas ∧
-    (t.rules fork).refund = (t.rules Gas.gasFork).refund ∧
-    (t.rules fork).calculator = (t.rules Gas.gasFork).calculator
+  (t.rules fork).gas = (t.rules t.current).gas ∧
+    (t.rules fork).refund = (t.rules t.current).refund ∧
+    (t.rules fork).state = (t.rules t.current).state ∧
+    (t.rules fork).calculator = (t.rules t.current).calculator
 
-/-- The name of the function of the gas at an earlier fork, such as `SLOAD@Istanbul`. -/
-def pastName (fork : Fork) : String := t.name ++ "@" ++ forkName fork
+/-- The name of the function of the gas at another fork, such as `SLOAD@Istanbul`. -/
+def otherName (fork : Fork) : String := t.name ++ "@" ++ forkName fork
 
 /-- The name of the calculator's function for the rules at a fork: the plain name when the
-gas is that at `gasFork`. -/
+gas is that at the current fork. -/
 def functionName (fork : Fork) : String :=
-  if t.isCurrent fork then t.name else t.pastName fork
+  if t.isCurrent fork then t.name else t.otherName fork
 
 /-- The era that starts at a fork. -/
 def era (start : Fork × List String) : Era :=
   { t.rules start.1 with
-    fork := forkName start.1, changes := start.2, function := t.functionName start.1 }
+    fork := forkName start.1, changes := start.2, function := t.functionName start.1,
+    gasRange := t.range start.1 }
 
 /-- The eras, oldest first. -/
 def history : List Era := t.eras.map t.era
 
-/-- The costs of the eras whose gas is not that at `gasFork`, each with its name. -/
-def pastFormulas : List (String × (Nat → Bool) × Cost) :=
+/-- The costs of the eras whose gas is not that at the current fork, each with its name. -/
+def otherFormulas : List (String × (Nat → Bool) × Cost) :=
   t.eras.filterMap fun (fork, _) =>
     if t.isCurrent fork then none
-    else (t.gas fork).map (t.pastName fork, t.address, ·)
+    else (t.gas fork).map (t.otherName fork, t.address, ·)
 
 end Timeline
 
 /-- Every fork, oldest first. -/
 def forks : List Fork := (List.range (Fork.last.ctorIdx + 1)).map Fork.ofNat
 
-/-- The forks that a history covers: from the fork that adds the opcode or the precompile to the
-last before Glamsterdam, whose state gas the formulas do not cover. An opcode of Glamsterdam has
-that fork. -/
-def coveredForks (since : Fork) : List Fork :=
-  forks.filter fun fork => since ≤ fork ∧ (fork < .glamsterdam ∨ fork = since)
+/-- The forks that a history covers: from the fork that adds the opcode or the precompile to the last,
+Glamsterdam. -/
+def coveredForks (since : Fork) : List Fork := forks.filter (since ≤ ·)
+
+/-- The fork whose rules the site shows first for what `since` adds: `gasFork`, or `since` for what
+Glamsterdam adds. -/
+def shownFork (since : Fork) : Fork := if since ≤ Gas.gasFork then Gas.gasFork else since
 
 /-- The timeline of an opcode. -/
 def opTimeline (op : Op) : Timeline :=
   { name := mnemonic op, operands := (inputs op).getD [], address := Gas.addressOperand op,
-    forks := coveredForks op.since, gas := (gasCost · op), halts := (Gas.gasHalt · op),
-    behavior := Behavior.behaviorForks op }
+    forks := coveredForks op.since, current := shownFork op.since,
+    gas := (Gas.costAt · op), halts := (Gas.haltAt · op),
+    range := (Gas.rangeAt · op), behavior := Behavior.behaviorForks op }
 
 /-! ## Entries -/
 
 /-- One instruction as the site shows it, with each field as the JSON writes it. Its rules are those
-of `gasFork`. -/
+of `shownFork`. -/
 structure Entry extends Rules where
   code : String
   name : String
@@ -187,7 +203,7 @@ structure Entry extends Rules where
   inputs : Option (List String)
   /-- The texts of the words it leaves, top first, or none when `inputs` is none. -/
   outputs : Option (List String)
-  /-- The least gas of a step that goes on, and the greatest or none when some step takes at
+  /-- At `shownFork`, the least execution gas of a step that goes on, and the greatest or none when some step takes at
   least 2^64, not counting a child's gas; none when not known yet. -/
   gasRange : Option (Nat × Option Nat)
   /-- The eras of the instruction, oldest first. -/
@@ -195,13 +211,13 @@ structure Entry extends Rules where
 
 /-- The entry of an opcode: EthLib's byte and fork, the mnemonic, the rules, and the history. -/
 def entry (op : Op) : Entry :=
-  { (opTimeline op).rules Gas.gasFork with
+  { (opTimeline op).rules (shownFork op.since) with
     code := hex op.toByte, name := mnemonic op, fork := forkName op.since,
     immediates := immediates op,
     immediateLimits := (immediateLimits op).map fun l =>
       (l.values.text (immediates op), hex l.firstInvalid, hex l.lastInvalid),
     inputs := inputs op, outputs := outputs op,
-    gasRange := Gas.gasRange op, history := (opTimeline op).history }
+    gasRange := Gas.rangeAt (shownFork op.since) op, history := (opTimeline op).history }
 
 /-- The entries that the exporter writes, one per opcode. -/
 def entries : List Entry := all.map entry
@@ -228,13 +244,14 @@ def addressHex (a : Nat) : String :=
   let digits := (Nat.toDigits 16 a).map Char.toUpper
   String.ofList (List.replicate (2 - digits.length) '0' ++ digits)
 
-/-- The timeline of the precompile at an address. It reads no address and adds no refund. -/
+/-- The timeline of the precompile at an address. It reads no address and adds no refund and
+uses no state gas. -/
 def precompileTimeline (a : Nat) : Timeline :=
   { name := Precompiles.name a, operands := Precompiles.inputs a, address := fun _ => false,
-    forks := ((Precompiles.since a).map coveredForks).getD [],
+    forks := ((Precompiles.since a).map coveredForks).getD [], current := Gas.gasFork,
     gas := fun fork =>
       (Precompiles.gasCost fork a).map ({ execution := ·, refund := .own (.num 0) }),
-    halts := fun _ => none, behavior := Precompiles.behaviorForks a }
+    halts := fun _ => none, range := fun _ => none, behavior := Precompiles.behaviorForks a }
 
 /-- The entry of the precompile at an address: its address, its EIP name, the fork that adds it,
 its rules, the fields of its call data and output, and its history. -/
@@ -254,10 +271,10 @@ def precompileEntries : List PrecompileEntry := Precompiles.addresses.map precom
 def timelines : List Timeline :=
   all.map opTimeline ++ Precompiles.addresses.map precompileTimeline
 
-/-- The costs that the calculator's module compiles: each one at `gasFork`, named by its opcode's
+/-- The costs that the calculator's module compiles: each one at its current fork, named by its opcode's
 mnemonic or its precompile's name, then those of the other eras. -/
 def gasFormulas : List (String × (Nat → Bool) × Cost) :=
-  timelines.filterMap (fun t => (t.gas Gas.gasFork).map (t.name, t.address, ·)) ++
-    timelines.flatMap Timeline.pastFormulas
+  timelines.filterMap (fun t => (t.gas t.current).map (t.name, t.address, ·)) ++
+    timelines.flatMap Timeline.otherFormulas
 
 end EvmComputer

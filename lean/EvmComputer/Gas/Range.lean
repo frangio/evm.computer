@@ -26,13 +26,13 @@ namespace EvmComputer.Gas
 open EthLib.Base (Fork U256)
 open EthLib.Execution.Evm
 
-variable {fork : Fork}
+variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
 /-! ## Soundness -/
 
 /-- A step of an opcode that has an instruction runs it. -/
-theorem step_of_instruction {op : Op} {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
-    (hrun : instruction (Meter := Nat) fork op = some run) {evm : Evm fork Nat}
+theorem step_of_instruction {op : Op} {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (hrun : instruction (Meter := Meter) fork op = some run) {evm : Evm fork Meter}
     (hpc : evm.pc < evm.code.size) (hop : Op.ofByte fork evm.code[evm.pc] = some op) :
     step fork evm = StepResult.next <$> run evm := by
   simp only [step, stepWith, hpc, dite_true, hop, hrun, id]
@@ -40,16 +40,16 @@ theorem step_of_instruction {op : Op} {run : Evm fork Nat → Except EvmError (E
 /-- Each step that `Charges` charges the formula of a cost `Means` gives, for an opcode with an
 instruction: such a step starts no child and burns nothing. -/
 theorem charges_eq_of_instruction {op : Op} {e : Expr}
-    {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
-    (hrun : instruction (Meter := Nat) fork op = some run) (hm : Means fork op e)
-    {evm : Evm fork Nat} {c : Int} (h : Charges fork op evm c) :
+    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (hrun : instruction (Meter := Meter) fork op = some run) (hm : Means fork op e Meter)
+    {evm : Evm fork Meter} {c : Int} (h : Charges fork op evm c) :
     c = e.eval (envOf (addressOperand op) evm 0) := by
   obtain ⟨hpc, hop, hmod, -, ⟨after, hstep, herr, hc⟩ | ⟨_, _, _, _, _, hstep, -⟩⟩ := h
   · have hb : burned (stepWithCharges fork evm).2 = 0 := by
       simp only [stepWithCharges, stepWith, hpc, dite_true, hop, hrun]; rfl
     have hg := hm.2.1 evm after hpc hop hmod hstep herr
     rw [hb] at hg hc
-    simp only at hg
+    dsimp only at hg
     omega
   · rw [step_of_instruction hrun hpc hop] at hstep
     cases hr : run evm <;> simp [hr, Functor.map, Except.map] at hstep
@@ -57,20 +57,20 @@ theorem charges_eq_of_instruction {op : Op} {e : Expr}
 /-- Each step that `Charges` charges the formula of a cost `Means` gives, with `childgas` 0, when
 the formula adds `childgas` with coefficient 1: a step that starts a child, and a creation that
 burns the gas of its message, charge the formula plus what the child used or burned. -/
-theorem charges_eq_of_linear {op : Op} {e : Expr} (hm : Means fork op e)
-    (hlin : ∀ (evm : Evm fork Nat) (u : Nat),
+theorem charges_eq_of_linear {op : Op} {e : Expr} (hm : Means fork op e Meter)
+    (hlin : ∀ (evm : Evm fork Meter) (u : Nat),
       e.eval (envOf (addressOperand op) evm u) = e.eval (envOf (addressOperand op) evm 0) + u)
-    {evm : Evm fork Nat} {c : Int} (h : Charges fork op evm c) :
+    {evm : Evm fork Meter} {c : Int} (h : Charges fork op evm c) :
     c = e.eval (envOf (addressOperand op) evm 0) := by
   obtain ⟨hpc, hop, hmod, -, ⟨after, hstep, herr, hc⟩ |
     ⟨caller, message, resume, child, after, hstep, hle, hr, hc⟩⟩ := h
   · have hg := hm.2.1 evm after hpc hop hmod hstep herr
+    dsimp only at hg
     have hl := hlin evm (burned (stepWithCharges fork evm).2)
-    simp only at hg
     omega
   · have hg := hm.2.2 evm caller message resume hpc hop hmod hstep child after hle hr
-    have hl := hlin evm (message.gas - child.gas)
-    simp only at hg
+    dsimp only at hg
+    have hl := hlin evm (message.gas - heldOf child)
     omega
 
 /-! ## Witnesses -/
@@ -135,7 +135,7 @@ theorem charges_of_haltsIff_instruction {op : Op} {need cond : Expr}
 
 /-- The least and greatest gas of an opcode whose steps charge `f` of the frame: bounds on `f`
 over the frames that charge, and frames that charge where `f` takes those values. -/
-theorem gasRange_of_sound {op : Op} {f : Evm fork Nat → Int} {lo : Nat} {hi : Option Nat}
+theorem gasRange_of_sound {op : Op} {f : Evm fork Meter → Int} {lo : Nat} {hi : Option Nat}
     (sound : ∀ evm c, Charges fork op evm c → c = f evm)
     (lower : ∀ evm c, Charges fork op evm c → (lo : Int) ≤ f evm)
     (wlo : ∃ evm, (∃ c, Charges fork op evm c) ∧ f evm = lo)
@@ -143,8 +143,8 @@ theorem gasRange_of_sound {op : Op} {f : Evm fork Nat → Int} {lo : Nat} {hi : 
       | some hi => (∀ evm c, Charges fork op evm c → f evm ≤ hi) ∧
           ∃ evm, (∃ c, Charges fork op evm c) ∧ f evm = hi
       | none => ∃ evm, (∃ c, Charges fork op evm c) ∧ 2 ^ 64 ≤ f evm) :
-    GasRange fork op lo hi := by
-  have wit : ∀ {evm : Evm fork Nat} {v : Int}, (∃ c, Charges fork op evm c) → f evm = v →
+    GasRange fork op lo hi Meter := by
+  have wit : ∀ {evm : Evm fork Meter} {v : Int}, (∃ c, Charges fork op evm c) → f evm = v →
       Charges fork op evm v := fun ⟨c, hc⟩ hv => by
     rw [← hv, ← sound _ _ hc]; exact hc
   refine ⟨fun evm c hc => sound evm c hc ▸ lower evm c hc, ?_, ?_⟩

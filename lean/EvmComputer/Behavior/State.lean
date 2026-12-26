@@ -20,6 +20,7 @@ open EthLib.Execution.State
 open Gas (Early not_glamsterdam)
 
 variable {f g : Fork} {ρ : Prop}
+variable {M N : Type} [GasMeter M] [GasMeter N] [LawfulGasMeter M] [LawfulGasMeter N]
 
 /-! ## Changes of an account -/
 
@@ -132,13 +133,14 @@ theorem modifyState_agree (hfg : f ≤ g) {s t : TransactionState} (h : StateAgr
 
 /-! ## SSTORE -/
 
-/-- SSTORE behaves the same at two forks, and adds the same refund when their rules give one. -/
-theorem sstoreStep_agree [Early f] [Early g]
-    (refund : ρ → ∀ o c n, sstoreRefund f o c n = sstoreRefund g o c n) :
-    InstructionAgree ρ (sstoreStep (fork := f) (Meter := Nat)) (sstoreStep (fork := g)) := by
-  intro a b h
+/-- SSTORE does the same at two forks, and adds the same refund when their rules give one, unless the
+second is from Glamsterdam and the frame is static. -/
+theorem sstoreStep_agree [Early f]
+    (refund : ρ → ∀ o c n, sstoreRefund f o c n = sstoreRefund g o c n) {a : Evm f M} {b : Evm g N}
+    (h : FrameAgree Eq ρ a b) (free : ¬(g ≥ .glamsterdam ∧ b.message.isStatic = true)) :
+    EndsAgree RanOut RanOut (NextAgree ρ) (sstoreStep a) (sstoreStep b) := by
   unfold sstoreStep
-  simp only [not_glamsterdam, false_and, ↓reduceIte, pure_bind]
+  simp only [not_glamsterdam, false_and, free, ↓reduceIte, pure_bind]
   refine .thenAgree (popWord_agree h) ?_
   rintro ⟨x, a1⟩ ⟨_, b1⟩ ⟨rfl, h1⟩
   refine .thenAgree (popWord_agree h1) ?_
@@ -166,6 +168,87 @@ theorem sstoreStep_agree [Early f] [Early g]
     state := rfl
     substate := { h5.substate with
       refundCounter := fun r => by simp only [h5.substate.refundCounter r, refund r] } })))))
+
+private theorem ok_bind {α β : Type} (x : α) (k : α → Except EvmError β) :
+    (Except.ok x >>= k) = k x := rfl
+
+theorem popWord_error {fork : Fork} {evm : Evm fork M} {e : EvmError} (h : popWord evm = .error e) :
+    e = .stackUnderflow := by
+  unfold popWord Stack.pop at h
+  split at h <;> cases h
+  rfl
+
+/-- In a static frame, SSTORE halts with an error at every fork. -/
+theorem sstoreStep_static {fork : Fork} {evm : Evm fork M} (static : evm.message.isStatic = true) :
+    Gas.Halts (StepResult.next <$> sstoreStep evm) := by
+  have fail : ∀ {e : EvmError}, e.aborts = false →
+      Gas.Halts (StepResult.next (fork := fork) (Meter := M) <$> .error e) :=
+    fun h => .inl ⟨_, rfl, h⟩
+  unfold sstoreStep
+  split
+  · exact fail rfl
+  simp only [pure_bind]
+  cases h1 : popWord evm with
+  | error e => cases popWord_error h1; exact fail rfl
+  | ok p =>
+    obtain ⟨x, e1⟩ := p
+    have m1 : e1.message = evm.message := by
+      obtain ⟨_, _, h⟩ := EthLib.Base.bind_ok_iff.mp h1
+      cases h; rfl
+    simp only [ok_bind]
+    cases h2 : popWord e1 with
+    | error e => cases popWord_error h2; exact fail rfl
+    | ok p =>
+      obtain ⟨y, e2⟩ := p
+      have m2 : e2.message = e1.message := by
+        obtain ⟨_, _, h⟩ := EthLib.Base.bind_ok_iff.mp h2
+        cases h; rfl
+      simp only [ok_bind]
+      split
+      · exact fail rfl
+      -- The price, the state gas and the static check each fail with an error that halts.
+      generalize he : recordStorageRead (accessStorageKey e2 e2.message.currentTarget
+        x.toBeBytes).2 e2.message.currentTarget x.toBeBytes = e3
+      have m3 : e3.message = e2.message := by
+        subst he; unfold accessStorageKey recordStorageRead; split <;> rfl
+      have keep : ∀ {e : EvmError}, e.aborts = false → e ≠ .revert →
+          Gas.Halts (StepResult.next <$> keepReads e3 id (.error e)) := fun h hr => by
+        simp only [keepReads, h, Bool.false_eq_true, ↓reduceIte]
+        exact .inr ⟨_, _, rfl, rfl, hr⟩
+      cases h4 : chargeGas (refillStateGas e3 (sstoreStateRefill fork
+          (e2.state.getStorageOriginal e2.message.currentTarget x.toBeBytes)
+          (e2.state.getStorage e2.message.currentTarget x.toBeBytes) y))
+          (sstoreCost fork (e2.state.getStorageOriginal e2.message.currentTarget x.toBeBytes)
+          (e2.state.getStorage e2.message.currentTarget x.toBeBytes) y
+          (accessStorageKey e2 e2.message.currentTarget x.toBeBytes).1) with
+      | error e =>
+        obtain rfl : e = .outOfGas := by
+          unfold chargeGas at h4
+          cases hc : GasMeter.charge (refillStateGas e3 _).gas _ with
+          | error e' => rw [hc] at h4; cases h4; exact LawfulGasMeter.charge_error hc
+          | ok => rw [hc] at h4; cases h4
+        exact keep rfl (by decide)
+      | ok e4 =>
+        have m4 : e4.message = e3.message := by
+          obtain ⟨_, _, h⟩ := EthLib.Base.bind_ok_iff.mp h4
+          cases h; rfl
+        simp only [ok_bind]
+        cases h5 : chargeStateGas e4 (sstoreStateGas fork
+            (e2.state.getStorageOriginal e2.message.currentTarget x.toBeBytes)
+            (e2.state.getStorage e2.message.currentTarget x.toBeBytes) y) with
+        | error e =>
+          obtain rfl : e = .outOfGas := by
+            unfold chargeStateGas at h5
+            cases hc : GasMeter.chargeState e4.gas _ with
+            | error e' => rw [hc] at h5; cases h5; exact LawfulGasMeter.chargeState_error hc
+            | ok => rw [hc] at h5; cases h5
+          exact keep rfl (by decide)
+        | ok e5 =>
+          have m5 : e5.message = e4.message := by
+            obtain ⟨_, _, h⟩ := EthLib.Base.bind_ok_iff.mp h5
+            cases h; rfl
+          simp only [ok_bind, m5, m4, m3, m2, m1, static, ↓reduceIte]
+          exact keep rfl (by decide)
 
 /-! ## SELFDESTRUCT -/
 
@@ -235,7 +318,7 @@ theorem finishSelfdestruct_agree [Early f] [Early g] (hfg : f ≤ g)
 when their rules give one. -/
 theorem selfdestructStep_agree [Early f] [Early g] (hfg : f ≤ g)
     (dencun : .dencun ≤ f ↔ .dencun ≤ g) (refund : ρ → selfdestructRefund f = selfdestructRefund g) :
-    InstructionAgree ρ (selfdestructStep f) (selfdestructStep g) := by
+    InstructionAgree ρ (selfdestructStep (Meter := Nat) f) (selfdestructStep (Meter := Nat) g) := by
   intro a b h
   unfold selfdestructStep
   simp only [not_glamsterdam, false_and, ↓reduceIte, pure_bind, checkGas_early]
@@ -254,10 +337,16 @@ theorem selfdestructStep_agree [Early f] [Early g] (hfg : f ≤ g)
 
 /-! ## The opcodes -/
 
-theorem sameStep_sstore [Early f] [Early g] (hfg : f ≤ g)
+theorem sameStep_sstore [Early f] (hfg : f ≤ g)
     (refund : ρ → ∀ o c n, sstoreRefund f o c n = sstoreRefund g o c n) :
-    SameStep ρ f g .sstore :=
-  sameStep_of_instruction hfg rfl rfl (sstoreStep_agree refund)
+    SameStep ρ f g .sstore M N := by
+  intro a b hpc hop agree
+  obtain ⟨hpc', hop'⟩ := ofByte_agree hfg agree hpc hop
+  rw [step_instruction hpc hop rfl, step_instruction hpc' hop' rfl]
+  by_cases free : g ≥ .glamsterdam ∧ b.message.isStatic = true
+  · exact .inr (.inr (.inl ⟨sstoreStep_static (agree.message.isStatic ▸ free.2),
+      sstoreStep_static free.2⟩))
+  · exact (steps_of_ends (sstoreStep_agree refund agree free)).imp_right (·.imp_right .inr)
 
 theorem sameStep_selfdestruct [Early f] [Early g] (hfg : f ≤ g)
     (dencun : .dencun ≤ f ↔ .dencun ≤ g) (refund : ρ → selfdestructRefund f = selfdestructRefund g) :
@@ -265,7 +354,7 @@ theorem sameStep_selfdestruct [Early f] [Early g] (hfg : f ≤ g)
   sameStep_of_instruction hfg rfl rfl (selfdestructStep_agree hfg dencun refund)
 
 theorem sameStep_prevrandao (hfg : f ≤ g) (paris : .paris ≤ f ↔ .paris ≤ g) :
-    SameStep ρ f g .prevrandao := by
+    SameStep ρ f g .prevrandao M N := by
   by_cases hf : .paris ≤ f
   · have hg := paris.mp hf
     refine sameStep_of_instruction hfg

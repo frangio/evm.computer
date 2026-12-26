@@ -52,7 +52,10 @@ theorem ite_num_le {env : Env} {a b : Nat} {c : Expr} (h : b ≤ a) :
     (Expr.ite (.num b) c).eval env ≤ (Expr.ite (.num a) c).eval env := by
   simp only [Expr.eval]; split <;> omega
 
-private def termNoUsed : Term → Bool
+variable {fork : Fork} {Meter : Type} [GasMeter Meter]
+
+/-- A term does not read `childgas`. -/
+def termNoUsed : Term → Bool
   | .used => false
   | .app _ a => termNoUsed a
   | .app2 _ a b => termNoUsed a && termNoUsed b
@@ -60,7 +63,8 @@ private def termNoUsed : Term → Bool
 
 mutual
 
-private def exprNoUsed : Expr → Bool
+/-- An expression does not read `childgas`. -/
+def exprNoUsed : Expr → Bool
   | .num _ => true
   | .term t => termNoUsed t
   | .add a b | .sub a b | .mul a b | .divFloor a b | .divCeil a b | .max a b | .ite a b
@@ -68,16 +72,18 @@ private def exprNoUsed : Expr → Bool
   | .log256 a | .log2 a | .not a => exprNoUsed a
   | .mem rs => rangesNoUsed rs
 
-private def rangesNoUsed : List (Expr × Expr) → Bool
+/-- Ranges of memory do not read `childgas`. -/
+def rangesNoUsed : List (Expr × Expr) → Bool
   | [] => true
   | (o, s) :: rest => exprNoUsed o && exprNoUsed s && rangesNoUsed rest
 
 end
 
-private theorem term_value_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : Nat) :
+theorem term_value_noUsed (addr : Nat → Bool) (evm : Evm fork Meter) (u : Nat) :
     ∀ t, termNoUsed t = true → Term.value addr evm u t = Term.value addr evm 0 t
   | .used, h => by cases h
-  | .operand _, _ | .this, _ | .msize, _ | .static, _ | .gasleft, _ | .returndatasize, _ => rfl
+  | .operand _, _ | .this, _ | .msize, _ | .static, _ | .gasleft, _ | .reservoir, _
+  | .depth, _ | .returndatasize, _ | .created, _ => rfl
   | .app f a, h => by
     simp only [Term.value, term_value_noUsed addr evm u a h]
   | .app2 f a b, h => by
@@ -86,7 +92,7 @@ private theorem term_value_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) 
 
 mutual
 
-private theorem eval_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : Nat) :
+theorem eval_noUsed (addr : Nat → Bool) (evm : Evm fork Meter) (u : Nat) :
     ∀ e, exprNoUsed e = true → e.eval (envOf addr evm u) = e.eval (envOf addr evm 0)
   | .num _, _ => rfl
   | .term t, h => congrArg Int.ofNat (term_value_noUsed addr evm u t h)
@@ -104,7 +110,7 @@ private theorem eval_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : N
     rw [hmw]
     rfl
 
-private theorem memWords_noUsed (addr : Nat → Bool) (evm : Evm .fusaka Nat) (u : Nat) :
+theorem memWords_noUsed (addr : Nat → Bool) (evm : Evm fork Meter) (u : Nat) :
     ∀ rs, rangesNoUsed rs = true → ∀ w,
       Expr.memWords (envOf addr evm u) w rs = Expr.memWords (envOf addr evm 0) w rs
   | [], _, _ => rfl
@@ -138,7 +144,7 @@ theorem createExpr_linear (create2 : Bool) (evm : Evm .fusaka Nat) (u : Nat) :
   simp only [envOf, Term.value]
   omega
 
-theorem callMem_nonneg (kind : CallKind) {evm : Evm .fusaka Nat} (aligned : evm.memory.size % 32 = 0)
+theorem callMem_nonneg (kind : CallKind) {evm : Evm fork Meter} (aligned : evm.memory.size % 32 = 0)
     (u : Nat) : 0 ≤ (Expr.mem (callRanges kind)).eval (envOf callAddr evm u) := by
   have hF : List.Forall₂ (fun r r' => r.1.eval (envOf callAddr evm u) = r'.1.toNat ∧
       r.2.eval (envOf callAddr evm u) = r'.2.toNat) (callRanges kind)
@@ -151,7 +157,7 @@ theorem callMem_nonneg (kind : CallKind) {evm : Evm .fusaka Nat} (aligned : evm.
   rw [mem_eval _ hF aligned]
   omega
 
-theorem createMem_nonneg {evm : Evm .fusaka Nat} (aligned : evm.memory.size % 32 = 0) (u : Nat) :
+theorem createMem_nonneg {evm : Evm fork Meter} (aligned : evm.memory.size % 32 = 0) (u : Nat) :
     0 ≤ (Expr.mem [(opd 1, opd 2)]).eval (envOf noAddr evm u) := by
   have hF : List.Forall₂ (fun r r' => r.1.eval (envOf noAddr evm u) = r'.1.toNat ∧
       r.2.eval (envOf noAddr evm u) = r'.2.toNat) [(opd 1, opd 2)]

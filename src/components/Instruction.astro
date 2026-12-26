@@ -1,11 +1,14 @@
 ---
 import { isUpcoming, pathOf } from '../catalog.js'
-import Calculator from './Calculator.astro'
+import Rules from './Rules.astro'
 import styles from './Instruction.module.css'
 import Upcoming from './Upcoming.astro'
 
 const { op, row, family, open } = Astro.props
-const { stack, gasRange, refund, halts, immediates = [], immediateLimits } = op
+const { stack, immediates = [], immediateLimits } = op
+// The era that Glamsterdam starts, when it changes an instruction that an earlier fork added.
+const last = op.history.at(-1)
+const next = isUpcoming(last) && !isUpcoming(op) ? last : null
 const stackRows = [
   { label: 'pops', words: stack?.before ?? [] },
   { label: 'pushes', words: stack?.after ?? [] },
@@ -22,7 +25,7 @@ const forkTitle = (fork) => fork.replace(/([a-z])([A-Z])/g, '$1 $2')
 // What a fork changed, in words, such as "gas and behavior changes".
 const changesTitle = (changes) => {
   if (changes[0] === 'introduced') return 'added'
-  const nouns = changes.map((change) => (change === 'halts' ? 'halt' : change))
+  const nouns = changes.map((change) => ({ halts: 'halt', state: 'state gas' })[change] ?? change)
   return `${new Intl.ListFormat('en-GB').format(nouns)} change${nouns.length > 1 ? 's' : ''}`
 }
 ---
@@ -108,44 +111,7 @@ const changesTitle = (changes) => {
         <dd class={styles.none}>{stack ? 'No stack effect' : 'Depends on the immediate byte'}</dd>
       </div>
     )}
-    <div>
-      <dt>gas cost</dt>
-      <dd>{op.gas}</dd>
-    </div>
-    {gasRange && String(gasRange.max) !== op.gas && (
-      <div>
-        <dt>gas range</dt>
-        <dd>
-          {gasRange.min === gasRange.max ? gasRange.min : `${gasRange.min} – ${gasRange.max ?? 'unbounded'}`}
-        </dd>
-      </div>
-    )}
-    {refund && refund !== '0' && (
-      <div>
-        <dt>refund</dt>
-        <dd>{refund}</dd>
-      </div>
-    )}
-    {halts && halts.when !== '0' && (
-      <div>
-        <dt>halts when</dt>
-        <dd>{halts.when}</dd>
-      </div>
-    )}
-    <div>
-      <dt>calculate</dt>
-      {op.calculator ? (
-        <dd>
-          <Calculator
-            name={op.name}
-            inputs={op.calculator.inputs}
-            refund={refund !== '0' && refund !== 'childrefund'}
-          />
-        </dd>
-      ) : (
-        <dd class={styles.none}>Not available until the gas formula is known</dd>
-      )}
-    </div>
+    <Rules rules={op} function={op.name} />
     <div>
       <dt>history</dt>
       <dd>
@@ -159,4 +125,12 @@ const changesTitle = (changes) => {
       </dd>
     </div>
   </dl>
+  {next && (
+    <section class={styles.next}>
+      <h3>from Glamsterdam</h3>
+      <dl class={styles.facts}>
+        <Rules rules={next} function={next.calculator.function} />
+      </dl>
+    </section>
+  )}
 </article>

@@ -2,11 +2,12 @@
 import surface from '../styles/surface.module.css'
 import styles from './Calculator.module.css'
 
-// `refund` says whether the step adds a refund of its own, which the output then shows.
-const { name, inputs, refund } = Astro.props
+// `refund` says whether the step adds a refund of its own, which the output then shows. So does `state`
+// for state gas: `own`, or `child` when the step uses it only if its child succeeds.
+const { name, inputs, refund, state } = Astro.props
 ---
 
-<form class={styles.calculator} data-function={name} data-refund={refund ? '' : undefined}>
+<form class={styles.calculator} data-function={name} data-refund={refund ? '' : undefined} data-state={state}>
   {inputs.map(({ name, fact }) =>
     fact ? (
       <label class={styles.fact}>

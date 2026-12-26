@@ -31,8 +31,8 @@ def addressOperand : Op → Nat → Bool
 the EVM. BPO1 to BPO5 change only blob parameters. -/
 def gasFork : Fork := .fusaka
 
-/-- The fork has the opcode, and meters gas with one number: Glamsterdam adds state gas, which
-these formulas do not cover. -/
+/-- The fork has the opcode, and meters gas with one number: Glamsterdam adds state gas, and
+`Amsterdam.gasCost` gives its formulas. -/
 def Priced (fork : Fork) (op : Op) : Prop := op.since ≤ fork ∧ fork < .glamsterdam
 
 instance (fork : Fork) (op : Op) : Decidable (Priced fork op) :=

@@ -20,20 +20,21 @@ open EthLib.Execution.State
 open Gas (Early not_glamsterdam)
 
 variable {f g : Fork} {ρ : Prop} {σ : TransactionState → TransactionState → Prop}
-variable {a : Evm f Nat} {b : Evm g Nat}
+variable {M N : Type} [GasMeter M] [GasMeter N] [LawfulGasMeter M] [LawfulGasMeter N]
+variable {a : Evm f M} {b : Evm g N}
 
 /-- `EndsAgree.bind` for the steps of calls and creations. -/
 theorem EndsAgree.thenStep {γ δ : Type} {S : γ → δ → Prop}
-    {R : StepResult f Nat → StepResult g Nat → Prop}
-    {x : Except EvmError γ} {y : Except EvmError δ} {k : γ → Except EvmError (StepResult f Nat)}
-    {l : δ → Except EvmError (StepResult g Nat)} (h : ResultAgree S x y)
+    {R : StepResult f M → StepResult g N → Prop}
+    {x : Except EvmError γ} {y : Except EvmError δ} {k : γ → Except EvmError (StepResult f M)}
+    {l : δ → Except EvmError (StepResult g N)} (h : ResultAgree S x y)
     (next : ∀ a b, S a b → EndsAgree OutOfGas OutOfGas R (k a) (l b)) :
     EndsAgree OutOfGas OutOfGas R (x >>= k) (y >>= l) :=
   .bind (p := OutOfGas) (q := OutOfGas) rfl rfl h next
 
 /-- `EndsAgree.keepReads` for the steps of calls and creations. -/
-theorem EndsAgree.keepStep (h : FrameAgree Eq ρ a b) {x : Except EvmError (StepResult f Nat)}
-    {y : Except EvmError (StepResult g Nat)}
+theorem EndsAgree.keepStep (h : FrameAgree Eq ρ a b) {x : Except EvmError (StepResult f M)}
+    {y : Except EvmError (StepResult g N)}
     (k : EndsAgree OutOfGas OutOfGas (StepAgree ρ) x y) :
     EndsAgree OutOfGas OutOfGas (StepAgree ρ) (EthLib.Execution.Evm.keepReads a .next x)
       (EthLib.Execution.Evm.keepReads b .next y) :=
@@ -41,7 +42,7 @@ theorem EndsAgree.keepStep (h : FrameAgree Eq ρ a b) {x : Except EvmError (Step
     (fun e => (exceptionalHalt_agree h e).weaken.next) k
 
 /-- A next frame that agrees is a step that agrees. -/
-theorem next_agree {x : Except EvmError (Evm f Nat)} {y : Except EvmError (Evm g Nat)}
+theorem next_agree {x : Except EvmError (Evm f M)} {y : Except EvmError (Evm g N)}
     (h : ResultAgree (FrameAgree (StateAgree f g) ρ) x y) :
     ResultAgree (StepAgree ρ) (StepResult.next <$> x) (StepResult.next <$> y) := by
   rcases h with rfl | rfl | ⟨e, rfl, rfl⟩ | ⟨a, b, rfl, rfl, h⟩
@@ -52,21 +53,21 @@ theorem next_agree {x : Except EvmError (Evm f Nat)} {y : Except EvmError (Evm g
 
 /-! ## The end of a child -/
 
-theorem touchedOnSuccess_agree (h : FrameAgree σ ρ a b) {c : Evm f Nat} {d : Evm g Nat}
+theorem touchedOnSuccess_agree (h : FrameAgree σ ρ a b) {c : Evm f M} {d : Evm g N}
     (hc : FrameAgree Eq ρ c d) (hf : TracksTouched f) (hg : TracksTouched g) :
     touchedOnSuccess f a c = touchedOnSuccess g b d := by
   simp only [touchedOnSuccess, ge_iff_le, hf.1, hf.2, hg.1, hg.2, and_self, ↓reduceIte,
     h.substate.touchedAccounts hf hg, hc.substate.touchedAccounts hf hg, hc.state,
     hc.message.currentTarget]
 
-theorem touchedOnError_agree (h : FrameAgree σ ρ a b) {c : Evm f Nat} {d : Evm g Nat}
+theorem touchedOnError_agree (h : FrameAgree σ ρ a b) {c : Evm f M} {d : Evm g N}
     (hc : FrameAgree Eq ρ c d) (hf : TracksTouched f) (hg : TracksTouched g) :
     touchedOnError f a c = touchedOnError g b d := by
   simp only [touchedOnError, ge_iff_le, hf.1, hf.2, hg.1, hg.2, true_and,
     h.substate.touchedAccounts hf hg, hc.substate.touchedAccounts hf hg, hc.state,
     hc.message.currentTarget]
 
-theorem incorporateChild_agree (h : FrameAgree σ ρ a b) {c : Evm f Nat} {d : Evm g Nat}
+theorem incorporateChild_agree (h : FrameAgree σ ρ a b) {c : Evm f M} {d : Evm g N}
     (hc : FrameAgree Eq ρ c d) :
     FrameAgree Eq ρ (incorporateChild f a c) (incorporateChild g b d) := by
   have s := h.substate
@@ -89,7 +90,7 @@ theorem incorporateChild_agree (h : FrameAgree σ ρ a b) {c : Evm f Nat} {d : E
       substate := { s with touchedAccounts := touchedOnError_agree h hc } }
 
 theorem resumeCall_agree (h : FrameAgree σ ρ a b) (m n : Nat) (start size : U256)
-    {c : Evm f Nat} {d : Evm g Nat} (hc : FrameAgree Eq ρ c d) :
+    {c : Evm f M} {d : Evm g N} (hc : FrameAgree Eq ρ c d) :
     ResultAgree (FrameAgree Eq ρ) (resumeCall f a m start size c)
       (resumeCall g b n start size d) := by
   unfold resumeCall
@@ -106,7 +107,7 @@ theorem resumeCall_agree (h : FrameAgree σ ρ a b) (m n : Nat) (start size : U2
     fun _ _ h3 => .ok (advance_agree (by exact { h3 with memory := by simp only [h3.memory] }))
 
 theorem resumeCreate_agree (h : FrameAgree σ ρ a b) (m n : Nat) (x : Address)
-    {c : Evm f Nat} {d : Evm g Nat} (hc : FrameAgree Eq ρ c d) :
+    {c : Evm f M} {d : Evm g N} (hc : FrameAgree Eq ρ c d) :
     ResultAgree (FrameAgree Eq ρ) (resumeCreate f a m x c) (resumeCreate g b n x d) := by
   unfold resumeCreate
   rw [hc.error, hc.output]
@@ -155,28 +156,32 @@ theorem popCallOperands_agree (kind : CallKind) (h : FrameAgree σ ρ a b) :
 def CalleeAgree (c d : Callee) : Prop :=
   c.codeAddress = d.codeAddress ∧ c.code = d.code ∧ c.delegated = d.delegated
 
-theorem accessDelegation_agree [Early f] [Early g] (pectra : .pectra ≤ f ↔ .pectra ≤ g)
+theorem accessDelegation_agree (pectra : .pectra ≤ f ↔ .pectra ≤ g)
     (h : FrameAgree Eq ρ a b) (x : Address) (m n : Nat) :
     ResultAgree (fun p q => CalleeAgree p.1 q.1 ∧ FrameAgree Eq ρ p.2 q.2)
       (accessDelegation a x m) (accessDelegation b x n) := by
   unfold accessDelegation bindDelegation
   refine ResultAgree.bind (S := _) (R := Eq) (.of_eq (by rw [h.state])) ?_
   rintro code _ rfl
-  simp only [ge_iff_le, pectra, checkGas_early]
+  simp only [ge_iff_le, pectra]
   split
   · rename_i delegate _
     have h1 := recordAccountRead_agree (accessAddress_agree h delegate) delegate
-    refine ResultAgree.bind (R := fun _ _ => True) (.ok trivial) fun _ _ _ => ?_
+    refine ResultAgree.bind (checkGas_agree _ _ _ _) fun _ _ _ => ?_
     refine ResultAgree.bind (R := Eq) (.of_eq (by rw [h1.state])) ?_
     rintro code _ rfl
     exact .ok ⟨⟨rfl, rfl, rfl⟩, h1⟩
   · exact .ok ⟨⟨rfl, rfl, rfl⟩, h⟩
 
-theorem payCall_agree [Early f] [Early g] (h : FrameAgree Eq ρ a b) (kind : CallKind)
+/-- At a fork before Glamsterdam, and for every call but CALL, a call has the same rules. -/
+abbrev OldCall (fork : Fork) (kind : CallKind) : Prop := ¬(fork ≥ .glamsterdam ∧ kind = .call)
+
+theorem payCall_agree {kind : CallKind} (hf : OldCall f kind) (hg : OldCall g kind)
+    (h : FrameAgree Eq ρ a b)
     (call : CallOperands) (m m' x x' n n' : Nat) :
     ResultAgree (fun p q => FrameAgree Eq ρ p.2 q.2) (payCall kind call m x n a)
       (payCall kind call m' x' n' b) := by
-  simp only [payCall_eq, not_glamsterdam, false_and, ↓reduceIte]
+  simp only [payCall_eq, hf, hg, ↓reduceIte]
   exact (chargeGas_agree h _ _).bind fun _ _ h => .ok h
 
 theorem callMessage_agree (h : FrameAgree Eq ρ a b) (kind : CallKind) (call : CallOperands)
@@ -221,18 +226,19 @@ theorem finishCall_agree (h : FrameAgree Eq ρ a b) (kind : CallKind) (call : Ca
   · exact .ok ⟨h1.weaken, callMessage_agree h1 kind call hc _ _ _ _,
       fun _ _ hc => resumeCall_agree h1 _ _ _ _ hc⟩
 
-theorem callStep_agree [Early f] [Early g] (pectra : .pectra ≤ f ↔ .pectra ≤ g) (kind : CallKind)
+theorem callStep_agree (pectra : .pectra ≤ f ↔ .pectra ≤ g) {kind : CallKind} (hf : OldCall f kind)
+    (hg : OldCall g kind)
     (h : FrameAgree Eq ρ a b) :
     EndsAgree OutOfGas OutOfGas (StepAgree ρ) (callStep kind a) (callStep kind b) := by
-  simp only [callStep_eq, not_glamsterdam, false_and, ↓reduceIte, pure_bind, checkGas_early]
+  simp only [callStep_eq, ← and_assoc, hf, hg, false_and, ↓reduceIte, pure_bind]
   refine .thenStep (popCallOperands_agree kind h) ?_
   rintro ⟨call, a1⟩ ⟨_, b1⟩ ⟨rfl, h1⟩
   dsimp only
-  refine .thenStep (S := fun _ _ => True) (.ok trivial) fun _ _ _ => ?_
+  refine .thenStep (checkGas_agree _ _ _ _) fun _ _ _ => ?_
   have h2 := recordAccountRead_agree (accessAddress_agree h1 call.address) call.address
   refine .keepStep h2 (.thenStep (accessDelegation_agree pectra h2 _ _ _) ?_)
   rintro ⟨c, a3⟩ ⟨d, b3⟩ ⟨hc, h3⟩
-  refine .keepStep h3 (.thenStep (payCall_agree h3 _ _ _ _ _ _ _ _) ?_)
+  refine .keepStep h3 (.thenStep (payCall_agree hf hg h3 _ _ _ _ _ _ _) ?_)
   rintro ⟨m, a4⟩ ⟨n, b4⟩ h4
   rw [h1.memory]
   exact .of_result (finishCall_agree h4 kind call hc _ _ _ _ _)
@@ -313,16 +319,16 @@ theorem createStep_agree [Early f] [Early g] (hfg : f ≤ g) (kind : CreateKind)
 
 /-- An opcode that sends a message has steps that agree when its message instructions do. -/
 theorem sameStep_of_message {op : Op} (hfg : f ≤ g)
-    (hf : ∀ fork, instruction (Meter := Nat) fork op = none)
-    {r : Evm f Nat → Except EvmError (StepResult f Nat)}
-    {r' : Evm g Nat → Except EvmError (StepResult g Nat)}
+    (hf : instruction (Meter := M) f op = none) (hg : instruction (Meter := N) g op = none)
+    {r : Evm f M → Except EvmError (StepResult f M)}
+    {r' : Evm g N → Except EvmError (StepResult g N)}
     (hr : messageInstruction f op = some r) (hr' : messageInstruction g op = some r')
     (h : ∀ a b, FrameAgree Eq ρ a b → EndsAgree OutOfGas OutOfGas (StepAgree ρ) (r a) (r' b)) :
-    SameStep ρ f g op := by
+    SameStep ρ f g op M N := by
   intro a b hpc hop agree
   obtain ⟨hpc', hop'⟩ := ofByte_agree hfg agree hpc hop
-  simp only [step, stepWith, hpc, hpc', dite_true, hop, hop', hf, hr, hr']
-  exact h a b agree
+  simp only [step, stepWith, hpc, hpc', dite_true, hop, hop', hf, hg, hr, hr']
+  exact (h a b agree).imp_right (·.imp_right .inr)
 
 /-- The kind of a call opcode. -/
 def callKind : Op → Option CallKind
@@ -334,8 +340,8 @@ def callKind : Op → Option CallKind
 
 theorem callInstruction_of_kind {fork : Fork} {op : Op} {kind : CallKind}
     (hk : callKind op = some kind) (since : op.since ≤ fork) :
-    instruction (Meter := Nat) fork op = none ∧
-      messageInstruction (Meter := Nat) fork op = some (callStep kind) := by
+    instruction (Meter := M) fork op = none ∧
+      messageInstruction (Meter := M) fork op = some (callStep kind) := by
   cases op <;> simp only [callKind, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
     refine ⟨rfl, ?_⟩ <;> first
     | rfl
@@ -343,24 +349,22 @@ theorem callInstruction_of_kind {fork : Fork} {op : Op} {kind : CallKind}
        simp only [messageInstruction, callInstruction, callInstructionFor, since, ↓reduceIte]
        rfl)
 
-theorem sameStep_call [Early f] [Early g] {op : Op} {kind : CallKind}
-    (hk : callKind op = some kind) (since : op.since ≤ f) (hfg : f ≤ g)
-    (pectra : .pectra ≤ f ↔ .pectra ≤ g) : SameStep ρ f g op :=
-  sameStep_of_message hfg
-    (fun fork => by
-      cases op <;> simp only [callKind, reduceCtorEq] at hk <;> rfl)
-    (callInstruction_of_kind hk since).2
-    (callInstruction_of_kind hk (Nat.le_trans since hfg)).2
-    fun _ _ h => callStep_agree pectra kind h
+theorem sameStep_call {op : Op} {kind : CallKind}
+    (hk : callKind op = some kind) (hf : OldCall f kind) (hg : OldCall g kind)
+    (since : op.since ≤ f) (hfg : f ≤ g)
+    (pectra : .pectra ≤ f ↔ .pectra ≤ g) : SameStep ρ f g op M N :=
+  have hf' := callInstruction_of_kind hk since
+  have hg' := callInstruction_of_kind hk (Nat.le_trans since hfg)
+  sameStep_of_message hfg hf'.1 hg'.1 hf'.2 hg'.2 fun _ _ h => callStep_agree pectra hf hg h
 
-theorem sameStep_create [Early f] [Early g] (hfg : f ≤ g) : SameStep ρ f g .create :=
-  sameStep_of_message hfg (fun _ => rfl) rfl rfl fun _ _ h => createStep_agree hfg .create h
+theorem sameStep_create [Early f] [Early g] (hfg : f ≤ g) : SameStep ρ f g .create M N :=
+  sameStep_of_message hfg rfl rfl rfl rfl fun _ _ h => createStep_agree hfg .create h
 
 theorem sameStep_create2 [Early f] [Early g] (since : Op.create2.since ≤ f) (hfg : f ≤ g) :
-    SameStep ρ f g .create2 := by
+    SameStep ρ f g .create2 M N := by
   have since' : Op.create2.since ≤ g := Nat.le_trans since hfg
   simp only [Op.since] at since since'
-  refine sameStep_of_message hfg (fun _ => rfl) (r := createStep .create2)
+  refine sameStep_of_message hfg rfl rfl (r := createStep .create2)
     (r' := createStep .create2) ?_ ?_ fun _ _ h => createStep_agree hfg .create2 h
   · simp only [messageInstruction, createInstruction, since, ↓reduceIte]; rfl
   · simp only [messageInstruction, createInstruction, since', ↓reduceIte]; rfl

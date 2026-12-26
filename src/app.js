@@ -259,8 +259,8 @@ document.onkeydown = (event) => {
 
 // The gas calculator runs the WebAssembly that `lean/` compiles from each cost and proves equal to
 // it. Each function takes its inputs as 64-bit integers, in the order of the form's fields, with 1
-// or 0 for a fact, and returns the execution gas and the refund, which can be negative. It traps
-// when any other value leaves [0, 2⁶³), which the form shows.
+// or 0 for a fact, and returns the execution gas, the refund and the state gas. The last two can be
+// negative. It traps when any other value leaves [0, 2⁶³), which the form shows.
 const LIMIT = 2n ** 63n
 const wasm = document.getElementById('gas-wasm')
 if (wasm) {
@@ -286,8 +286,11 @@ if (wasm) {
           args.push(value)
         }
         try {
-          const [gas, refund] = run(...args)
-          output.textContent = 'refund' in form.dataset ? `${gas} gas, ${refund} refund`.replace('-', '−') : `${gas} gas`
+          const [gas, refund, state] = run(...args)
+          const parts = [`${gas} gas`]
+          if ('refund' in form.dataset) parts.push(`${refund} refund`)
+          if ('state' in form.dataset) parts.push(`${state} state gas${form.dataset.state === 'child' ? ' if the child succeeds' : ''}`)
+          output.textContent = parts.join(', ').replaceAll('-', '−')
         } catch {
           output.textContent = 'Too large to compute'
         }

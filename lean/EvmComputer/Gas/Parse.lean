@@ -13,7 +13,8 @@ The proof goes through a parser, used only as a proof device: a recursive descen
 characters of the text, with the precedence of `Expr.prec` and `paren`, that reads back every
 well-formed cost from its text (`Expr.parse_text`). The parser takes fuel, a bound on the depth of
 its recursion, and reads back a cost from its text with any fuel that is large enough. It does not read `childrefund`, so
-the text of a refund has one meaning too (`Refund.text_injective`).
+the text of a refund has one meaning too (`Refund.text_injective`), and that of a state gas
+(`StateGas.text_injective`).
 -/
 
 public section
@@ -38,6 +39,7 @@ def span : List Char → List Char × List Char
 /-- The function of one argument with a name. `cold` of two arguments is `coldSlot`. -/
 def fnOf (id : List Char) : Option Fn :=
   if id = "balance".toList then some .balance
+  else if id = "nonce".toList then some .nonce
   else if id = "original".toList then some .original
   else if id = "current".toList then some .current
   else if id = "delegate".toList then some .delegate
@@ -62,7 +64,10 @@ def term : Nat → List Char → Option (Term × List Char)
     else if id = "childgas".toList then some (.used, s1)
     else if id = "static".toList then some (.static, s1)
     else if id = "gasleft".toList then some (.gasleft, s1)
+    else if id = "reservoir".toList then some (.reservoir, s1)
+    else if id = "depth".toList then some (.depth, s1)
     else if id = "returndatasize".toList then some (.returndatasize, s1)
+    else if id = "created".toList then some (.created, s1)
     else match fnOf id with
       | some f =>
         (eat "(".toList s1).bind fun s2 =>
@@ -805,12 +810,16 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
     have h14 := hne "returndatasize" (by simp [reserved])
     have h15 := hne "exists" (by simp [reserved])
     have h16 := hne "deleted" (by simp [reserved])
-    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
+    have h17 := hne "created" (by simp [reserved])
+    have h18 := hne "nonce" (by simp [reserved])
+    have h19 := hne "reservoir" (by simp [reserved])
+    have h20 := hne "depth" (by simp [reserved])
+    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20
     refine ⟨1, fun m hm => ?_⟩
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
     rw [htext]
-    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      String.ofList_toList,
+    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+      h18, h19, h20, String.ofList_toList,
       List.Nodup.idxOf_getElem hn.1 i hi, hi]
   | .this, _, rest, hr => ⟨1, fun m hm => by
       obtain ⟨k, rfl, -⟩ := succ_of_ge hm
@@ -837,9 +846,24 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
       have hsp := span_append (xs := "gasleft".toList) (by simp) hr
       simp only [Term.text]
       simp_all [term]⟩
+  | .reservoir, _, rest, hr => ⟨1, fun m hm => by
+      obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+      have hsp := span_append (xs := "reservoir".toList) (by simp) hr
+      simp only [Term.text]
+      simp_all [term]⟩
+  | .depth, _, rest, hr => ⟨1, fun m hm => by
+      obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+      have hsp := span_append (xs := "depth".toList) (by simp) hr
+      simp only [Term.text]
+      simp_all [term]⟩
   | .returndatasize, _, rest, hr => ⟨1, fun m hm => by
       obtain ⟨k, rfl, -⟩ := succ_of_ge hm
       have hsp := span_append (xs := "returndatasize".toList) (by simp) hr
+      simp only [Term.text]
+      simp_all [term]⟩
+  | .created, _, rest, hr => ⟨1, fun m hm => by
+      obtain ⟨k, rfl, -⟩ := succ_of_ge hm
+      have hsp := span_append (xs := "created".toList) (by simp) hr
       simp only [Term.text]
       simp_all [term]⟩
   | .app f a, ⟨hf, ha⟩, rest, hr => by
@@ -849,7 +873,9 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
       span_append (by cases f <;> simp [Fn.name]) (by simp [NoAl])
     have hw : f.name.toList ≠ "this".toList ∧ f.name.toList ≠ "msize".toList ∧
         f.name.toList ≠ "childgas".toList ∧ f.name.toList ≠ "static".toList ∧
-        f.name.toList ≠ "gasleft".toList ∧ f.name.toList ≠ "returndatasize".toList := by
+        f.name.toList ≠ "gasleft".toList ∧ f.name.toList ≠ "returndatasize".toList ∧
+        f.name.toList ≠ "created".toList ∧ f.name.toList ≠ "reservoir".toList ∧
+        f.name.toList ≠ "depth".toList := by
       cases f <;> simp [Fn.name]
     simp at hw
     refine ⟨N + 1, fun m hm => ?_⟩
@@ -923,8 +949,26 @@ theorem term_head (hn : NamesOk names) (t : Term) (ht : t.WellFormed names.lengt
     simp only [Term.text]
     simp
     exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
+  | reservoir =>
+    have hsp := span_append (xs := "reservoir".toList) (by simp) hr
+    simp at hsp
+    simp only [Term.text]
+    simp
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
+  | depth =>
+    have hsp := span_append (xs := "depth".toList) (by simp) hr
+    simp at hsp
+    simp only [Term.text]
+    simp
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
   | returndatasize =>
     have hsp := span_append (xs := "returndatasize".toList) (by simp) hr
+    simp at hsp
+    simp only [Term.text]
+    simp
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [hsp]⟩
+  | created =>
+    have hsp := span_append (xs := "created".toList) (by simp) hr
     simp at hsp
     simp only [Term.text]
     simp
@@ -1112,5 +1156,53 @@ theorem Refund.text_injective {names : List String} (hn : NamesOk names) {r q : 
   · exact absurd h (own hr)
   · exact absurd h.symm (own hq)
   · rfl
+
+open Parse in
+/-- No operand is named `childstate`, so no formula starts with it. -/
+private theorem parse_childstate {names : List String} (hn : NamesOk names) (n : Nat) (rest : String) :
+    Expr.parse names (n + 8) "childstate" = none ∧
+      Expr.parse names (n + 8) ("childstate + (" ++ rest) = none := by
+  have absent : "childstate" ∉ names := fun h => (hn.2 _ h).2 (by simp [reserved])
+  constructor <;>
+    simp [Expr.parse, e0, e1, e2, e3, e4, atom, term, span, fnOf, List.idxOf_lt_length_iff, absent]
+
+/-- The text of a state gas has one meaning too. -/
+theorem StateGas.text_injective {names : List String} (hn : NamesOk names) {s t : StateGas}
+    (hs : s.ownExpr.WellFormed names.length) (ht : t.ownExpr.WellFormed names.length)
+    (h : s.text names = t.text names) : s = t := by
+  have child : ∀ e, (StateGas.child e).text names = "childstate" ∧ e = .num 0 ∨
+      (StateGas.child e).text names = "childstate + (" ++ (e.text names ++ " if childsucceeds)") := by
+    intro e
+    unfold StateGas.text
+    split
+    · contradiction
+    · rename_i h; cases h; exact .inl ⟨rfl, rfl⟩
+    · rename_i h; cases h; exact .inr (by rw [String.append_assoc])
+  have own : ∀ {e f : Expr}, e.WellFormed names.length → e.text names ≠ (StateGas.child f).text names := by
+    intro e f he text
+    obtain ⟨N, hN⟩ := Expr.parse_text hn he
+    have := hN (N + 8) (by omega)
+    rcases child f with ⟨hf, -⟩ | hf
+    · rw [text, hf, (parse_childstate hn N "").1] at this; cases this
+    · rw [text, hf, (parse_childstate hn N _).2] at this; cases this
+  cases s <;> cases t
+  · exact congrArg _ (Expr.text_injective hn hs ht h)
+  · exact absurd h (own hs)
+  · exact absurd h.symm (own ht)
+  · rename_i e f
+    have short : ∀ s : String, "childstate" ≠ "childstate + (" ++ s := fun s h => by
+      have := congrArg String.length h
+      have a : "childstate".length = 10 := by decide +kernel
+      have b : "childstate + (".length = 14 := by decide +kernel
+      rw [String.length_append] at this
+      omega
+    rcases child e with ⟨he, rfl⟩ | he <;> rcases child f with ⟨hf, rfl⟩ | hf
+    · rfl
+    · rw [he, hf] at h; exact absurd h (short _)
+    · rw [he, hf] at h; exact absurd h.symm (short _)
+    · rw [he, hf] at h
+      have h := congrArg String.toList h
+      simp only [String.toList_append, List.append_cancel_left_eq, List.append_cancel_right_eq] at h
+      exact congrArg _ (Expr.text_injective hn hs ht (String.toList_inj.mp h))
 
 end EvmComputer.Gas

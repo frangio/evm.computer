@@ -13,9 +13,9 @@ Values are natural numbers below `2^63` in `i64`s. `Expr.fits` is the bounded ev
 `some v` when every intermediate value is in `[0, 2^63)` and no division is by zero, and then
 `v` is the value (`Expr.eval_of_fits`). A comparison `a = b` or `a ≠ b` of two address terms
 (`Expr.addressPair`) is an input of its own, the bit `.same a b`: no code reads an address, and
-`fits` does not bound the addresses. The function of a cost returns the values of its execution gas and
-of its refund when both have one, and traps otherwise. The refund can be negative
-(`Expr.fitsSigned`), and the function returns it as a signed `i64` (`gasModule_runs`, `gasModule_terminates`, `gasModule_traps`); by Talos's determinism no run ends
+`fits` does not bound the addresses. The function of a cost returns the values of its execution gas,
+its refund and its state gas when all have one, and traps otherwise. The refund and the state gas can be
+negative (`Expr.fitsSigned`), and the function returns them as signed `i64`s (`gasModule_runs`, `gasModule_terminates`, `gasModule_traps`); by Talos's determinism no run ends
 any other way (`gasModule_outcome_unique`, `gasModule_returns_eval`). When `watMatches` holds,
 Talos's decoder reads `gasWat` back to a module with the same code (`decoded_runs`).
 
@@ -1073,49 +1073,42 @@ theorem good (e : Expr) : Good addr ix n env e := by
   | or a b ha hb => exact good_bin rfl rfl (List.append_assoc _ _ _) tail_or ha hb
   | not a ha => exact good_not ha
 
-/-- After code that gives a bounded value, the code of a formula that can be negative pushes its
-bounded value too, or one of them traps. -/
-theorem Outcome.thenSigned {α : Type} {F : Frame α} {x y : Value} {s s₀ : List Value}
-    {code : Program} {v : Option Nat} {e : Expr} (h : Outcome F x y s code s₀ v)
-    (hn : F.params.length = n) (hav : ∀ i ∈ e.atoms addr, Avail ix env F.params i) :
-    match v.bind fun v => (e.fitsSigned addr env).map (v, ·) with
-    | some (v, r) => ∃ x' y',
-        Reaches F x y s (code ++ signedCode addr ix n e) x' y' (int64 r :: nat64 v :: s₀)
-    | none => Traps F x y s (code ++ signedCode addr ix n e) := by
-  cases v with
-  | none => exact Traps.append h _
-  | some v =>
-    obtain ⟨x1, y1, h⟩ := h
-    by_cases difference : ∃ a b, e = .sub a b
-    · obtain ⟨a, b, rfl⟩ := difference
-      simp only [Expr.fitsSigned, signedCode]
-      have oa := good a α F hn (fun i hi => hav i (List.mem_append_left _ hi)) x1 y1 (nat64 v :: s₀)
-      cases ha : a.fits addr env with
-      | none => rw [ha] at oa; exact h.traps (Traps.append oa _)
-      | some va =>
-        rw [ha] at oa
-        obtain ⟨x2, y2, ra⟩ := oa
-        have ob := good b α F hn (fun i hi => hav i (List.mem_append_right _ hi)) x2 y2
-          (nat64 va :: nat64 v :: s₀)
-        cases hb : b.fits addr env with
-        | none => rw [hb] at ob; exact h.traps (ra.traps (Traps.append ob _))
-        | some vb =>
-          rw [hb] at ob
-          obtain ⟨x3, y3, rb⟩ := ob
-          refine ⟨x3, y3, h.trans (ra.trans (rb.trans fun k => ⟨_, .cons Step.subI64 (fin ?_)⟩))⟩
-          rw [show int64 (Int.subNatNat va vb) = _ by rw [Int.subNatNat_eq_coe], int64_sub (Expr.fits_lt ha) (Expr.fits_lt hb)]
-    · have hfits : e.fitsSigned addr env = (e.fits addr env).map Int.ofNat := by
-        cases e <;> first | rfl | exact absurd ⟨_, _, rfl⟩ difference
-      have hcode : signedCode addr ix n e = compileCode addr ix n e := by
-        cases e <;> first | rfl | exact absurd ⟨_, _, rfl⟩ difference
-      rw [hfits, hcode]
-      have oe := good e α F hn hav x1 y1 (nat64 v :: s₀)
-      cases he : e.fits addr env with
-      | none => rw [he] at oe; exact h.traps oe
-      | some r =>
-        rw [he] at oe
-        obtain ⟨x2, y2, re⟩ := oe
-        exact ⟨x2, y2, h.trans (re.of_eq (by rw [← int64_natCast (Expr.fits_lt he)]; rfl))⟩
+/-- The code of a formula that can be negative pushes its bounded value, or traps when there is none. -/
+theorem goodSigned (e : Expr) {α : Type} (F : Frame α) (hn : F.params.length = n)
+    (hav : ∀ i ∈ e.atoms addr, Avail ix env F.params i) (x y : Value) (s : List Value) :
+    match e.fitsSigned addr env with
+    | some r => ∃ x' y', Reaches F x y s (signedCode addr ix n e) x' y' (int64 r :: s)
+    | none => Traps F x y s (signedCode addr ix n e) := by
+  by_cases difference : ∃ a b, e = .sub a b
+  · obtain ⟨a, b, rfl⟩ := difference
+    simp only [Expr.fitsSigned, signedCode]
+    have oa := good a α F hn (fun i hi => hav i (List.mem_append_left _ hi)) x y s
+    cases ha : a.fits addr env with
+    | none => rw [ha] at oa; exact Traps.append oa _
+    | some va =>
+      rw [ha] at oa
+      obtain ⟨x2, y2, ra⟩ := oa
+      have ob := good b α F hn (fun i hi => hav i (List.mem_append_right _ hi)) x2 y2 (nat64 va :: s)
+      cases hb : b.fits addr env with
+      | none => rw [hb] at ob; exact ra.traps (Traps.append ob _)
+      | some vb =>
+        rw [hb] at ob
+        obtain ⟨x3, y3, rb⟩ := ob
+        refine ⟨x3, y3, ra.trans (rb.trans fun k => ⟨_, .cons Step.subI64 (fin ?_)⟩)⟩
+        rw [show int64 (Int.subNatNat va vb) = _ by rw [Int.subNatNat_eq_coe],
+          int64_sub (Expr.fits_lt ha) (Expr.fits_lt hb)]
+  · have hfits : e.fitsSigned addr env = (e.fits addr env).map Int.ofNat := by
+      cases e <;> first | rfl | exact absurd ⟨_, _, rfl⟩ difference
+    have hcode : signedCode addr ix n e = compileCode addr ix n e := by
+      cases e <;> first | rfl | exact absurd ⟨_, _, rfl⟩ difference
+    rw [hfits, hcode]
+    have oe := good e α F hn hav x y s
+    cases he : e.fits addr env with
+    | none => rw [he] at oe; exact oe
+    | some r =>
+      rw [he] at oe
+      obtain ⟨x2, y2, re⟩ := oe
+      exact ⟨x2, y2, re.of_eq (by rw [← int64_natCast (Expr.fits_lt he)]; rfl)⟩
 
 end
 
@@ -1130,21 +1123,22 @@ open Wasm.SmallStep Run
 
 variable {α : Type}
 
-/-- The bounded values of a cost: of its execution gas, and of the refund that the step adds
+/-- The bounded values of a cost: of its execution gas, and of the refund and the state gas of the step
 itself. -/
-def Cost.fits (addr : Nat → Bool) (env : Env) (c : Cost) : Option (Nat × Int) :=
-  (c.execution.fits addr env).bind fun v => (c.refund.ownExpr.fitsSigned addr env).map (v, ·)
+def Cost.fits (addr : Nat → Bool) (env : Env) (c : Cost) : Option (Nat × Int × Int) :=
+  (c.execution.fits addr env).bind fun v => (c.refund.ownExpr.fitsSigned addr env).bind fun r =>
+    (c.state.ownExpr.fitsSigned addr env).map (v, r, ·)
 
-/-- The result of a cost's function: its bounded values, the refund on top, or a trap on the
+/-- The result of a cost's function: its bounded values, the state gas on top, or a trap on the
 division by zero that a failed check performs. -/
 def Cost.outcome (addr : Nat → Bool) (c : Cost) (env : Env) : ObservableOutcome :=
   match c.fits addr env with
-  | some (v, r) => .done [int64 r, nat64 v]
+  | some (v, r, s) => .done [int64 s, int64 r, nat64 v]
   | none => .trapped .integerDivideByZero
 
 theorem avail_args {addr : Nat → Bool} {c : Cost} {env : Env}
     (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) :
-    ∀ i ∈ c.execution.atoms addr ++ c.refund.ownExpr.atoms addr,
+    ∀ i ∈ c.execution.atoms addr ++ c.refund.ownExpr.atoms addr ++ c.state.ownExpr.atoms addr,
       Avail (c.inputIndex addr) env (c.args addr env) i := by
   intro t ht
   have hin : t ∈ c.inputs addr := List.mem_eraseDups.2 ht
@@ -1183,12 +1177,37 @@ theorem call_compile {inst : ModuleInstance α} {k : Nat} {addr : Nat → Bool} 
       Nat.sub_zero, hk]
     rfl, ?_⟩
   let F : Frame α :=
-    { params := c.args addr env, arity := 2, rem := [], ctl := [], calls := []
+    { params := c.args addr env, arity := 3, rem := [], ctl := [], calls := []
       store := { runtime := { instances := #[inst], entry := ⟨0⟩ }, wasm := store } }
   have hF : F.params.length = (c.inputs addr).length := by simp [F, Cost.args]
   have avail := avail_args henv
-  have hgood := (good c.execution α F hF (fun i hi => avail i (List.mem_append_left _ hi))
-    (.i64 0) (.i64 0) []).thenSigned hF fun i hi => avail i (List.mem_append_right _ hi)
+  have hgood : match c.fits addr env with
+      | some (v, r, s) => ∃ x' y', Reaches F (.i64 0) (.i64 0) [] (compile addr c).body x' y'
+          [int64 s, int64 r, nat64 v]
+      | none => Traps F (.i64 0) (.i64 0) [] (compile addr c).body := by
+    have o1 := good c.execution α F hF
+      (fun i hi => avail i (List.mem_append_left _ (List.mem_append_left _ hi))) (.i64 0) (.i64 0) []
+    unfold Cost.fits compile
+    cases h1 : c.execution.fits addr env with
+    | none => rw [h1] at o1; exact Traps.append o1 _
+    | some v =>
+      rw [h1] at o1
+      obtain ⟨x1, y1, r1⟩ := o1
+      have o2 := goodSigned c.refund.ownExpr F hF
+        (fun i hi => avail i (List.mem_append_left _ (List.mem_append_right _ hi))) x1 y1 [nat64 v]
+      cases h2 : c.refund.ownExpr.fitsSigned addr env with
+      | none => rw [h2] at o2; exact r1.traps (Traps.append o2 _)
+      | some r =>
+        rw [h2] at o2
+        obtain ⟨x2, y2, r2⟩ := o2
+        have o3 := goodSigned c.state.ownExpr F hF
+          (fun i hi => avail i (List.mem_append_right _ hi)) x2 y2 [int64 r, nat64 v]
+        cases h3 : c.state.ownExpr.fitsSigned addr env with
+        | none => rw [h3] at o3; exact r1.traps (r2.traps o3)
+        | some s =>
+          rw [h3] at o3
+          obtain ⟨x3, y3, r3⟩ := o3
+          exact ⟨x3, y3, r1.trans (r2.trans r3)⟩
   have htake : ((c.args addr env).reverse.take (compile addr c).params.length).reverse = c.args addr env := by
     rw [← hlen, ← List.length_reverse, List.take_length, List.reverse_reverse]
   have hdrop : (c.args addr env).reverse.drop (compile addr c).params.length = [] := by
@@ -1196,7 +1215,6 @@ theorem call_compile {inst : ModuleInstance α} {k : Nat} {addr : Nat → Bool} 
   simp only [Function.numParams, htake, hdrop, Function.toLocals]
   unfold Cost.outcome
   revert hgood
-  change (match c.fits addr env with | some (v, r) => _ | none => _) → _
   cases c.fits addr env with
   | none =>
     intro hgood
@@ -1256,8 +1274,8 @@ theorem gasModule_findExport {costs : List (String × (Nat → Bool) × Cost)} {
 
 /-- **The shipped module computes the costs.** Function `k` of `gasModule costs` (exported under
 the name of the `k`th cost `(name, addr, c)`), called on the values of the inputs of `c` in the
-order `c.inputs addr`, each below `2^63`, reaches `c.outcome addr env`: it returns exactly `v`
-and `r` when `c.fits addr env = some (v, r)`, and traps when `c.fits addr env = none`. -/
+order `c.inputs addr`, each below `2^63`, reaches `c.outcome addr env`: it returns exactly `v`,
+`r` and `s` when `c.fits addr env = some (v, r, s)`, and traps when `c.fits addr env = none`. -/
 theorem gasModule_runs {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
     {addr : Nat → Bool} {c : Cost}
     (hk : costs[k]? = some (name, addr, c)) (inst : ModuleInstance α)
@@ -1272,10 +1290,10 @@ theorem gasModule_terminates {costs : List (String × (Nat → Bool) × Cost)} {
     {addr : Nat → Bool} {c : Cost} (hk : costs[k]? = some (name, addr, c))
     (inst : ModuleInstance α)
     (hinst : inst.module = gasModule costs) (store : Store α) (env : Env)
-    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) {v : Nat} {r : Int}
-    (hv : c.fits addr env = some (v, r)) :
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) {v : Nat} {r s : Int}
+    (hv : c.fits addr env = some (v, r, s)) :
     ∃ config, callConfig inst k store (c.args addr env) = .ok config ∧
-      TerminatesWith config (fun values _ => values = [int64 r, nat64 v]) := by
+      TerminatesWith config (fun values _ => values = [int64 s, int64 r, nat64 v]) := by
   obtain ⟨config, hc, trace, final, h⟩ := gasModule_runs hk inst hinst store env henv
   simp only [Cost.outcome, hv] at h
   exact ⟨config, hc, trace, _, final, h, rfl⟩
@@ -1306,7 +1324,8 @@ theorem gasModule_outcome_unique {costs : List (String × (Nat → Bool) × Cost
   exact (steps_outcome_deterministic h h').1
 
 /-- Whatever an engine that follows the semantics computes: the numbers that the call returns are
-the values of the cost, the refund on top, as a signed number that fits. -/
+the values of the cost, the state gas on top, with the refund and the state gas as signed numbers that
+fit. -/
 theorem gasModule_returns_eval {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
     {addr : Nat → Bool} {c : Cost} (hk : costs[k]? = some (name, addr, c))
     (inst : ModuleInstance α)
@@ -1315,18 +1334,21 @@ theorem gasModule_returns_eval {costs : List (String × (Nat → Bool) × Cost)}
     (hconfig : callConfig inst k store (c.args addr env) = .ok config)
     {trace : List StepKind} {values : List Value} {final : MachineStore α}
     (h : Steps config trace ⟨.done values, final⟩) :
-    ∃ (v : Nat) (r : Int), values = [int64 r, nat64 v] ∧ c.execution.eval env = v ∧
-      c.refund.ownExpr.eval env = r ∧ r.natAbs < 2 ^ 63 := by
+    ∃ (v : Nat) (r s : Int), values = [int64 s, int64 r, nat64 v] ∧ c.execution.eval env = v ∧
+      (c.refund.ownExpr.eval env = r ∧ r.natAbs < 2 ^ 63) ∧
+      c.state.ownExpr.eval env = s ∧ s.natAbs < 2 ^ 63 := by
   have := gasModule_outcome_unique hk inst hinst store env henv hconfig
     (outcome := .done values) h
   unfold Cost.outcome at this
   split at this
-  · rename_i v r hv
+  · rename_i v r s hv
     cases this
     obtain ⟨v', hv', h⟩ := Option.bind_eq_some_iff.mp hv
-    obtain ⟨r', hr', h⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨r', hr', h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨s', hs', h⟩ := Option.map_eq_some_iff.mp h
     cases h
-    exact ⟨v, r, rfl, Expr.eval_of_fits hv', Expr.eval_of_fitsSigned hr'⟩
+    exact ⟨v, r, s, rfl, Expr.eval_of_fits hv', Expr.eval_of_fitsSigned hr',
+      Expr.eval_of_fitsSigned hs'⟩
   · cases this
 
 end Correct
