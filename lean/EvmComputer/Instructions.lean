@@ -8,6 +8,7 @@ import EvmComputer.Gas.Parse
 import EvmComputer.Gas.Wasm
 import EvmComputer.Precompiles
 import EvmComputer.Behavior
+import EvmComputer.Immediates
 
 /-!
 # Instructions
@@ -504,19 +505,30 @@ steps of the opcode take at `gasFork`, not counting a child's, each taken by som
 def DescribesRange (e : Entry) (op : Op) : Prop :=
   e.gasRange = none ∨ ∃ lo hi, e.gasRange = some (lo, hi) ∧ Gas.GasRange Gas.gasFork op lo hi
 
+/-- What an entry's immediate limits mean: they are the texts of limits that hold of the opcode's
+immediates (`LimitsImmediates`), with the bytes as `hex_spec` reads them. -/
+def DescribesLimits (e : Entry) (op : Op) : Prop :=
+  ∃ limits, LimitsImmediates e.immediates op limits ∧
+    e.immediateLimits = limits.map fun l =>
+      (l.values.text e.immediates, hex l.firstInvalid, hex l.lastInvalid)
+
 /-- What an entry means: EthLib's readers read its code and fork back as the opcode's byte and
-fork, its name is the opcode's mnemonic, its inputs and outputs are the opcode's, and its gas
-fields describe a formula that holds of the opcode at `gasFork`, as do its error fields and gas
-range. Its history describes the opcode at every fork before Glamsterdam. -/
+fork, its name is the opcode's mnemonic, its immediates, inputs and outputs are the opcode's, and
+its gas fields describe a formula that holds of the opcode at `gasFork`, as do its error fields and
+gas range. Its immediates name the values that the opcode's steps read from the code after its byte
+(`DescribesImmediates`), within its limits (`DescribesLimits`). Its history describes the opcode at every fork before Glamsterdam. -/
 def Describes (e : Entry) (op : Op) : Prop :=
   hexBytes? e.code.toList = some ⟨#[op.toByte]⟩ ∧ e.name = mnemonic op ∧
-    Fork.ofName? e.fork.decapitalize = some op.since ∧ e.inputs = inputs op ∧
-    e.outputs = outputs op ∧ DescribesGas Gas.gasFork e.toRules op ∧
+    Fork.ofName? e.fork.decapitalize = some op.since ∧
+    e.immediates = immediates op ∧ DescribesImmediates e.immediates op ∧
+    DescribesLimits e op ∧
+    e.inputs = inputs op ∧ e.outputs = outputs op ∧ DescribesGas Gas.gasFork e.toRules op ∧
     DescribesHalts Gas.gasFork e.toRules op ∧ DescribesRange e op ∧ DescribesOpHistory e.history op
 
 /-- The entry of an opcode describes it. -/
 theorem describes_entry (op : Op) : Describes (entry op) op := by
-  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, rfl,
+  refine ⟨(hex_spec op.toByte).1, rfl, forkName_spec op.since, rfl, describes_immediates op,
+    ⟨_, limits_immediates op, rfl⟩, rfl, rfl,
     (rules_describe Gas.gasFork op).1, (rules_describe Gas.gasFork op).2, ?_,
     describesHistory_entry op⟩
   cases h : Gas.gasRange op with

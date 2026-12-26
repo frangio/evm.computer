@@ -63,7 +63,8 @@ theorem map {x : Except EvmError α} {k : α → β} (h : Gives (fun a => Q (k a
   | error e => exact error
   | ok a => exact ok (h a rfl)
 
-theorem keepReads {evm : Evm fork Nat} {halted : Evm fork Nat → α} {x : Except EvmError α}
+theorem keepReads {Meter : Type} [GasMeter Meter] {evm : Evm fork Meter}
+    {halted : Evm fork Meter → α} {x : Except EvmError α}
     (hP : ∀ e, P (halted (exceptionalHalt evm e))) (h : Gives P x) :
     Gives P (EthLib.Execution.Evm.keepReads evm halted x) := by
   cases x with

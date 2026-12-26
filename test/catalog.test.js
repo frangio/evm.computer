@@ -3,7 +3,7 @@ import test from 'node:test'
 import wabt from 'wabt'
 import exported from '../data/instructions.json' with { type: 'json' }
 import { fromInstructions, overviewGroups, pathOf, readCatalog, rowLabel } from '../src/catalog.js'
-import { effects } from '../src/effects.js'
+import { effects, immediates as shownImmediates } from '../src/effects.js'
 
 test('only standard numbered families share a row, preserving every variant in byte order', () => {
   const opcodes = [
@@ -27,12 +27,13 @@ test('only standard numbered families share a row, preserving every variant in b
   )
 })
 
-test('every row of the overview has an effect that takes as many words as EthLib says', () => {
+test('every row of the overview has the immediates of the data and an effect that takes as many words as EthLib says', () => {
   const { opcodes, precompiles } = readCatalog(fromInstructions(exported))
   const heads = overviewGroups(opcodes).flatMap(({ rows }) => rows.map(({ items }) => items[0]))
   assert.deepEqual(Object.keys(effects).toSorted(), [...heads, ...precompiles].map(({ name }) => name).toSorted())
   // A side with no words has a dot, and an empty one is a mistake.
-  for (const { name, stack } of heads) {
+  for (const { name, immediates = [], stack } of heads) {
+    assert.equal(shownImmediates[name]?.length ?? 0, immediates.length, name)
     if (!stack) continue
     const [before, after = ''] = effects[name].split('→').map((side) => side.trim())
     assert.equal(before === '·' ? 0 : before.split(' ').length, stack.before.length, name)

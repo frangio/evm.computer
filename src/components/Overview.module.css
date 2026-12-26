@@ -139,6 +139,10 @@
   justify-self: end;
   color: var(--muted);
 }
+/* In the color of the byte, as both are in the code. */
+.immediate {
+  color: var(--muted);
+}
 /* The clock is a superscript of the name. */
 .name [role='img'] {
   margin-left: 0.1em;
@@ -167,7 +171,7 @@
   font-family: var(--sans);
 }
 /* Searching fades the rows that miss, so that the rest keep their places. */
-.row[data-miss] :is(.code, .name, .effect, .gas) {
+.row[data-miss] :is(.code, .name, .immediate, .effect, .gas) {
   color: var(--faint);
 }
 .overview:not(:has(.row:not([data-miss]))) .none {

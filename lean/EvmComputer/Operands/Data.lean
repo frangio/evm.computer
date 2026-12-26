@@ -1,12 +1,13 @@
 module
 
 public import EthLib.Execution.Evm.Op
+public import EvmComputer.Gas.Syntax
 
 /-!
 # Operand labels
 
-The names of the words that each opcode takes from the stack, and texts for the words it leaves,
-top first.
+The names and the limits of the immediates that each opcode reads from the code after it, the names of the words it
+takes from the stack, and texts for the words it leaves, top first.
 -/
 
 @[expose] public section
@@ -14,6 +15,36 @@ top first.
 namespace EvmComputer
 
 open EthLib.Execution.Evm (Op)
+
+/-- The names of an opcode's immediates, the values encoded in the code after its byte.
+
+PUSH1 to PUSH32 have the word they push. EXCHANGE has two, which share one byte. -/
+def immediates : Op → List String
+  | .push n => if n = 0 then [] else ["value"]
+  | .dupn | .swapn => ["n"]
+  | .exchange => ["n", "m"]
+  | _ => []
+
+/-- The limits of the immediates of an opcode whose immediate byte does not always encode values. -/
+structure ImmediateLimits where
+  /-- The condition that the values meet, with the `i`th immediate as the `i`th operand. -/
+  values : Gas.Expr
+  /-- The first byte that encodes no values. -/
+  firstInvalid : UInt8
+  /-- The last byte that encodes no values. All the bytes between the two encode none either. -/
+  lastInvalid : UInt8
+
+/-- The limits of an opcode's immediates, or none when all bytes encode values, as for PUSH. -/
+def immediateLimits : Op → Option ImmediateLimits
+  | .dupn | .swapn => some {
+      values := .and (.le (.num 17) (.term (.operand 0))) (.le (.term (.operand 0)) (.num 235))
+      firstInvalid := 0x5B, lastInvalid := 0x7F }
+  | .exchange => some {
+      values := .and (.and (.le (.num 1) (.term (.operand 0)))
+        (.lt (.term (.operand 0)) (.term (.operand 1))))
+        (.le (.add (.term (.operand 0)) (.term (.operand 1))) (.num 30))
+      firstInvalid := 0x52, lastInvalid := 0x7F }
+  | _ => none
 
 /-- `k` names `a`, `b`, `c`, … for the words that DUP and SWAP move. -/
 def letters (k : Nat) : List String :=

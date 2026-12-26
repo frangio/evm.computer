@@ -19,10 +19,12 @@ const eraEntry = ({ fork, changes, gas, calculator, halts }) => ({
 export function fromInstructions({ instructions, precompiles = [] }) {
   return {
     version: 1,
-    opcodes: instructions.map(({ code, name, fork, inputs, outputs, gas, gasRange, calculator, halts, history }) => ({
+    opcodes: instructions.map(({ code, name, fork, immediates, immediateLimits, inputs, outputs, gas, gasRange, calculator, halts, history }) => ({
       code,
       name,
       fork,
+      ...(immediates ? { immediates } : {}),
+      ...(immediateLimits ? { immediateLimits } : {}),
       stack: inputs && outputs ? { before: inputs, after: outputs } : null,
       gas,
       ...(gasRange ? { gasRange } : {}),

@@ -7,8 +7,8 @@ the static site to `dist/`. Run `npm run preview` to serve that build.
 ## Pipeline input
 
 The site builds its catalog from `data/instructions.json`, which `npm run data` generates
-(see below). That file has each instruction's code, name, fork, the words it takes and leaves,
-and gas. The build checks structure and identity, not EVM semantics.
+(see below). That file has each instruction's code, name, fork, immediates, the words it takes
+and leaves, and gas. The build checks structure and identity, not EVM semantics.
 The producer can validate against [the v1 JSON Schema](data/opcodes.schema.json)
 without installing Astro. The build also rejects duplicate codes and names.
 
@@ -40,6 +40,10 @@ without installing Astro. The build also rejects duplicate codes and names.
   SWAP1, use `["a", "b"]` and `["b", "a"]`. Use `null` for `stack` when the words depend
   on an immediate byte, as for DUPN. The page shows the slices as rows of cells labeled
   pops and pushes, and leaves out an empty row.
+- `immediates` lists the names of the values encoded in the code after the instruction's byte, such as
+  `["n"]` for DUPN. EXCHANGE has two, `["n", "m"]`, in one byte. Omit it when there are none.
+- `immediateLimits` gives the condition `values` that the immediates meet, and the `first` and `last`
+  `invalid` byte. Omit it when all bytes are valid. The page shows it as the immediate row.
 - `gas` is the text of a gas formula from `lean/EvmComputer/Gas/`, shown as is, such as `3`
   or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
 - `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas` and
@@ -57,8 +61,9 @@ without installing Astro. The build also rejects duplicate codes and names.
   as `SLOAD@Istanbul`. The page lists each fork with its changes.
 
 Astro renders the overview and the details from `src/components/`. The stack effects in the
-overview use short names, which `src/effects.js` lists by hand; `npm test` checks that each takes
-as many words as the data says. The browser script `src/app.js` handles navigation and search.
+overview, and the immediates beside the names, use short names, which `src/effects.js`
+lists by hand; `npm test` checks that each instruction has as many immediates and takes as many words
+as the data says. The browser script `src/app.js` handles navigation and search.
 CSS follows the system color scheme and defaults to light. Palette values live in
 `src/styles/theme.css`. `src/styles/global.css` puts the reset
 ([Josh Comeau's](https://www.joshwcomeau.com/css/custom-css-reset/)), theme and base styles in
@@ -78,9 +83,9 @@ with `src/card.js` from the same data and fonts.
 `lean/` is a Lean package that reads the instructions from [EthLib](https://github.com/ethereum/EthLib),
 pinned to one commit in `lean/lakefile.lean`. `npm run data` checks its proofs and writes
 `data/instructions.json`: the code, mnemonic and introducing fork of each instruction, the names
-of the words it takes and texts for the words it leaves, and the EthLib commit. The texts, such as
+of its immediates and of the words it takes, and texts for the words it leaves, and the EthLib commit. The texts, such as
 `a + b` for ADD, are labels like the names; `lean/EvmComputer/Operands.lean` proves only that each
-list is as long as EthLib says. It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
+list of words is as long as EthLib says. It needs [elan](https://github.com/leanprover/elan); the first run downloads prebuilt Mathlib and
 EthLib's dependencies.
 
 `lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when
@@ -89,6 +94,15 @@ is the opcode's mnemonic, and its gas is the text of a formula that EthLib's int
 Fusaka, the last fork before Glamsterdam. It proves that every entry describes an opcode, that
 exactly one entry describes each EthLib opcode, and that names are distinct. Each name is the
 uppercase name of the opcode's constructor in EthLib, with the number for PUSH, DUP, SWAP and LOG.
+
+`lean/EvmComputer/Immediates/Meaning.lean` says what the immediates mean, and `Immediates.lean` proves
+it at every fork, for every opcode. A step moves past the opcode's byte and the bytes of its immediates,
+and no others, unless it jumps or stops, so an opcode with no names has no immediates. The bytes decode
+to one value for each name, by the formulas of EIP-8024 or as a big-endian number for PUSH, and the
+step's result is the one that `immediateEffect` gives for those values. The step fails when the bytes
+encode none. `immediateLimits` in the data gives the condition that the values meet, such as
+`17 ≤ n ∧ n ≤ 235` for DUPN, and the first and last invalid byte, such as `5B` and `7F`. It is absent
+when all bytes are valid, as for PUSH.
 
 Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
 `⌈log256⌉`, `⌊log2⌋`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as

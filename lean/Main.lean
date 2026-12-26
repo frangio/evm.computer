@@ -25,14 +25,21 @@ def Era.toJson (e : Era) : Json :=
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · [("function", e.function)]))),
     ("halts", haltsJson e.halts)]
 
+/-- An entry, with its immediates and their limits when it has any. -/
 def Entry.toJson (e : Entry) : Json :=
-  Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
+  let immediates := if e.immediates.isEmpty then [] else [("immediates", Lean.toJson e.immediates)]
+  let limits := match e.immediateLimits with
+    | none => []
+    | some (values, first, last) => [("immediateLimits", Json.mkObj [("values", values),
+        ("invalid", Json.mkObj [("first", first), ("last", last)])])]
+  let fields : List (String × Json) := [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
     ("gas", e.gas), ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
     ("halts", haltsJson e.halts),
     ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
       Json.mkObj [("min", lo), ("max", Lean.toJson hi)])),
     ("history", Json.arr (e.history.map Era.toJson).toArray)]
+  Json.mkObj (fields ++ immediates ++ limits)
 
 /-- A layout's fields, each with its size as a number of bytes or the name of a number, and with
 its note when it has one; whether they repeat; and its note when it has one. -/

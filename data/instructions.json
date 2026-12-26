@@ -1750,6 +1750,7 @@
   {"outputs": ["value"],
    "name": "PUSH1",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1765,6 +1766,7 @@
   {"outputs": ["value"],
    "name": "PUSH2",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1780,6 +1782,7 @@
   {"outputs": ["value"],
    "name": "PUSH3",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1795,6 +1798,7 @@
   {"outputs": ["value"],
    "name": "PUSH4",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1810,6 +1814,7 @@
   {"outputs": ["value"],
    "name": "PUSH5",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1825,6 +1830,7 @@
   {"outputs": ["value"],
    "name": "PUSH6",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1840,6 +1846,7 @@
   {"outputs": ["value"],
    "name": "PUSH7",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1855,6 +1862,7 @@
   {"outputs": ["value"],
    "name": "PUSH8",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1870,6 +1878,7 @@
   {"outputs": ["value"],
    "name": "PUSH9",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1885,6 +1894,7 @@
   {"outputs": ["value"],
    "name": "PUSH10",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1900,6 +1910,7 @@
   {"outputs": ["value"],
    "name": "PUSH11",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1915,6 +1926,7 @@
   {"outputs": ["value"],
    "name": "PUSH12",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1930,6 +1942,7 @@
   {"outputs": ["value"],
    "name": "PUSH13",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1945,6 +1958,7 @@
   {"outputs": ["value"],
    "name": "PUSH14",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1960,6 +1974,7 @@
   {"outputs": ["value"],
    "name": "PUSH15",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1975,6 +1990,7 @@
   {"outputs": ["value"],
    "name": "PUSH16",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -1990,6 +2006,7 @@
   {"outputs": ["value"],
    "name": "PUSH17",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2005,6 +2022,7 @@
   {"outputs": ["value"],
    "name": "PUSH18",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2020,6 +2038,7 @@
   {"outputs": ["value"],
    "name": "PUSH19",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2035,6 +2054,7 @@
   {"outputs": ["value"],
    "name": "PUSH20",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2050,6 +2070,7 @@
   {"outputs": ["value"],
    "name": "PUSH21",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2065,6 +2086,7 @@
   {"outputs": ["value"],
    "name": "PUSH22",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2080,6 +2102,7 @@
   {"outputs": ["value"],
    "name": "PUSH23",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2095,6 +2118,7 @@
   {"outputs": ["value"],
    "name": "PUSH24",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2110,6 +2134,7 @@
   {"outputs": ["value"],
    "name": "PUSH25",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2125,6 +2150,7 @@
   {"outputs": ["value"],
    "name": "PUSH26",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2140,6 +2166,7 @@
   {"outputs": ["value"],
    "name": "PUSH27",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2155,6 +2182,7 @@
   {"outputs": ["value"],
    "name": "PUSH28",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2170,6 +2198,7 @@
   {"outputs": ["value"],
    "name": "PUSH29",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2185,6 +2214,7 @@
   {"outputs": ["value"],
    "name": "PUSH30",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2200,6 +2230,7 @@
   {"outputs": ["value"],
    "name": "PUSH31",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2215,6 +2246,7 @@
   {"outputs": ["value"],
    "name": "PUSH32",
    "inputs": [],
+   "immediates": ["value"],
    "history":
    [{"halts": {"when": "0", "need": "3"},
      "gas": "3",
@@ -2963,6 +2995,9 @@
   {"outputs": null,
    "name": "DUPN",
    "inputs": null,
+   "immediates": ["n"],
+   "immediateLimits":
+   {"values": "17 ≤ n ∧ n ≤ 235", "invalid": {"last": "7F", "first": "5B"}},
    "history":
    [{"halts": null,
      "gas": "?",
@@ -2978,6 +3013,9 @@
   {"outputs": null,
    "name": "SWAPN",
    "inputs": null,
+   "immediates": ["n"],
+   "immediateLimits":
+   {"values": "17 ≤ n ∧ n ≤ 235", "invalid": {"last": "7F", "first": "5B"}},
    "history":
    [{"halts": null,
      "gas": "?",
@@ -2993,6 +3031,10 @@
   {"outputs": null,
    "name": "EXCHANGE",
    "inputs": null,
+   "immediates": ["n", "m"],
+   "immediateLimits":
+   {"values": "1 ≤ n ∧ n < m ∧ n + m ≤ 30",
+    "invalid": {"last": "7F", "first": "52"}},
    "history":
    [{"halts": null,
      "gas": "?",

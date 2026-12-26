@@ -25,7 +25,8 @@
     border-color: transparent;
   }
 }
-.code {
+.code,
+.immediate {
   color: var(--muted);
   font-weight: 400;
 }
@@ -42,7 +43,7 @@
   letter-spacing: 0;
   white-space: nowrap;
 
-  /* Leaves room for the longest names on a small phone. */
+  /* Leaves room for EXCHANGE and its immediates on a small phone. */
   @container (width < 20rem) {
     font-size: var(--text-2xs);
   }

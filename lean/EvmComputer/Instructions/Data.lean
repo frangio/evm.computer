@@ -176,6 +176,11 @@ structure Entry extends Rules where
   code : String
   name : String
   fork : String
+  /-- The names of the immediates, in order. -/
+  immediates : List String
+  /-- The condition that the immediates meet, and the first and the last byte that encode none, as hex,
+  or none when all bytes encode immediates. -/
+  immediateLimits : Option (String × String × String)
   /-- The names of the operands, top first, or none when their number depends on an
   immediate byte. -/
   inputs : Option (List String)
@@ -191,6 +196,9 @@ structure Entry extends Rules where
 def entry (op : Op) : Entry :=
   { (opTimeline op).rules Gas.gasFork with
     code := hex op.toByte, name := mnemonic op, fork := forkName op.since,
+    immediates := immediates op,
+    immediateLimits := (immediateLimits op).map fun l =>
+      (l.values.text (immediates op), hex l.firstInvalid, hex l.lastInvalid),
     inputs := inputs op, outputs := outputs op,
     gasRange := Gas.gasRange op, history := (opTimeline op).history }
 

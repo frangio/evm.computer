@@ -5,7 +5,7 @@ import styles from './Instruction.module.css'
 import Upcoming from './Upcoming.astro'
 
 const { op, row, family, open } = Astro.props
-const { stack, gasRange, halts } = op
+const { stack, gasRange, halts, immediates = [], immediateLimits } = op
 const stackRows = [
   { label: 'pops', words: stack?.before ?? [] },
   { label: 'pushes', words: stack?.after ?? [] },
@@ -38,6 +38,7 @@ const changesTitle = (changes) => {
   <h2 class={styles.title}>
     <span class={styles.code}>{op.code}</span>
     <span>{op.name}</span>
+    {immediates.map((name) => <span class={styles.immediate}>{name}</span>)}
     {isUpcoming(op) && (
       <span class={styles.upcoming}>
         <span aria-hidden="true"><Upcoming fork={op.fork} /></span>
@@ -57,6 +58,17 @@ const changesTitle = (changes) => {
     </ol>
   )}
   <dl class={styles.facts}>
+    {immediateLimits && (
+      <div>
+        <dt>immediate</dt>
+        <dd>
+          {immediateLimits.values}
+          <p class={styles.note}>
+            Bytes {immediateLimits.invalid.first} to {immediateLimits.invalid.last} are invalid
+          </p>
+        </dd>
+      </div>
+    )}
     {stackRows.map(({ label, words }) => (
       <div>
         <dt>{label}</dt>

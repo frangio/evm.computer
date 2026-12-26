@@ -33,8 +33,8 @@ export const effects = {
   LOG0: 'i_mem n → ·', LOG1: 'i_mem n t_0 → ·', LOG2: 'i_mem n t_0 t_1 → ·',
   LOG3: 'i_mem n t_0 t_1 t_2 → ·', LOG4: 'i_mem n t_0 t_1 t_2 t_3 → ·',
 
-  // Their operands depend on the immediate byte.
-  DUPN: '', SWAPN: '', EXCHANGE: '',
+  // Their immediates say how deep the words are.
+  DUPN: '… a → a … a', SWAPN: 'a … b → b … a', EXCHANGE: '… a … b → … b … a',
 
   CREATE: 'v i_mem n → A', CALL: 'g A v i_in n_in i_out n_out → ok',
   CALLCODE: 'g A v i_in n_in i_out n_out → ok', RETURN: 'i_mem n → ·',
@@ -48,6 +48,9 @@ export const effects = {
   BLS12_G2MSM: 'G_2 s → G_2', BLS12_PAIRING_CHECK: 'G_1 G_2 → ok', BLS12_MAP_FP_TO_G1: 'x → G_1',
   BLS12_MAP_FP2_TO_G2: 'x → G_2', P256VERIFY: 'h r s x y → ok',
 }
+
+// The immediates that the overview shows beside a name, in the same short names.
+export const immediates = { PUSH1: ['a'], PUSH17: ['a'], DUPN: ['n'], SWAPN: ['n'], EXCHANGE: ['n', 'm'] }
 
 // Each numbered variant has its own card. Those after the first leave out the words in between.
 const variants = { PUSH: '· → a', DUP: '… a → a … a', SWAP: 'a … b → b … a' }
