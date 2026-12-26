@@ -3,8 +3,11 @@
   /* Where the list starts in the box that scrolls it: the page, or the index itself. */
   --list-top: var(--header-height);
   --heading-size: clamp(1.25rem, 5vw, 1.75rem);
-  --search-size: 1.75rem;
-  --search-gap: 0.875rem;
+  /* The search and close buttons, whose icons are 1em wide. */
+  --button-size: 1.75rem;
+  /* Leaves as much space between "computer" and the magnifier as between the line and "computer":
+     0.5em, less the empty space around the magnifier in its button, 0.225em of it in the icon. */
+  --search-gap: calc(0.775 * var(--heading-size) - var(--button-size) / 2);
   width: min(100% - 2.5rem, 90rem);
   margin-inline: auto;
 }
@@ -21,7 +24,7 @@
 .heading {
   flex: 1;
   /* Room for the search button, which is laid over the header. */
-  margin-right: calc(var(--search-gap) + var(--search-size));
+  margin-right: calc(var(--search-gap) + var(--button-size));
   font-size: var(--heading-size);
   font-weight: 600;
   line-height: var(--header-height);
@@ -60,21 +63,27 @@
 .close {
   place-self: start end;
   position: sticky;
-  top: calc(var(--header-height) + 0.25rem);
+  top: calc(var(--header-height) + 0.375rem);
   z-index: 2;
-  width: 2rem;
-  margin-top: 0.75rem;
+  display: grid;
+  place-content: center;
+  width: var(--button-size);
+  height: var(--button-size);
+  margin-top: 0.875rem;
   border-radius: var(--radius);
-  color: var(--muted);
-  font-size: 1.5rem;
-  line-height: 2rem;
-  text-align: center;
-  text-decoration: none;
+  color: inherit;
+  font-size: var(--heading-size);
 
   &:hover {
     background: var(--hover);
-    color: var(--ink);
   }
+}
+/* The magnifier and the cross, drawn in units of 1/1000 em */
+.header svg,
+.close svg {
+  width: 1em;
+  stroke-width: 90;
+  stroke-linecap: butt;
 }
 .page:not(:has(article:not([hidden]))) .details {
   display: none;

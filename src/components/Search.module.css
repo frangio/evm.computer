@@ -16,9 +16,9 @@
   align-items: center;
   justify-content: end;
   overflow: clip;
-  width: var(--search-size);
-  height: var(--search-size);
-  padding-inline: calc((var(--search-size) - 1em) / 2);
+  width: var(--button-size);
+  height: var(--button-size);
+  padding-inline: calc((var(--button-size) - 1em) / 2);
   border-radius: var(--radius);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -26,6 +26,7 @@
   @media (prefers-reduced-motion: no-preference) {
     transition:
       width 150ms ease-out,
+      box-shadow 150ms ease-out,
       background-color 150ms ease-out;
   }
   &:where(:hover, :has(input:not(:placeholder-shown))) {
@@ -33,12 +34,6 @@
   }
   & svg {
     flex: none;
-    width: 1em;
-    /* The ring is as tall as the round letters of the heading, which rise 12 units above the flat
-       ones to look equal. The tip of the handle drops 30 units below the baseline, because a point
-       looks shorter still, which also centers its weight on that of the "r". */
-    stroke-width: 90;
-    stroke-linecap: butt;
   }
   & input {
     flex: none;
@@ -62,7 +57,9 @@
     }
   }
   &:is(:focus-within, :has(input:not(:placeholder-shown))) {
-    width: calc(var(--field) + var(--search-size) + 0.5rem);
+    width: calc(var(--field) + var(--button-size) + 0.5rem);
+    /* Keeps the heading clear of the open field. */
+    box-shadow: -0.875rem 0 var(--paper);
   }
   &:focus-within {
     background: var(--selection);
