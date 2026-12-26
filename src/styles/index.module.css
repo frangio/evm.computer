@@ -21,6 +21,7 @@
   position: sticky;
   top: 0;
   z-index: 3;
+  height: var(--header-height);
   background: var(--paper);
   view-transition-name: header;
 }
@@ -30,7 +31,8 @@
   margin-right: calc(var(--search-gap) + var(--button-size));
   font-size: var(--heading-size);
   font-weight: 600;
-  line-height: var(--header-height);
+  /* Shorter than the header, so the outline of the focused link stays inside the window. */
+  line-height: 2.5rem;
 
   & a {
     display: flex;
