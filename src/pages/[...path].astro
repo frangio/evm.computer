@@ -59,13 +59,12 @@ const kerned = (word) =>
       <Search />
     </header>
     <main class={styles.layout}>
+      <a class={styles.back} href="/" aria-label="Back to index">
+        <span>←</span>
+        index
+      </a>
       <Overview groups={groups} precompiles={precompiles} gasOf={gasOf} />
       <section class={styles.details} aria-live="polite">
-        <a class={styles.close} href="/" aria-label="Close, back to all instructions">
-          <svg viewBox="0 0 1000 1000" aria-hidden="true">
-            <path d="M290 290L710 710M710 290L290 710"></path>
-          </svg>
-        </a>
         {[...opcodes, ...precompiles].map((op) => (
           <Instruction op={op} family={families.find(({ items }) => items.includes(op))} open={op.name === open} />
         ))}

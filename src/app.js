@@ -1,4 +1,5 @@
 const $ = (selector) => document.querySelector(selector)
+const main = $('main')
 const nav = $('nav')
 const search = $('[type=search]')
 const rows = [...nav.querySelectorAll('a')]
@@ -26,20 +27,23 @@ nav.addEventListener('focusin', (event) => {
   activate(event.target)
 })
 
+// At most one row is marked as the open one. Only this function sets or clears the mark.
+function mark(row) {
+  nav.querySelector('[aria-current]')?.removeAttribute('aria-current')
+  row?.setAttribute('aria-current', 'true')
+}
+
 function open(entry) {
+  mark(entry?.row)
   if (entry === current) return
   const top = entry?.row.getBoundingClientRect().top
   const fromOverview = !current
   if (fromOverview) overviewScroll = scrollY
-  else {
-    current.article.hidden = true
-    current.row.removeAttribute('aria-current')
-  }
+  else current.article.hidden = true
   current = entry
   filter('')
   if (!entry) return scrollTo(0, overviewScroll)
   entry.article.hidden = false
-  entry.row.ariaCurrent = 'true'
   activate(entry.row)
   scrollTo(0, 0)
   // The row stays at the height where it was clicked, when the list can scroll that far.
@@ -67,8 +71,10 @@ const linked = () => entries.find(({ path }) => path === location.pathname) ?? n
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 function show() {
   const entry = linked()
-  // Only opening from the overview and closing back to it are animated.
+  // Only opening from the overview and going back to it are animated.
   if (!entry === !current || reducedMotion.matches || !document.startViewTransition) return open(entry)
+  // The overview fades out with the row already marked, so a pressed row keeps its color.
+  if (entry) mark(entry.row)
   // The animation is dropped when the window is resized or another one starts.
   document.startViewTransition(() => open(linked())).ready.catch(() => {})
 }
@@ -101,27 +107,13 @@ window.onpagehide = () => {
   history.scrollRestoration = 'auto'
 }
 
-let pointer = null
-let hovered = null
-function hover(target) {
-  const row = target?.closest('nav a')
-  if (row === hovered) return
-  hovered?.removeAttribute('data-hovered')
-  row?.setAttribute('data-hovered', '')
-  hovered = row
-}
-nav.onpointerover = nav.onpointermove = (event) => {
-  if (event.pointerType !== 'mouse') return
-  pointer = { x: event.clientX, y: event.clientY }
-  hover(event.target)
-}
-nav.onpointerleave = nav.onpointercancel = () => {
-  pointer = null
-  hover()
-}
-// Browsers can defer :hover updates until scrolling stops.
+// Links are not tinted under the mouse while something scrolls. Not every browser has `scrollend`.
+// With a shorter wait, Safari still has :hover on the row from before the scroll.
+let scrolling = null
 nav.onscroll = window.onscroll = () => {
-  if (pointer) hover(document.elementFromPoint(pointer.x, pointer.y))
+  main.setAttribute('data-scrolling', '')
+  clearTimeout(scrolling)
+  scrolling = setTimeout(() => main.removeAttribute('data-scrolling'), 100)
 }
 
 document.onkeydown = (event) => {
@@ -132,7 +124,8 @@ document.onkeydown = (event) => {
     search.focus({ preventScroll: true })
     search.select()
   } else if (event.key === 'Escape') {
-    if (search.value) filter('')
+    // Ending a search leaves the open entry in place.
+    if (search.value || event.target === search) filter('')
     else if (current) go('/')
     search.blur()
   } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {

@@ -52,6 +52,19 @@
   src: local('Arial'), local('Liberation Sans'), local('Roboto');
 }
 
+/* How strongly the link under the mouse is tinted */
+@property --hover-strength {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+/* From 1 to 0 while something scrolls, which hides that tint */
+@property --hover-visibility {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
 @layer base {
   body {
     background: var(--paper);
@@ -68,6 +81,43 @@
     stroke: currentColor;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  /* The tint of the link under the mouse fades when it appears or disappears, and jumps when it
+     moves from link to link. Its strength grows on `main`, where the hovered link takes it from, and
+     fades out on the link that had it last. Scrolling hides it with a faster fade of its own. */
+  main a {
+    --hover-strength: 0%;
+    --hover-tint: color-mix(
+      in srgb,
+      var(--hover) calc(var(--hover-strength) * var(--hover-visibility)),
+      transparent
+    );
+    background: var(--hover-tint);
+  }
+  @media (hover: hover) {
+    @media (prefers-reduced-motion: no-preference) {
+      main {
+        transition:
+          --hover-strength 150ms ease-out,
+          --hover-visibility 75ms ease-out;
+      }
+      main a {
+        transition: --hover-strength 150ms ease-out;
+      }
+    }
+    main[data-scrolling] {
+      --hover-visibility: 0;
+    }
+    main:has(a:hover) {
+      --hover-strength: 100%;
+
+      & a {
+        transition: none;
+      }
+      & a:hover {
+        --hover-strength: inherit;
+      }
+    }
   }
   /* Between the overview and an entry, no element moves from one to the other. One fades out and
      then the other fades in, and a nudge that runs through both makes it look like one slide: to

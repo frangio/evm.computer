@@ -11,11 +11,10 @@
   grid-template: 'a' 'b' 'c' 'd' 'e' / minmax(0, 1fr);
   column-gap: 2rem;
 
-  @container (width >= 58rem) {
-    grid-template:
-      'a b' auto
-      'c d' auto
-      'c e' 1fr / minmax(0, 1fr) minmax(0, 1fr);
+  /* The bytes run down the left column and then down the right one. */
+  @container (58rem <= width < 77rem) {
+    display: block;
+    columns: 2;
   }
   @container (width >= 77rem) {
     grid-template:
@@ -38,14 +37,6 @@
   align-content: start;
   column-gap: 0.5rem;
   margin-bottom: 0.5rem;
-
-  /* The line of the heading is enough for the first row of panels. With two columns, the third
-     panel starts the second row, beside the precompiles. */
-  @container (58rem <= width < 77rem) {
-    &:nth-child(3) {
-      border-top: 3px solid var(--ink);
-    }
-  }
 }
 .precompiles {
   --name: 19ch;
@@ -58,6 +49,9 @@
 
       & .head {
         display: none;
+      }
+      & .group {
+        border-top: 0;
       }
     }
     &:has(+ &) {
@@ -85,6 +79,10 @@
   letter-spacing: 0;
 
   & :first-child {
+    grid-column: 2;
+    justify-self: end;
+  }
+  & :nth-child(2) {
     grid-column: 3;
   }
   & :last-child {
@@ -94,12 +92,10 @@
 }
 .group {
   padding-bottom: 0.25rem;
-
-  & + & {
-    border-top: 1px solid var(--rule);
-  }
+  border-top: 1px solid var(--rule);
 }
-/* The first digit of the bytes beside it, which stays in view while its group scrolls. */
+/* The first digit of the bytes beside it, which stays in view while its group scrolls. Precompiles
+   have addresses instead, so their bar is empty. */
 .digit {
   background: var(--hover);
   text-align: center;
@@ -109,38 +105,36 @@
     position: sticky;
     top: var(--list-top);
   }
-  &:empty {
-    background: none;
-  }
 }
 .rows {
   grid-column: 2 / -1;
 }
 .row {
+  position: relative;
   align-items: baseline;
-  padding-right: 0.375rem;
-  border-radius: var(--radius);
+  /* Starts just beside the digits' bar, which makes room for the third digit of address 100. */
+  margin-left: -0.375rem;
+  padding-inline: 0.375rem;
   color: inherit;
   text-decoration: none;
 
   &:focus-visible {
     outline-offset: -2px;
-  }
-  &[data-hovered] {
     background: var(--hover);
   }
-  &[aria-current] {
+  &:is([aria-current], :active) {
     background: var(--selection);
     color: var(--selection-text);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    &:not([aria-current]) {
-      transition: background-color 150ms ease-out;
-    }
-  }
+}
+/* The last row of a group takes the gap around the line below it, so the mouse goes from group to
+   group without leaving the rows. */
+.row:last-child::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 calc(-0.25rem - 1px);
 }
 .code {
-  /* The third digit of address 100 hangs to the left. */
   justify-self: end;
   color: var(--muted);
 }
@@ -169,19 +163,27 @@
 .overview:not(:has(.row:not([data-miss]))) .none {
   display: block;
 }
-/* Stacked panels run on without repeating their head, and searching lists only the matches, which
-   could be far apart. */
-@container (width < 58rem) {
+/* Stacked panels run on without repeating their head. */
+@container (width < 77rem) {
   .panel:has(+ .panel:not(.precompiles)) {
     margin-bottom: 0;
   }
-  .panel + .panel:not(.precompiles) {
-    border-top: 1px solid var(--rule);
+  .panel + .panel:not(.precompiles) .head {
+    display: none;
+  }
+}
+/* With two columns, the third panel starts the second one. */
+@container (58rem <= width < 77rem) {
+  .panel + .panel:nth-child(3) {
+    break-before: column;
 
     & .head {
-      display: none;
+      display: grid;
     }
   }
+}
+/* In one column, searching lists only the matches, which could be far apart. */
+@container (width < 58rem) {
   .row[data-miss],
   .group:not(:has(.row:not([data-miss]))),
   .panel:not(:has(.row:not([data-miss]))) {
@@ -206,13 +208,17 @@
     color: var(--muted);
     font-size: var(--text-xs);
   }
-  .head :nth-child(2) {
+  .head :nth-child(3) {
     display: none;
   }
 }
 /* Beside the details, which show the rest, it is an index of names. */
 @container (width < 17rem) {
-  .head :not(:first-child),
+  /* The link back to the overview takes its place. */
+  .panel:first-child .head {
+    display: none;
+  }
+  .head :nth-child(n + 3),
   .effect,
   .gas {
     display: none;

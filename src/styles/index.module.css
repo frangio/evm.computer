@@ -3,11 +3,14 @@
   /* Where the list starts in the box that scrolls it: the page, or the index itself. */
   --list-top: var(--header-height);
   --heading-size: clamp(1.25rem, 5vw, 1.75rem);
-  /* The search and close buttons, whose icons are 1em wide. */
+  /* The search button, whose icon is 1em wide. */
   --button-size: 1.75rem;
   /* Leaves as much space between "computer" and the magnifier as between the line and "computer":
      0.5em, less the empty space around the magnifier in its button, 0.225em of it in the icon. */
   --search-gap: calc(0.775 * var(--heading-size) - var(--button-size) / 2);
+  /* As tall as the head of the list, which the link back replaces beside the details. */
+  --back-size: 1.75rem;
+  --title-top: calc(var(--header-height) + var(--back-size));
   width: min(100% - 2.5rem, 90rem);
   margin-inline: auto;
 }
@@ -50,65 +53,72 @@
     font-weight: inherit;
   }
 }
-/* The close button lies over the end of the open entry's title, and stays in view with it. */
-.details {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  padding-bottom: 1.25rem;
-
-  & > * {
-    grid-area: 1 / 1;
-  }
-}
-.close {
-  place-self: start end;
+/* Leads from an open entry to the overview. It stays in view, above the entry on a phone and above
+   the index beside the details. */
+.back {
+  display: flex;
+  align-items: center;
+  /* Puts the label right above the codes in the index. */
+  gap: 0.77rem;
   position: sticky;
-  top: calc(var(--header-height) + 0.375rem);
+  top: var(--header-height);
   z-index: 2;
-  display: grid;
-  place-content: center;
-  width: var(--button-size);
-  height: var(--button-size);
-  margin-top: 0.875rem;
-  border-radius: var(--radius);
-  color: inherit;
-  font-size: var(--heading-size);
+  height: var(--back-size);
+  padding-block: 0.25rem;
+  /* The tint is as tall as a row of the index. */
+  background:
+    linear-gradient(var(--hover-tint) 0 0) content-box,
+    var(--paper);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: var(--text-2xs);
+  text-decoration: none;
 
-  &:hover {
-    background: var(--hover);
+  & span {
+    width: 1rem;
+    text-align: center;
   }
 }
-/* The magnifier and the cross, drawn in units of 1/1000 em */
-.header svg,
-.close svg {
+.details {
+  padding-bottom: 1.25rem;
+}
+/* The magnifier, drawn in units of 1/1000 em */
+.header svg {
   width: 1em;
   stroke-width: 90;
   stroke-linecap: butt;
 }
-.page:not(:has(article:not([hidden]))) .details {
+.page:not(:has(article:not([hidden]))) :is(.back, .details) {
   display: none;
 }
 .page:has(article:not([hidden])) {
   /* A phone shows the open entry, or the list while searching. */
   @media (width <= 740px) {
     &:has([type='search']:placeholder-shown) nav,
-    &:not(:has([type='search']:placeholder-shown)) .details {
+    &:not(:has([type='search']:placeholder-shown)) :is(.back, .details) {
       display: none;
     }
   }
   /* The list stays in place while the page scrolls the details. */
   @media (width > 740px) {
+    --title-top: var(--header-height);
+
     & .layout {
       display: grid;
       grid-template-columns: 15rem minmax(0, 1fr);
       align-items: start;
       column-gap: 3rem;
     }
+    & .back,
+    & nav {
+      grid-area: 1 / 1;
+    }
     & nav {
       --list-top: 0px;
       position: sticky;
-      top: var(--header-height);
-      max-height: calc(100dvh - var(--header-height));
+      top: calc(var(--header-height) + var(--back-size));
+      max-height: calc(100dvh - var(--header-height) - var(--back-size));
+      margin-top: var(--back-size);
       overflow: auto;
       scrollbar-width: none;
     }

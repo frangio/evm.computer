@@ -8,14 +8,14 @@
   align-items: baseline;
   gap: 1ch;
   position: sticky;
-  top: var(--header-height);
+  top: var(--title-top);
   z-index: 1;
   margin-block: 0.5rem -1px;
   padding-block: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--rule);
   background: var(--paper);
-  /* The longest names fit on one line with the code and the close button. */
-  font-size: min(2.25rem, (100cqi - 2.5rem) / 13);
+  /* The longest names fit on one line with the code. */
+  font-size: min(2.25rem, 100cqi / 13);
   font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1.15;
@@ -49,9 +49,6 @@
     text-align: center;
     text-decoration: none;
 
-    &:hover {
-      background: var(--hover);
-    }
     &[aria-current] {
       background: var(--selection);
       color: var(--selection-text);
@@ -89,7 +86,7 @@
   }
   & input {
     /* A field that gets the focus stops below the title. */
-    scroll-margin-top: 3rem;
+    scroll-margin-top: calc(3rem + var(--back-size));
   }
   /* Narrow cards put each label above its value. */
   @container (width < 24rem) {
