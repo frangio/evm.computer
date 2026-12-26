@@ -38,7 +38,12 @@ const changesTitle = (changes) => {
   <h2 class={styles.title}>
     <span class={styles.code}>{op.code}</span>
     <span>{op.name}</span>
-    {isUpcoming(op) && <Upcoming fork={op.fork} />}
+    {isUpcoming(op) && (
+      <span class={styles.upcoming}>
+        <span aria-hidden="true"><Upcoming fork={op.fork} /></span>
+        upcoming
+      </span>
+    )}
   </h2>
   {family && (
     <ol class={styles.variants} aria-label={`${family.family} variants`}>

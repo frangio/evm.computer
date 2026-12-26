@@ -29,6 +29,24 @@
   color: var(--muted);
   font-weight: 400;
 }
+/* At the end of the title, on its baseline. */
+.upcoming {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+
+  /* Leaves room for the longest names on a small phone. */
+  @container (width < 20rem) {
+    font-size: var(--text-2xs);
+  }
+}
 /* The numbers of a family, such as PUSH1 to PUSH32. */
 .variants {
   display: grid;
