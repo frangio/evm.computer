@@ -12,7 +12,8 @@ exactly one meaning.
 The proof goes through a parser, used only as a proof device: a recursive descent parser over the
 characters of the text, with the precedence of `Expr.prec` and `paren`, that reads back every
 well-formed cost from its text (`Expr.parse_text`). The parser takes fuel, a bound on the depth of
-its recursion, and reads back a cost from its text with any fuel that is large enough.
+its recursion, and reads back a cost from its text with any fuel that is large enough. It does not read `childrefund`, so
+the text of a refund has one meaning too (`Refund.text_injective`).
 -/
 
 public section
@@ -44,6 +45,7 @@ def fnOf (id : List Char) : Option Fn :=
   else if id = "dead".toList then some .dead
   else if id = "exists".toList then some .present
   else if id = "delegated".toList then some .delegated
+  else if id = "deleted".toList then some .deleted
   else if id = "jumpdest".toList then some .jumpdest
   else none
 
@@ -802,11 +804,12 @@ theorem term_rt (hn : NamesOk names) : ∀ t : Term, t.WellFormed names.length �
     have h13 := hne "gasleft" (by simp [reserved])
     have h14 := hne "returndatasize" (by simp [reserved])
     have h15 := hne "exists" (by simp [reserved])
-    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
+    have h16 := hne "deleted" (by simp [reserved])
+    simp at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
     refine ⟨1, fun m hm => ?_⟩
     obtain ⟨k, rfl, -⟩ := succ_of_ge hm
     rw [htext]
-    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    simp [term, hsp, fnOf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
       String.ofList_toList,
       List.Nodup.idxOf_getElem hn.1 i hi, hi]
   | .this, _, rest, hr => ⟨1, fun m hm => by
@@ -1086,5 +1089,28 @@ theorem Expr.text_injective {names : List String} (hn : NamesOk names) {e f : Ex
   have h1 := hNe (Ne + Nf) (by omega)
   rw [h, hNf (Ne + Nf) (by omega)] at h1
   exact (Option.some.inj h1).symm
+
+open Parse in
+/-- No operand is named `childrefund`, so no formula has that text. -/
+private theorem parse_childrefund {names : List String} (hn : NamesOk names) (n : Nat) :
+    Expr.parse names (n + 8) "childrefund" = none := by
+  have absent : "childrefund" ∉ names := fun h => (hn.2 _ h).2 (by simp [reserved])
+  simp [Expr.parse, e0, e1, e2, e3, e4, atom, term, span, fnOf, List.idxOf_lt_length_iff, absent]
+
+/-- The text of a refund has one meaning too. -/
+theorem Refund.text_injective {names : List String} (hn : NamesOk names) {r q : Refund}
+    (hr : r.ownExpr.WellFormed names.length) (hq : q.ownExpr.WellFormed names.length)
+    (h : r.text names = q.text names) : r = q := by
+  have own : ∀ {e : Expr}, e.WellFormed names.length → e.text names ≠ "childrefund" := by
+    intro e he text
+    obtain ⟨N, hN⟩ := Expr.parse_text hn he
+    have := hN (N + 8) (by omega)
+    rw [text, parse_childrefund hn] at this
+    cases this
+  cases r <;> cases q
+  · exact congrArg _ (Expr.text_injective hn hr hq h)
+  · exact absurd h (own hr)
+  · exact absurd h.symm (own hq)
+  · rfl
 
 end EvmComputer.Gas

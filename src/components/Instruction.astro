@@ -5,7 +5,7 @@ import styles from './Instruction.module.css'
 import Upcoming from './Upcoming.astro'
 
 const { op, row, family, open } = Astro.props
-const { stack, gasRange, halts, immediates = [], immediateLimits } = op
+const { stack, gasRange, refund, halts, immediates = [], immediateLimits } = op
 const stackRows = [
   { label: 'pops', words: stack?.before ?? [] },
   { label: 'pushes', words: stack?.after ?? [] },
@@ -120,6 +120,12 @@ const changesTitle = (changes) => {
         </dd>
       </div>
     )}
+    {refund && refund !== '0' && (
+      <div>
+        <dt>refund</dt>
+        <dd>{refund}</dd>
+      </div>
+    )}
     {halts && halts.when !== '0' && (
       <div>
         <dt>halts when</dt>
@@ -129,7 +135,13 @@ const changesTitle = (changes) => {
     <div>
       <dt>calculate</dt>
       {op.calculator ? (
-        <dd><Calculator name={op.name} inputs={op.calculator.inputs} /></dd>
+        <dd>
+          <Calculator
+            name={op.name}
+            inputs={op.calculator.inputs}
+            refund={refund !== '0' && refund !== 'childrefund'}
+          />
+        </dd>
       ) : (
         <dd class={styles.none}>Not available until the gas formula is known</dd>
       )}

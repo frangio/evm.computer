@@ -56,4 +56,9 @@ def Expr.memWords (env : Env) (words : Int) : List (Expr × Expr) → Int
 
 end
 
+/-- The value of a refund, when the child of the step adds `child`. -/
+def Refund.eval (env : Env) (child : Int) : Refund → Int
+  | .own e => e.eval env
+  | .child => child
+
 end EvmComputer.Gas

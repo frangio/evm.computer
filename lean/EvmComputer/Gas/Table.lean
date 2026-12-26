@@ -10,7 +10,7 @@ The gas formulas and error conditions of each opcode at each fork before Glamste
 range at `gasFork`.
 
 A table of one group gives the formula that the group's opcodes have at a fork, and does not check
-that the fork has the opcode. `gasCost` and `gasHalt` do, and give none for a fork that lacks it.
+that the fork has the opcode. `executionCost` and `gasHalt` do, and give none for a fork that lacks it.
 -/
 
 @[expose] public section
@@ -211,6 +211,31 @@ def sstoreCond (fork : Fork) : Expr :=
 /-- `static`: SELFDESTRUCT's own error condition, the static check of EIP-214. -/
 def selfdestructCond : Expr := .term .static
 
+/-- The refund of SSTORE at `fork`.
+
+Before Istanbul, 15000 to clear a slot. From Istanbul, EIP-2200 gives it only for a slot that had a
+value when the transaction started, takes it back when the slot gets a value again, and gives back
+the price of the first write when a write restores the value from the start. From London, clearing a
+slot gives 4800. -/
+def sstoreRefundExpr (fork : Fork) : Expr :=
+  let clear : Expr := .num (storageClearRefund fork)
+  if .istanbul ≤ fork then
+    let restore (berlin before : Nat) : Expr := .num (if .berlin ≤ fork then berlin else before)
+    .sub (.add (.add
+        (.ite clear (.and (.and (.ne original (.num 0)) (.ne current (.num 0))) (.eq value (.num 0))))
+        (.ite (restore 19900 19200)
+          (.and (.and (.eq original (.num 0)) (.ne current (.num 0))) (.eq value (.num 0)))))
+        (.ite (restore 2800 4200)
+          (.and (.and (.ne original (.num 0)) (.eq original value)) (.ne current value))))
+      (.ite clear (.and (.and (.ne original (.num 0)) (.eq current (.num 0))) (.ne value (.num 0))))
+  else .ite clear (.and (.ne current (.num 0)) (.eq value (.num 0)))
+
+/-- The refund of SELFDESTRUCT at `fork`: 24000 for the first deletion of the account, and nothing
+from London. -/
+def selfdestructRefundExpr (fork : Fork) : Expr :=
+  if .london ≤ fork then .num 0
+  else .ite (.num 24000) (.not (.term (.app .deleted .this)))
+
 end StateCosts
 
 open StateCosts in
@@ -365,16 +390,28 @@ def callRange : Op → Option (Nat × Option Nat)
 
 /-! ## Combined tables -/
 
-/-- The gas formula of an opcode at `fork`, from the first group that has one, or none when the fork
-lacks the opcode or is not covered. -/
-def gasCost (fork : Fork) (op : Op) : Option Expr :=
+/-- The refund of an opcode at `fork`: SSTORE and SELFDESTRUCT add their own, a call or a creation
+adds what its child does, and no other opcode adds any. -/
+def refundCost (fork : Fork) : Op → Refund
+  | .sstore => .own (StateCosts.sstoreRefundExpr fork)
+  | .selfdestruct => .own (StateCosts.selfdestructRefundExpr fork)
+  | .call | .callcode | .delegatecall | .staticcall | .create | .create2 => .child
+  | _ => .own (.num 0)
+
+/-- The formula of the execution gas of an opcode at `fork`, from the first group that has one, or
+none when the fork lacks the opcode or is not covered. -/
+def executionCost (fork : Fork) (op : Op) : Option Expr :=
   if Priced fork op then
     (fixedCost fork op).orElse fun _ => (memoryCost op).orElse fun _ =>
       (stateCost fork op).orElse fun _ => callCost fork op
   else none
 
+/-- The gas of an opcode at `fork`, both components, or none as for `executionCost`. -/
+def gasCost (fork : Fork) (op : Op) : Option Cost :=
+  (executionCost fork op).map ({ execution := ·, refund := refundCost fork op })
+
 /-- The gas an opcode needs at `fork` to go on, and its own error condition, from the first group
-that has them, or none as for `gasCost`. -/
+that has them, or none as for `executionCost`. -/
 def gasHalt (fork : Fork) (op : Op) : Option (Expr × Expr) :=
   if Priced fork op then
     (fixedHalt fork op).orElse fun _ => (memoryHalt op).orElse fun _ =>

@@ -47,18 +47,24 @@ without installing Astro. The build also rejects duplicate codes and names.
   as it says nothing else about the encoding.
 - `gas` is the text of a gas formula from `lean/EvmComputer/Gas/`, shown as is, such as `3`
   or `10 + 50 × ⌈log256(exponent + 1)⌉`, or `?` when the cost is not described yet.
-- `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas` and
-  `calculator` as above. `code` is the address in uppercase hex without `0x`, at least two digits,
+- `refund` is the text of what the step adds to the transaction's refund counter, in the same
+  language. It is `0` for most instructions, and `childrefund` for a call or a creation, which adds
+  what its child does. It stays apart from `gas` because the transaction pays it back at its end, up
+  to a cap. The page leaves out a refund of `0`.
+- `precompiles` lists the precompiled contracts, each with `code`, `name`, `fork`, `gas`, `refund`
+  and `calculator` as above. `code` is the address in uppercase hex without `0x`, at least two digits,
   such as `0A` or `100`, and its page has three digits, as in `/precompile/00A`. A precompile has
-  no stack, and its formula reads numbers from the call data, such as `size`. No precompile shares a name with an instruction.
-- `calculator.inputs` lists the formula's inputs in the order its WebAssembly function takes
-  them, each with its text and whether it is a yes/no fact. The function, named after the
-  instruction, is in the WAT module at `gas.wat` of `data/instructions.json`.
+  no stack, and its formula reads numbers from the call data, such as `size`. No precompile shares a
+  name with an instruction.
+- `calculator.inputs` lists the inputs of the two formulas in the order their WebAssembly function
+  takes them, each with its text and whether it is a yes/no fact. The function returns the execution
+  gas and the refund, a signed number that leaves out a child's. It is named after the instruction,
+  in the WAT module at `gas.wat` of `data/instructions.json`.
 - `history` lists the eras of the instruction or the precompile, oldest first. Each has the `fork`
-  that starts it, its `gas`, `halts` and `calculator`, and `changes`: `introduced` for the first, then
+  that starts it, its `gas`, `refund`, `halts` and `calculator`, and `changes`: `introduced` for the first, then
   `gas` when the gas formula changed, `halts` when the error condition `when` did, `refund` when the
-  refund that a step adds did, and `behavior` when what it does apart from gas did. An era's
-  calculator also names its `function`: the instruction for the formula at Fusaka, or a name such
+  refund did, and `behavior` when what it does apart from gas did. An era's
+  calculator also names its `function`: the instruction for the formulas at Fusaka, or a name such
   as `SLOAD@Istanbul`. The page lists each fork with its changes.
 
 Astro renders the overview and the details from `src/components/`. The stack effects in the
@@ -91,8 +97,8 @@ EthLib's dependencies.
 
 `lean/EvmComputer/Instructions.lean` defines what an entry means: `Describes e op` holds when
 EthLib's own readers read the entry's code and fork back as the opcode's byte and fork, its name
-is the opcode's mnemonic, and its gas is the text of a formula that EthLib's interpreter pays at
-Fusaka, the last fork before Glamsterdam. It proves that every entry describes an opcode, that
+is the opcode's mnemonic, its gas is the text of a formula that EthLib's interpreter pays at Fusaka,
+the last fork before Glamsterdam, and its refund is the text of what the interpreter adds there. It proves that every entry describes an opcode, that
 exactly one entry describes each EthLib opcode, and that names are distinct. Each name is the
 uppercase name of the opcode's constructor in EthLib, with the number for PUSH, DUP, SWAP and LOG.
 
@@ -107,13 +113,16 @@ when all bytes are valid, as for PUSH.
 
 Gas formulas are expressions in the language of `lean/EvmComputer/Gas/Expr.lean`: arithmetic,
 `⌈log256⌉`, `⌊log2⌋`, `max`, `(e if c)`, comparisons, `mem(offset, size; …)`, and terms such as
-`cold(address)` or `childgas`, the gas a call's child used. `Gas/Meaning.lean` says what a formula
-claims about EthLib's interpreter, and `Gas/Costs/` proves each opcode's formula, group by group.
+`cold(address)` or `childgas`, the gas a call's child used. A cost is a vector of two components
+(`Cost` in `Gas/Syntax.lean`): the execution gas that a step takes, and the refund that it adds.
+`Gas/Meaning.lean` says what each claims about EthLib's interpreter (`Means`, `RefundsExactly`), and
+`Gas/Costs/` proves each opcode's execution gas, group by group, and its refund in `Refund.lean`.
 `Gas/Parse.lean` proves that printing is injective, so each text has one meaning.
 
-The calculator runs WebAssembly that `Gas/Wasm.lean` compiles from each formula. Its correctness
+The calculator runs WebAssembly that `Gas/Wasm.lean` compiles from each cost. Its correctness
 is proved against [Talos](https://github.com/cajal-technologies/talos)'s semantics of
-WebAssembly: a function returns the formula's value or traps when a value leaves [0, 2⁶³). The
+WebAssembly: a function returns the values of both components or traps when a value leaves
+[0, 2⁶³), where only the refund itself can be negative. The
 exporter checks that Talos's decoder reads the shipped WAT text back as the proved module. An
 address is never an input: a comparison of two addresses is one yes/no input.
 
@@ -132,10 +141,11 @@ Each entry's `history` comes from the same formulas at every fork. The tables in
 take the fork, and `Gas/Costs/` proves them at each fork before Glamsterdam, whose state gas they do
 not cover. `Instructions/Data.lean` evaluates every fork and starts an era where the texts change.
 `DescribesHistory` in `Instructions.lean` says what that means: at each fork that has the
-instruction, the last era that has started gives what EthLib's interpreter pays and when it halts.
+instruction, the last era that has started gives what EthLib's interpreter pays, what it refunds and
+when it halts.
 The precompiles have a history of the same form. `gasRange` is for Fusaka only.
 
-The forks tagged `refund` and `behavior` are written by hand in `Behavior/Data.lean` and
+The forks tagged `behavior` are written by hand in `Behavior/Data.lean` and
 `Precompiles/Data.lean`, and `Behavior.lean` proves the lists exact: a fork is listed if and only if
 EthLib's step there differs from the step at the fork before it. `Behavior/Meaning.lean` says what
 is compared: the steps from any two frames that are equal but for gas, and for a creation also what

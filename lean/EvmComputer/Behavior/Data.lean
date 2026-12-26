@@ -5,8 +5,8 @@ public import EthLib.Execution.Evm.Op
 /-!
 # Behavior data
 
-The forks that change what an opcode does apart from its gas, and those that change the refund that
-it adds. `EvmComputer.Behavior` proves that these are all of them before Glamsterdam.
+The forks that change what an opcode does apart from its gas. `EvmComputer.Behavior` proves that these
+are all of them before Glamsterdam.
 -/
 
 @[expose] public section
@@ -31,16 +31,6 @@ def behaviorForks : Op → List Fork
   | .prevrandao => [.paris]
   | .selfdestruct => [.dencun]
   | .call | .callcode | .delegatecall | .staticcall => [.pectra]
-  | _ => []
-
-/-- The forks after the one that adds an opcode that change the refund that its step adds.
-
-* SSTORE: net metering (EIP-2200), its prices from Berlin (EIP-2929), and the smaller refund to clear
-  a slot (EIP-3529).
-* SELFDESTRUCT: no refund (EIP-3529). -/
-def refundForks : Op → List Fork
-  | .sstore => [.istanbul, .berlin, .london]
-  | .selfdestruct => [.london]
   | _ => []
 
 end EvmComputer.Behavior

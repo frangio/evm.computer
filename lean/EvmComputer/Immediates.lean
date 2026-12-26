@@ -1,7 +1,7 @@
 module
 
 public import EvmComputer.Immediates.Meaning
-public import EvmComputer.Behavior.Refund
+public import EvmComputer.Gas.Costs.Refund
 public import EthLib.Base.Proofs.ByteOrder
 public import EthLib.Execution.Proofs.Evm.Instructions.StackN
 public import EthLib.Execution.Proofs.Evm.Machine.Memory
@@ -20,7 +20,7 @@ namespace EvmComputer
 open EthLib.Base (Fork Address Bytes32 U256 bind_ok_iff)
 open EthLib.Base.ByteOrder (ofBE toBE)
 open EthLib.Execution.Evm
-open Behavior (Gives)
+open Gas.Refunds (Gives)
 
 /-! ## Decoding -/
 

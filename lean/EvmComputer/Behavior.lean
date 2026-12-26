@@ -3,16 +3,14 @@ module
 public import EvmComputer.Behavior.Changes
 public import EvmComputer.Behavior.Data
 public import EvmComputer.Behavior.Precompiles
-public import EvmComputer.Behavior.Refund
 
 /-!
 # Behavior
 
-The forks that `behaviorForks` and `refundForks` list for an opcode, and `Precompiles.behaviorForks`
-for a precompile, are exactly those that change its behavior or its refund, among the forks before
-Glamsterdam: between two forks with none of them in between, nothing changes (`sameBehavior`,
-`sameRefund`, `samePrecompile_unlisted`), and each of them differs from the fork before it
-(`mem_behaviorForks`, `mem_refundForks`, `mem_precompile_behaviorForks`).
+The forks that `behaviorForks` lists for an opcode, and `Precompiles.behaviorForks` for a precompile,
+are exactly those that change its behavior, among the forks before Glamsterdam: between two forks with
+none of them in between, nothing changes (`sameBehavior`, `samePrecompile_unlisted`), and each of them
+differs from the fork before it (`mem_behaviorForks`, `mem_precompile_behaviorForks`).
 
 `EvmComputer.Behavior.Meaning` says what is compared.
 -/
@@ -106,59 +104,6 @@ theorem mem_behaviorForks [Early f] [Early g] {op : Op} (since : op.since ≤ f)
     · exact at_ h (next_of (by decide) rfl) fun h => call_pectra (by simp) h.1
   · by_contra k
     exact h (sameBehavior since (Nat.le_of_lt next.1) (next.noneBetween k))
-
-/-- An opcode adds the same refund at two forks with no listed change after the first and up to the
-second. -/
-theorem sameRefund [Early f] [Early g] {op : Op} (since : op.since ≤ f) (hfg : f ≤ g)
-    (none : NoneBetween (refundForks op) f g) : SameRefund f g op := by
-  by_cases plain : IsSpecial op = false
-  · exact sameRefund_of_sameStep (sameStep_plain plain since hfg)
-  unfold IsSpecial at plain
-  split at plain
-  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_prevrandao hpc hop)
-      fun _ hpc hop => step_refund_prevrandao hpc hop
-  · exact sameRefund_of_sameStep (sameStep_sstore hfg fun _ =>
-      sstoreRefund_eq (none.side hfg (by simp [refundForks])) (none.side hfg (by simp [refundForks]))
-        (none.side hfg (by simp [refundForks])))
-  · have side := none.side hfg (x := .london) (by simp [refundForks])
-    by_cases london : .london ≤ f
-    · exact sameRefund_of_none hfg
-        (fun _ hpc hop => step_refund_selfdestruct london hpc hop)
-        fun _ hpc hop => step_refund_selfdestruct (side.mp london) hpc hop
-    · -- Both forks are before London, so before Dencun.
-      have london' : ¬.london ≤ g := fun h => london (side.mpr h)
-      refine sameRefund_of_sameStep (sameStep_selfdestruct hfg ⟨fun h => ?_, fun h => ?_⟩ fun _ => ?_)
-      · exact absurd (Nat.le_trans (by decide) h) london
-      · exact absurd (Nat.le_trans (by decide) h) london'
-      · simp only [EthLib.Execution.Evm.selfdestructRefund, ge_iff_le, london, london', ↓reduceIte]
-  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
-      fun _ hpc hop => step_refund_call rfl hpc hop
-  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
-      fun _ hpc hop => step_refund_call rfl hpc hop
-  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
-      fun _ hpc hop => step_refund_call rfl hpc hop
-  · exact sameRefund_of_none hfg (fun _ hpc hop => step_refund_call rfl hpc hop)
-      fun _ hpc hop => step_refund_call rfl hpc hop
-  · exact sameRefund_of_sameStep (sameStep_create hfg)
-  · exact sameRefund_of_sameStep (sameStep_create2 since hfg)
-  · exact absurd rfl plain
-
-/-- The forks that `refundForks` lists are those that change the refund of an opcode. -/
-theorem mem_refundForks [Early f] [Early g] {op : Op} (since : op.since ≤ f) (next : Next f g) :
-    g ∈ refundForks op ↔ ¬SameRefund f g op := by
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · have at_ : ∀ {a b : Fork}, g = b → Next a b → ¬SameRefund a b op → ¬SameRefund f g op := by
-      rintro a b rfl n h
-      rwa [next_eq next n]
-    unfold refundForks at h
-    split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    · rcases h with h | h | h
-      · exact at_ h (next_of (by decide) rfl) sstore_istanbul
-      · exact at_ h (next_of (by decide) rfl) sstore_berlin
-      · exact at_ h (next_of (by decide) rfl) sstore_london
-    · exact at_ h (next_of (by decide) rfl) selfdestruct_london
-  · by_contra k
-    exact h (sameRefund since (Nat.le_of_lt next.1) (next.noneBetween k))
 
 /-! ## Precompiles -/
 

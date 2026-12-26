@@ -62,6 +62,7 @@ theorem addressOf_mod (n : Nat) : addressOf (n % 2 ^ 160) = addressOf n := by
 private theorem eval_num {env : Env} {n : Nat} : (Expr.num n).eval env = n := rfl
 private theorem eval_term {env : Env} {t : Term} : (Expr.term t).eval env = env t := rfl
 private theorem eval_add {env : Env} {a b : Expr} : (Expr.add a b).eval env = a.eval env + b.eval env := rfl
+private theorem eval_sub {env : Env} {a b : Expr} : (Expr.sub a b).eval env = a.eval env - b.eval env := rfl
 private theorem eval_mul {env : Env} {a b : Expr} : (Expr.mul a b).eval env = a.eval env * b.eval env := rfl
 private theorem eval_divCeil {env : Env} {a b : Expr} : (Expr.divCeil a b).eval env = -(-a.eval env / b.eval env) := rfl
 private theorem eval_ite {env : Env} {a c : Expr} :
@@ -231,6 +232,19 @@ private theorem ofBool_ne_zero (p : Prop) [Decidable p] : (ofBool (decide p) ≠
 private theorem bit_ne_zero (p : Prop) [Decidable p] : ((bit p : Int) ≠ 0) = p := by
   by_cases h : p <;> simp [h, bit]
 
+/-- The values of the slot, and the new value, in a frame whose top words are the key and the new
+value. -/
+private theorem sstore_env {evm : Evm fork Nat} {word new : U256} {rest : List U256}
+    (hs : evm.stack.val = word :: new :: rest) :
+    (envOf (addressOperand .sstore) evm 0) (.app .original (.operand 0)) =
+      (evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes).toNat ∧
+    (envOf (addressOperand .sstore) evm 0) (.app .current (.operand 0)) =
+      (evm.state.getStorage evm.message.currentTarget word.toBeBytes).toNat ∧
+    (envOf (addressOperand .sstore) evm 0) (.operand 1) = new.toNat := by
+  refine ⟨?_, ?_, ?_⟩ <;>
+    simp only [envOf, val_app, val_operand, Fn.value, addressOperand, Bool.false_eq_true, ↓reduceIte,
+      hs, List.getD_cons_succ, List.getD_cons_zero, keyOf_toNat]
+
 /-- The value of `sstoreExpr` in a frame whose top words are the key and the new value. -/
 theorem sstore_eval [Early fork] {evm : Evm fork Nat} {word new : U256} {rest : List U256}
     (hs : evm.stack.val = word :: new :: rest) :
@@ -238,17 +252,7 @@ theorem sstore_eval [Early fork] {evm : Evm fork Nat} {word new : U256} {rest : 
       (sstoreCost fork (evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes)
         (evm.state.getStorage evm.message.currentTarget word.toBeBytes) new
         (coldSlot evm word.toBeBytes) : Int) := by
-  have ho : (envOf (addressOperand .sstore) evm 0) (.app .original (.operand 0)) =
-      (evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes).toNat := by
-    simp only [envOf, val_app, val_operand, Fn.value, addressOperand, Bool.false_eq_true, ↓reduceIte,
-      hs, List.getD_cons_zero, keyOf_toNat]
-  have hc : (envOf (addressOperand .sstore) evm 0) (.app .current (.operand 0)) =
-      (evm.state.getStorage evm.message.currentTarget word.toBeBytes).toNat := by
-    simp only [envOf, val_app, val_operand, Fn.value, addressOperand, Bool.false_eq_true, ↓reduceIte,
-      hs, List.getD_cons_zero, keyOf_toNat]
-  have hv : (envOf (addressOperand .sstore) evm 0) (.operand 1) = new.toNat := by
-    simp only [envOf, val_operand, addressOperand, Bool.false_eq_true, ↓reduceIte, hs,
-      List.getD_cons_succ, List.getD_cons_zero]
+  obtain ⟨ho, hc, hv⟩ := sstore_env hs
   have hk : (envOf (addressOperand .sstore) evm 0) (.app2 .coldSlot .this (.operand 0)) =
       bit (word.toBeBytes ∉ evm.substate.accessedStorageKeys.getD evm.message.currentTarget ∅) := by
     simp only [envOf, val_app2, val_this, val_operand, Fn.value, addressOperand, Bool.false_eq_true,
@@ -322,6 +326,34 @@ theorem sstore_eval [Early fork] {evm : Evm fork Nat} {word new : U256} {rest : 
       GasCosts.COLD_STORAGE_WRITE]
     by_cases h4 : c = 0#256 <;> by_cases h5 : new = 0#256 <;>
       simp [h4, h5]
+
+/-- The value of `sstoreRefundExpr` in a frame whose top words are the key and the new value. -/
+theorem sstoreRefund_eval [Early fork] {evm : Evm fork Nat} {word new : U256} {rest : List U256}
+    (hs : evm.stack.val = word :: new :: rest) :
+    (sstoreRefundExpr fork).eval (envOf (addressOperand .sstore) evm 0) =
+      sstoreRefund fork (evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes)
+        (evm.state.getStorage evm.message.currentTarget word.toBeBytes) new := by
+  obtain ⟨ho, hc, hv⟩ := sstore_env hs
+  generalize evm.state.getStorageOriginal evm.message.currentTarget word.toBeBytes = o at ho ⊢
+  generalize evm.state.getStorage evm.message.currentTarget word.toBeBytes = c at hc ⊢
+  have e1 : ∀ x y : U256, ((x.toNat : Int) = y.toNat) = (x = y) := fun x y => by
+    rw [Int.ofNat_inj, BitVec.toNat_inj]
+  have e0 : ∀ x : U256, ((x.toNat : Int) = 0) = (x = 0) := fun x =>
+    propext ((Int.natCast_eq_zero).trans (toNat_eq_zero_iff x))
+  simp only [sstoreRefundExpr, sstoreRefund, sstoreCase, sstoreReadCost, sstoreResetCost, sloadCost, not_glamsterdam,
+    ge_iff_le, ↓reduceIte, GasCosts.STORAGE_SET, GasCosts.WARM_ACCESS, GasCosts.COLD_STORAGE_WRITE,
+    GasCosts.COLD_STORAGE_ACCESS]
+  generalize storageClearRefund fork = r
+  have hb' : .berlin ≤ fork → .istanbul ≤ fork := fun h => from_earlier h
+  by_cases hi : .istanbul ≤ fork <;> by_cases hb : .berlin ≤ fork <;>
+    try exact absurd (hb' hb) hi
+  all_goals
+    simp only [hb, hi, ↓reduceIte, eval_add, eval_sub, eval_num, eval_ite,
+      eval_and, eval_eq, eval_ne, eval_term, ho, hc, hv, Int.ofNat_zero, ofBool_ne_zero, ne_eq, e1,
+      e0, decide_eq_true_eq]
+    by_cases h1 : o = 0 <;> by_cases h2 : c = 0 <;> by_cases h3 : new = 0 <;>
+      by_cases h4 : o = new <;> by_cases h5 : c = new <;> subst_vars <;>
+      simp_all [Int.sub_eq_add_neg, Int.add_comm]
 
 theorem sstoreStateGas_eq [Early fork] (o c n : U256) : sstoreStateGas fork o c n = 0 := by
   by_cases h : .istanbul ≤ fork <;>
@@ -456,6 +488,17 @@ theorem selfdestruct_eval [Early fork] {evm : Evm fork Nat} {w : U256} {rest : L
         Bool.false_eq_true]
       cases evm.state.accountExists (toAddressMasked w) <;> simp [bit]
     · simp [hsd, htw, hb, eval_num]
+
+/-- The value of `selfdestructRefundExpr`: the refund, unless the account is already deleted. -/
+theorem selfdestructRefund_eval (evm : Evm fork Nat) :
+    (selfdestructRefundExpr fork).eval (envOf (addressOperand .selfdestruct) evm 0) =
+      ((if evm.message.currentTarget ∈ evm.substate.accountsToDelete then 0
+        else selfdestructRefund fork : Nat) : Int) := by
+  by_cases hl : .london ≤ fork
+  · simp [selfdestructRefundExpr, selfdestructRefund, hl, eval_num]
+  · by_cases hd : evm.message.currentTarget ∈ evm.substate.accountsToDelete <;>
+      simp [selfdestructRefundExpr, selfdestructRefund, hl, hd, eval_ite, eval_num, eval_not,
+        eval_term, envOf, val_app, val_this, Fn.value, addressOf_this, bit, ofBool]
 
 theorem selfdestructStep_takes [Early fork] :
     TakesUnlessHalt (selfdestructStep fork) fun evm =>
@@ -669,6 +712,14 @@ private theorem selfdestructExpr_wf (fork : Fork) : (selfdestructExpr fork).Well
     ⟨wf_ite ⟨trivial, trivial, by decide, h0⟩ trivial,
       trivial, ⟨by decide, h0⟩, ⟨by decide, trivial⟩, trivial⟩
     (wf_ite ⟨trivial, trivial, by decide, h0⟩ trivial)
+
+theorem sstoreRefundExpr_wf (fork : Fork) : (sstoreRefundExpr fork).WellFormed 2 := by
+  unfold sstoreRefundExpr
+  split <;> simp [Expr.WellFormed, Term.WellFormed]
+
+theorem selfdestructRefundExpr_wf (fork : Fork) : (selfdestructRefundExpr fork).WellFormed 1 := by
+  unfold selfdestructRefundExpr
+  split <;> simp [Expr.WellFormed, Term.WellFormed]
 
 private theorem sstoreCond_wf (fork : Fork) : (sstoreCond fork).WellFormed 2 :=
   wf_ite ⟨⟨trivial, trivial⟩, trivial⟩ trivial

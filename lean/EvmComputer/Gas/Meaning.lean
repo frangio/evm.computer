@@ -56,6 +56,7 @@ def Fn.value (evm : Evm fork Nat) : Fn → Nat → Nat → Nat
   | .dead, a, _ => bit (!evm.state.isAccountAlive (addressOf a))
   | .present, a, _ => bit (evm.state.accountExists (addressOf a))
   | .delegated, a, _ => bit (isValidDelegation (codeAt evm (addressOf a)))
+  | .deleted, a, _ => bit (addressOf a ∈ evm.substate.accountsToDelete)
   | .jumpdest, x, _ => bit (isValidJumpDest evm.validJumpDestinations x)
   | .coldSlot, a, k =>
     bit (keyOf k ∉ evm.substate.accessedStorageKeys.getD (addressOf a) ∅)
@@ -107,10 +108,32 @@ def CostsExactly (fork : Fork) (op : Op) (cost : Evm fork Nat → Nat → Int) :
       ∀ child after, child.gas ≤ message.gas → resume child = .ok after →
         (after.gas : Int) = evm.gas - cost evm (message.gas - child.gas))
 
-/-- What a gas cost says about `op` at `fork`: the opcode exists at the fork, so the claim is not
-vacuous, and it pays the cost. -/
+/-- What a formula of execution gas says about `op` at `fork`: the opcode exists at the fork, so the
+claim is not vacuous, and it pays the value of the formula. -/
 def Means (fork : Fork) (op : Op) (e : Expr) : Prop :=
   op.since ≤ fork ∧ CostsExactly fork op fun evm used => e.eval (envOf (addressOperand op) evm used)
+
+/-- The refund counter of a frame, which can be negative. -/
+abbrev refundOf (evm : Evm fork Nat) : Int := evm.substate.refundCounter
+
+/-- At `fork`, `op` adds exactly the refund `r` to the counter of the frame:
+
+* a step that runs `op` and gives the next frame, without halting on an error other than REVERT,
+  adds the value of `r` in the frame before the step, with 0 for a child;
+* a step that runs `op` and starts a child goes on from the frame that ends the child with that
+  value added, where the child adds its own counter, which starts at 0, or 0 when it fails.
+
+A step that halts on an error loses the counter of its frame, so the claim leaves it out. -/
+def RefundsExactly (fork : Fork) (op : Op) (r : Refund) : Prop :=
+  (∀ (evm after : Evm fork Nat) (hpc : evm.pc < evm.code.size),
+    Op.ofByte fork evm.code[evm.pc] = some op → step fork evm = .ok (.next after) →
+      (after.error = none ∨ after.error = some .revert) →
+      refundOf after = refundOf evm + r.eval (envOf (addressOperand op) evm 0) 0) ∧
+  (∀ (evm caller : Evm fork Nat) (message : Message fork) resume (hpc : evm.pc < evm.code.size),
+    Op.ofByte fork evm.code[evm.pc] = some op → step fork evm = .ok (.child caller message resume) →
+      ∀ child after, resume child = .ok after →
+        refundOf after = refundOf evm + r.eval (envOf (addressOperand op) evm 0)
+          (if child.error.isNone then refundOf child else 0))
 
 /-! ## Error conditions -/
 

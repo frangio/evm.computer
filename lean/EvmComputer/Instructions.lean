@@ -23,9 +23,9 @@ The theorems state that every entry describes an opcode, that every opcode is de
 exactly one entry, which appears once, and that the names are distinct.
 
 `DescribesHistory` says what a history means: at every fork before Glamsterdam that has the opcode or
-the precompile, the last era that has started gives the gas and the errors of EthLib at that fork,
-and a fork is tagged `refund` or `behavior` exactly when EthLib's refund or behavior differs from
-the fork before it.
+the precompile, the last era that has started gives the gas, the refund and the errors of EthLib at
+that fork, and a fork is tagged `behavior` exactly when EthLib's behavior differs from the fork
+before it.
 
 This is a plain file, not a module: `names_nodup` evaluates `Nat.repr` and `String` equality
 in the kernel, and a module does not see those bodies of the Lean core.
@@ -35,7 +35,7 @@ namespace EvmComputer
 
 open EthLib.Base (Fork byteHexDigits hexBytes?)
 open EthLib.Execution.Evm (Op)
-open Gas (Expr gasCost)
+open Gas (Expr Cost Refund gasCost)
 
 /-- EthLib's hex reader reads the code of a byte back as that byte,
 and the code has only digits and uppercase letters. -/
@@ -198,12 +198,15 @@ theorem all_nodup : all.Nodup := by
   omega
 
 /-- What the gas fields of rules mean at a fork: either the opcode has no formula, shown as `?`, or
-the gas is the text of a formula that EthLib's interpreter pays at the fork, and the calculator asks
-for that formula's inputs. The text names one formula, by `gas_names_one_formula`. -/
+the gas and the refund are the texts of the two components of a cost: EthLib's interpreter takes the
+one and adds the other at the fork, and the calculator asks for the inputs of both. The texts name one
+cost, by `gas_names_one_cost`. -/
 def DescribesGas (fork : Fork) (r : Rules) (op : Op) : Prop :=
   let names := (inputs op).getD []
-  (r.gas = "?" ∧ r.calculator = none) ∨
-    ∃ g : Expr, g.WellFormed names.length ∧ g.text names = r.gas ∧ Gas.Means fork op g ∧
+  (r.gas = "?" ∧ r.refund = none ∧ r.calculator = none) ∨
+    ∃ g : Cost, g.WellFormed names.length ∧ g.execution.text names = r.gas ∧
+      r.refund = some (g.refund.text names) ∧ Gas.Means fork op g.execution ∧
+      Gas.RefundsExactly fork op g.refund ∧
       r.calculator = some ((g.inputs (Gas.addressOperand op)).map fun i => (i.text names, i.isFact))
 
 /-- What the error field of rules means at a fork: either not described yet, or the texts of a gas
@@ -221,11 +224,11 @@ theorem rules_describe (fork : Fork) (op : Op) :
       DescribesHalts fork ((opTimeline op).rules fork) op := by
   constructor
   · cases h : gasCost fork op with
-    | none => exact .inl ⟨by simp [Timeline.rules, opTimeline, h],
-        by simp [Timeline.rules, opTimeline, h]⟩
+    | none => exact .inl (by simp [Timeline.rules, opTimeline, h])
     | some g =>
       exact .inr ⟨g, Gas.gasCost_wellFormed h, by simp [Timeline.rules, opTimeline, h],
-        Gas.gasCost_means h, by simp [Timeline.rules, opTimeline, h]⟩
+        by simp [Timeline.rules, opTimeline, h], (Gas.gasCost_means h).1, (Gas.gasCost_means h).2,
+        by simp [Timeline.rules, opTimeline, h]⟩
   · cases h : Gas.gasHalt fork op with
     | none => exact .inl (by simp [Timeline.rules, opTimeline, h])
     | some p =>
@@ -238,7 +241,7 @@ no era shows `?` there. -/
 theorem priced_isSome {fork : Fork} {op : Op} (h : Gas.Priced fork op) :
     (gasCost fork op).isSome ∧ (Gas.gasHalt fork op).isSome := by
   have hs := h
-  simp only [gasCost, Gas.gasHalt, h, ite_true]
+  simp only [gasCost, Gas.executionCost, Gas.gasHalt, h, ite_true]
   cases op <;> first
     | exact ⟨rfl, rfl⟩
     | exact absurd (Nat.lt_of_le_of_lt hs.1 hs.2) (by decide)
@@ -249,24 +252,24 @@ theorem priced_isSome {fork : Fork} {op : Op} (h : Gas.Priced fork op) :
 def Era.StartsAt (era : Era) (fork : Fork) : Prop := Fork.ofName? era.fork.decapitalize = some fork
 
 /-- What the history of an opcode or a precompile means, given the fork that adds it, what rules
-say at a fork, and when two forks have the same refund and the same behavior.
+say at a fork, and when two forks have the same behavior.
 
 * The first era is the introduction, at the fork that adds it.
 * The rules or the tags of each later era show a change: `gas` when its formula is not that of the
-  era before it, and `halts` when its error condition is not.
-* Between a fork and the next, both before Glamsterdam, `refund` marks the next exactly when the
-  refund changes, and `behavior` exactly when the behavior does.
+  era before it, `halts` when its error condition is not, and `refund` when its refund is not.
+* Between a fork and the next, both before Glamsterdam, `behavior` marks the next exactly when the
+  behavior changes.
 * At each fork from the first and before Glamsterdam, the last era that starts at or before the fork
   says what holds there. What Glamsterdam adds has one era. -/
 def DescribesHistory (history : List Era) (since : Fork) (describes : Fork → Rules → Prop)
-    (sameRefund sameBehavior : Fork → Fork → Prop) : Prop :=
+    (sameBehavior : Fork → Fork → Prop) : Prop :=
   (∃ first rest, history = first :: rest ∧ first.StartsAt since ∧ first.changes = ["introduced"]) ∧
   history.IsChain (fun a b =>
     ("gas" ∈ b.changes ↔ a.gas ≠ b.gas) ∧
       ("halts" ∈ b.changes ↔ a.halts.map (·.2) ≠ b.halts.map (·.2)) ∧
+      ("refund" ∈ b.changes ↔ a.refund ≠ b.refund) ∧
       (a.toRules ≠ b.toRules ∨ b.changes ≠ [])) ∧
   (∀ before fork, Behavior.Next before fork → since ≤ before → fork < .glamsterdam →
-    ((∃ era ∈ history, era.StartsAt fork ∧ "refund" ∈ era.changes) ↔ ¬sameRefund before fork) ∧
     ((∃ era ∈ history, era.StartsAt fork ∧ "behavior" ∈ era.changes) ↔
       ¬sameBehavior before fork)) ∧
   ∀ fork, since ≤ fork → (fork < .glamsterdam ∨ fork = since) →
@@ -317,15 +320,23 @@ theorem erasFrom_current {before : Option Rules} {fs : List Fork}
         · exact ⟨[], _, _, rfl, Nat.le_of_lt (hlt _ hf), Option.some.inj same, h⟩
         · exact ⟨_ :: a, c, l, by rw [h]; rfl, h1, h2, h3⟩
 
-/-- The tags of `other` are only `refund` and `behavior`. -/
-def OtherTags : Prop := ∀ fork, ∀ tag ∈ t.other fork, tag = "refund" ∨ tag = "behavior"
+/-- What each tag of a fork after the first says. -/
+theorem mem_changes (before : Rules) (fork : Fork) :
+    ("gas" ∈ t.changes (some before) fork ↔ before.gas ≠ (t.rules fork).gas) ∧
+      ("halts" ∈ t.changes (some before) fork ↔
+        before.halts.map (·.2) ≠ (t.rules fork).halts.map (·.2)) ∧
+      ("refund" ∈ t.changes (some before) fork ↔ before.refund ≠ (t.rules fork).refund) ∧
+      ("behavior" ∈ t.changes (some before) fork ↔ fork ∈ t.behavior) := by
+  simp only [changes, List.mem_append]
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> split <;> split <;> split <;> split <;> simp [*]
 
 variable {t}
 
-theorem erasFrom_isChain (tags : t.OtherTags) (fs : List Fork) (a : Era) :
+theorem erasFrom_isChain (fs : List Fork) (a : Era) :
     (a :: (t.erasFrom (some a.toRules) fs).map t.era).IsChain (fun a b =>
       ("gas" ∈ b.changes ↔ a.gas ≠ b.gas) ∧
         ("halts" ∈ b.changes ↔ a.halts.map (·.2) ≠ b.halts.map (·.2)) ∧
+        ("refund" ∈ b.changes ↔ a.refund ≠ b.refund) ∧
         (a.toRules ≠ b.toRules ∨ b.changes ≠ [])) := by
   induction fs generalizing a with
   | nil => simp [erasFrom]
@@ -334,34 +345,19 @@ theorem erasFrom_isChain (tags : t.OtherTags) (fs : List Fork) (a : Era) :
     split
     · exact ih a
     · rename_i differ
-      have gas : "gas" ∉ t.other f := fun h => by rcases tags f _ h with h | h <;> revert h <;> decide
-      have halts : "halts" ∉ t.other f := fun h => by rcases tags f _ h with h | h <;> revert h <;> decide
+      obtain ⟨gas, halts, refund, behavior⟩ := t.mem_changes a.toRules f
       rw [List.map_cons, List.isChain_cons_cons]
-      refine ⟨⟨?_, ?_, ?_⟩, ih (t.era (f, _))⟩
-      · simp only [era, changes, List.mem_append, gas, or_false]
-        split <;> split
-        · simp only [List.not_mem_nil, or_self, ne_eq, not_true_eq_false, *]
-        · simp only [List.not_mem_nil, List.mem_singleton, false_or, ne_eq, not_true_eq_false, *]
-          decide
-        · simp only [List.not_mem_nil, List.mem_singleton, or_false, ne_eq, not_false_eq_true, *]
-        · simp only [List.mem_singleton, true_or, ne_eq, not_false_eq_true, *]
-      · simp only [era, changes, List.mem_append, halts, or_false]
-        split <;> split
-        · simp only [List.not_mem_nil, or_self, ne_eq, not_true_eq_false, *]
-        · simp only [List.not_mem_nil, List.mem_singleton, false_or, ne_eq, not_false_eq_true, *]
-        · simp only [List.not_mem_nil, List.mem_singleton, or_false, ne_eq, not_true_eq_false, *]
-          decide
-        · simp only [List.mem_singleton, or_true, ne_eq, not_false_eq_true, *]
-      · by_cases same : a.toRules = t.rules f
-        · refine .inr fun h => differ ⟨by rw [same], ?_⟩
-          simp only [era, changes, List.append_eq_nil_iff] at h
-          exact h.2
-        · exact .inl same
+      refine ⟨⟨gas, halts, refund, ?_⟩, ih (t.era (f, _))⟩
+      by_cases same : a.toRules = t.rules f
+      · refine .inr (List.ne_nil_of_mem (behavior.mpr ?_))
+        exact Decidable.not_not.mp fun h => differ ⟨congrArg some same, h⟩
+      · exact .inl same
 
-/-- After the first fork, a tag of `other` is on a fork's era exactly when the fork brings it. -/
-theorem erasFrom_tag {tag : String} (hg : tag ≠ "gas") (hh : tag ≠ "halts") {before : Rules}
-    {fs : List Fork} (sorted : fs.Pairwise (· < ·)) {fork : Fork} (hf : fork ∈ fs) :
-    (∃ s ∈ t.erasFrom (some before) fs, s.1 = fork ∧ tag ∈ s.2) ↔ tag ∈ t.other fork := by
+/-- After the first fork, `behavior` is on a fork's era exactly when the fork changes the
+behavior. -/
+theorem erasFrom_behavior {before : Rules} {fs : List Fork} (sorted : fs.Pairwise (· < ·))
+    {fork : Fork} (hf : fork ∈ fs) :
+    (∃ s ∈ t.erasFrom (some before) fs, s.1 = fork ∧ "behavior" ∈ s.2) ↔ fork ∈ t.behavior := by
   induction fs generalizing before with
   | nil => cases hf
   | cons f fs ih =>
@@ -372,24 +368,12 @@ theorem erasFrom_tag {tag : String} (hg : tag ≠ "gas") (hh : tag ≠ "halts") 
     split
     · rename_i same
       rcases List.mem_cons.mp hf with rfl | hf
-      · simp only [same.2, List.not_mem_nil, iff_false]
+      · refine iff_of_false ?_ same.2
         rintro ⟨s, hs, e, -⟩
         exact later _ s hs e
       · exact ih sorted hf
     · rcases List.mem_cons.mp hf with rfl | hf
-      · have own : tag ∈ t.changes (some before) fork ↔ tag ∈ t.other fork := by
-          simp only [changes, List.mem_append]
-          constructor
-          · rintro ((h | h) | h)
-            · split at h
-              · cases h
-              · exact absurd (List.mem_singleton.mp h) hg
-            · split at h
-              · cases h
-              · exact absurd (List.mem_singleton.mp h) hh
-            · exact h
-          · exact .inr
-        rw [← own]
+      · rw [← (t.mem_changes before fork).2.2.2]
         constructor
         · rintro ⟨s, hs, e, ht⟩
           rcases List.mem_cons.mp hs with rfl | hs
@@ -421,15 +405,14 @@ theorem coveredForks_head (since : Fork) : ∃ rest, coveredForks since = since 
   exact List.head?_eq_some_iff.mp h
 
 /-- The history of a timeline describes what the timeline is of, when its rules do at each fork and
-its tags name the forks that change the refund and the behavior. -/
+`behavior` lists the forks that change the behavior. -/
 theorem Timeline.describesHistory (t : Timeline) {since : Fork}
-    {describes : Fork → Rules → Prop} {sameRefund sameBehavior : Fork → Fork → Prop}
-    (forks : t.forks = coveredForks since) (tags : t.OtherTags)
+    {describes : Fork → Rules → Prop} {sameBehavior : Fork → Fork → Prop}
+    (forks : t.forks = coveredForks since)
     (rules : ∀ fork ∈ coveredForks since, describes fork (t.rules fork))
-    (other : ∀ before fork, Behavior.Next before fork → since ≤ before → fork < .glamsterdam →
-      ("refund" ∈ t.other fork ↔ ¬sameRefund before fork) ∧
-        ("behavior" ∈ t.other fork ↔ ¬sameBehavior before fork)) :
-    DescribesHistory t.history since describes sameRefund sameBehavior := by
+    (behavior : ∀ before fork, Behavior.Next before fork → since ≤ before → fork < .glamsterdam →
+      (fork ∈ t.behavior ↔ ¬sameBehavior before fork)) :
+    DescribesHistory t.history since describes sameBehavior := by
   obtain ⟨rest, hhead⟩ := coveredForks_head since
   have sorted := coveredForks_sorted since
   have eras : t.eras = (since, ["introduced"]) :: t.erasFrom (some (t.rules since)) rest := by
@@ -437,7 +420,7 @@ theorem Timeline.describesHistory (t : Timeline) {since : Fork}
   refine ⟨⟨t.era (since, ["introduced"]), _, by simp only [Timeline.history, eras]; rfl,
     t.era_startsAt _, rfl⟩, ?_, ?_, ?_⟩
   · simp only [Timeline.history, eras, List.map_cons]
-    exact Timeline.erasFrom_isChain tags rest (t.era (since, ["introduced"]))
+    exact Timeline.erasFrom_isChain rest (t.era (since, ["introduced"]))
   · intro before fork next hs early
     have lt : since < fork := Nat.lt_of_le_of_lt hs next.1
     have hf : fork ∈ rest := by
@@ -446,22 +429,17 @@ theorem Timeline.describesHistory (t : Timeline) {since : Fork}
       rcases List.mem_cons.mp h with rfl | h
       · exact absurd lt (Nat.lt_irrefl _)
       · exact h
-    have tagged : ∀ tag : String, tag ≠ "gas" → tag ≠ "halts" → tag ≠ "introduced" →
-        ((∃ era ∈ t.history, era.StartsAt fork ∧ tag ∈ era.changes) ↔ tag ∈ t.other fork) := by
-      intro tag h1 h2 h3
-      rw [hhead] at sorted
-      rw [← Timeline.erasFrom_tag (before := t.rules since) h1 h2 (List.pairwise_cons.mp sorted).2 hf]
-      simp only [Timeline.history, List.mem_map, eras]
-      constructor
-      · rintro ⟨_, ⟨s, hs, rfl⟩, hstart, ht⟩
-        rcases List.mem_cons.mp hs with rfl | hs
-        · exact absurd (List.mem_singleton.mp ht) h3
-        · exact ⟨s, hs, Option.some.inj ((t.era_startsAt s).symm.trans hstart), ht⟩
-      · rintro ⟨s, hs, rfl, ht⟩
-        exact ⟨_, ⟨s, .tail _ hs, rfl⟩, t.era_startsAt s, ht⟩
-    rw [tagged "refund" (by decide) (by decide) (by decide),
-      tagged "behavior" (by decide) (by decide) (by decide)]
-    exact other before fork next hs early
+    rw [hhead] at sorted
+    rw [← behavior before fork next hs early,
+      ← Timeline.erasFrom_behavior (before := t.rules since) (List.pairwise_cons.mp sorted).2 hf]
+    simp only [Timeline.history, List.mem_map, eras]
+    constructor
+    · rintro ⟨_, ⟨s, hs, rfl⟩, hstart, ht⟩
+      rcases List.mem_cons.mp hs with rfl | hs
+      · exact absurd (List.mem_singleton.mp ht) (by decide)
+      · exact ⟨s, hs, Option.some.inj ((t.era_startsAt s).symm.trans hstart), ht⟩
+    · rintro ⟨s, hs, rfl, ht⟩
+      exact ⟨_, ⟨s, .tail _ hs, rfl⟩, t.era_startsAt s, ht⟩
   · intro fork hs covered
     have hmem : fork ∈ coveredForks since := mem_coveredForks.mpr ⟨hs, covered⟩
     rcases t.erasFrom_current (before := none) sorted hmem with
@@ -476,29 +454,19 @@ theorem Timeline.describesHistory (t : Timeline) {since : Fork}
         rw [hrules]
         exact rules fork hmem
 
-theorem otherChanges_tags (refund behavior : List Fork) (fork : Fork) :
-    (∀ tag ∈ otherChanges refund behavior fork, tag = "refund" ∨ tag = "behavior") ∧
-      ("refund" ∈ otherChanges refund behavior fork ↔ fork ∈ refund) ∧
-      ("behavior" ∈ otherChanges refund behavior fork ↔ fork ∈ behavior) := by
-  unfold otherChanges
-  split <;> split <;> simp_all
-
-/-- What the history of an opcode means: `DescribesHistory` of its gas, its errors, the refund that
-its step adds, and its behavior, by `Behavior.SameRefund` and `Behavior.SameBehavior`. -/
+/-- What the history of an opcode means: `DescribesHistory` of its gas, its refund, its errors, and
+its behavior, by `Behavior.SameBehavior`. -/
 def DescribesOpHistory (history : List Era) (op : Op) : Prop :=
   DescribesHistory history op.since
-    (fun fork r => DescribesGas fork r op ∧ DescribesHalts fork r op)
-    (Behavior.SameRefund · · op) (Behavior.SameBehavior · · op)
+    (fun fork r => DescribesGas fork r op ∧ DescribesHalts fork r op) (Behavior.SameBehavior · · op)
 
 /-- An opcode's history describes it. -/
 theorem describesHistory_entry (op : Op) : DescribesOpHistory (entry op).history op := by
-  refine (opTimeline op).describesHistory rfl (fun f => (otherChanges_tags _ _ f).1)
+  refine (opTimeline op).describesHistory rfl
     (fun fork _ => rules_describe fork op) fun before fork next since early => ?_
   have : Gas.Early fork := ⟨early⟩
   have : Gas.Early before := ⟨Nat.lt_trans next.1 early⟩
-  have tags := otherChanges_tags (Behavior.refundForks op) (Behavior.behaviorForks op) fork
-  exact ⟨tags.2.1.trans (Behavior.mem_refundForks since next),
-    tags.2.2.trans (Behavior.mem_behaviorForks since next)⟩
+  exact Behavior.mem_behaviorForks since next
 
 /-- What an entry's gas range means: either not known yet, or the least and greatest gas that
 steps of the opcode take at `gasFork`, not counting a child's, each taken by some step. -/
@@ -514,7 +482,7 @@ def DescribesLimits (e : Entry) (op : Op) : Prop :=
 
 /-- What an entry means: EthLib's readers read its code and fork back as the opcode's byte and
 fork, its name is the opcode's mnemonic, its immediates, inputs and outputs are the opcode's, and
-its gas fields describe a formula that holds of the opcode at `gasFork`, as do its error fields and
+its gas fields describe a cost that holds of the opcode at `gasFork`, as do its error fields and
 gas range. Its immediates name the values that the opcode's steps read from the code after its byte
 (`DescribesImmediates`), within its limits (`DescribesLimits`). Its history describes the opcode at every fork before Glamsterdam. -/
 def Describes (e : Entry) (op : Op) : Prop :=
@@ -535,16 +503,28 @@ theorem describes_entry (op : Op) : Describes (entry op) op := by
   | none => exact .inl (by simp [entry, h])
   | some p => exact .inr ⟨p.1, p.2, by simp [entry, h], Gas.gasRange_spec (by simp [h])⟩
 
-/-- The gas text of an opcode names one formula, so it has one meaning. -/
-theorem gas_names_one_formula {op : Op} {g h : Expr}
+/-- The texts of the gas and of the refund name one cost, so they have one meaning. -/
+theorem cost_text_injective {names : List String} (ok : Gas.NamesOk names) {g h : Cost}
+    (hg : g.WellFormed names.length) (hh : h.WellFormed names.length)
+    (e : g.execution.text names = h.execution.text names)
+    (r : g.refund.text names = h.refund.text names) : g = h := by
+  obtain ⟨g, gr⟩ := g
+  obtain ⟨h, hr⟩ := h
+  congr 1
+  · exact Expr.text_injective ok hg.1 hh.1 e
+  · exact Gas.Refund.text_injective ok hg.2 hh.2 r
+
+/-- The gas and refund texts of an opcode name one cost, so they have one meaning. -/
+theorem gas_names_one_cost {op : Op} {g h : Cost}
     (hg : g.WellFormed ((inputs op).getD []).length)
     (hh : h.WellFormed ((inputs op).getD []).length)
-    (e : g.text ((inputs op).getD []) = h.text ((inputs op).getD [])) : g = h := by
+    (e : g.execution.text ((inputs op).getD []) = h.execution.text ((inputs op).getD []))
+    (r : g.refund.text ((inputs op).getD []) = h.refund.text ((inputs op).getD [])) : g = h := by
   have ok : Gas.NamesOk ((inputs op).getD []) := by
     cases hi : inputs op with
     | none => exact ⟨List.nodup_nil, by simp⟩
     | some names => exact inputs_namesOk hi
-  exact Expr.text_injective ok hg hh e
+  exact cost_text_injective ok hg hh e r
 
 /-- An entry describes at most one opcode. -/
 theorem Describes.unique {e : Entry} {x y : Op} (hx : Describes e x) (hy : Describes e y) :
@@ -657,29 +637,28 @@ open EthLib.Execution.Evm.Precompiles (ADDRESSES addedAt)
 
 /-- What the gas fields of a precompile's rules mean at a fork: either it has no formula, shown as
 `?`, or they describe a formula on the numbers that it reads from the call data that is EthLib's
-price at the fork (`Precompiles.PriceIs`). The text names one formula, by
+price at the fork (`Precompiles.PriceIs`), with no refund. The text names one formula, by
 `precompile_gas_names_one_formula`. A precompile's rules give no error condition. -/
 def DescribesPrecompileGas (fork : Fork) (r : Rules) (a : Nat) : Prop :=
   r.halts = none ∧
-    ((r.gas = "?" ∧ r.calculator = none) ∨
+    ((r.gas = "?" ∧ r.refund = none ∧ r.calculator = none) ∨
       ∃ g : Expr, g.WellFormed (Precompiles.inputs a).length ∧
-        g.text (Precompiles.inputs a) = r.gas ∧ Precompiles.PriceIs fork a g ∧
-        r.calculator = some ((g.inputs fun _ => false).map
+        g.text (Precompiles.inputs a) = r.gas ∧ r.refund = some "0" ∧
+        Precompiles.PriceIs fork a g ∧
+        r.calculator = some (((Cost.mk g (.own (.num 0))).inputs fun _ => false).map
           fun i => (i.text (Precompiles.inputs a), i.isFact)))
 
 /-- What a precompile entry means: EthLib's lookup of a fork by name reads its fork back as the
 fork that adds the precompile at the address, its name is the address's name, its call data and
 output are the address's (`Precompiles.layout_bytes` checks their sizes), its gas fields describe its
 price at `gasFork`, and its history describes its prices and its outputs
-(`Behavior.SamePrecompile`) at every fork before Glamsterdam that has it. A precompile adds no
-refund. -/
+(`Behavior.SamePrecompile`) at every fork before Glamsterdam that has it. -/
 def DescribesPrecompile (e : PrecompileEntry) (a : Nat) : Prop :=
   e.name = Precompiles.name a ∧ e.inputs = Precompiles.inputs a ∧
     e.callData = Precompiles.callData a ∧ e.output = Precompiles.output a ∧
     DescribesPrecompileGas Gas.gasFork e.toRules a ∧
     ∃ f, addedAt a = some f ∧ Fork.ofName? e.fork.decapitalize = some f ∧
-      DescribesHistory e.history f (DescribesPrecompileGas · · a) (fun _ _ => True)
-        (Behavior.SamePrecompile · · a)
+      DescribesHistory e.history f (DescribesPrecompileGas · · a) (Behavior.SamePrecompile · · a)
 
 /-- Each formula names only the numbers that its precompile reads. -/
 theorem precompile_gasCost_wellFormed {fork : Fork} {a : Nat} {g : Expr} (ha : a ∈ ADDRESSES)
@@ -703,11 +682,11 @@ theorem precompile_rules_describe (fork : Fork) {a : Nat} (ha : a ∈ ADDRESSES)
     DescribesPrecompileGas fork ((precompileTimeline a).rules fork) a := by
   refine ⟨rfl, ?_⟩
   cases h : Precompiles.gasCost fork a with
-  | none => exact .inl ⟨by simp [Timeline.rules, precompileTimeline, h],
-      by simp [Timeline.rules, precompileTimeline, h]⟩
+  | none => exact .inl (by simp [Timeline.rules, precompileTimeline, h])
   | some g =>
     exact .inr ⟨g, precompile_gasCost_wellFormed ha h,
-      by simp [Timeline.rules, precompileTimeline, h], Precompiles.gasCost_priceIs ha h,
+      by simp [Timeline.rules, precompileTimeline, h],
+      by simp [Timeline.rules, precompileTimeline, h, Refund.text, Expr.text]; decide, Precompiles.gasCost_priceIs ha h,
       by simp [Timeline.rules, precompileTimeline, h]⟩
 
 /-- The entry of each precompile of EthLib's table describes it. -/
@@ -718,10 +697,9 @@ theorem describes_precompileEntry {a : Nat} (ha : a ∈ ADDRESSES) :
   refine ⟨rfl, rfl, rfl, rfl, precompile_rules_describe _ ha, f, hf,
     by simp [precompileEntry, Precompiles.since_eq, hf, forkName_spec], ?_⟩
   refine (precompileTimeline a).describesHistory
-    (by simp [precompileTimeline, Precompiles.since_eq, hf]) (fun f => (otherChanges_tags _ _ f).1)
-    (fun fork _ => precompile_rules_describe fork ha) fun before fork next since early => ?_
-  have tags := otherChanges_tags [] (Precompiles.behaviorForks a) fork
-  refine ⟨tags.2.1.trans (by simp), tags.2.2.trans (Behavior.mem_precompile_behaviorForks ?_ next)⟩
+    (by simp [precompileTimeline, Precompiles.since_eq, hf])
+    (fun fork _ => precompile_rules_describe fork ha) fun before fork next since early =>
+      Behavior.mem_precompile_behaviorForks ?_ next
   simp [EthLib.Execution.Evm.Precompiles.isPrecompile, hf, since]
 
 /-- Every entry describes a precompile of EthLib's table, and every precompile has one, in the
@@ -853,7 +831,7 @@ private theorem pastName_injective {f g : Fork} {a b : Timeline}
   have hf := toString_eq (List.cons.inj (List.append_cancel_left h')).2
   exact Option.some.inj (by rw [← forkName_spec f, hf, forkName_spec])
 
-private theorem mem_pastFormulas {t : Timeline} {x : String × (Nat → Bool) × Expr}
+private theorem mem_pastFormulas {t : Timeline} {x : String × (Nat → Bool) × Cost}
     (h : x ∈ t.pastFormulas) : ∃ s ∈ t.eras, x.1 = t.pastName s.1 := by
   obtain ⟨s, hs, hx⟩ := List.mem_filterMap.mp h
   dsimp only at hx
@@ -920,26 +898,34 @@ theorem gasFormulas_names_nodup : (gasFormulas.map (·.1)).Nodup := by
       Array.toList_append, List.mem_append]
     exact .inl (.inr (by decide))
 
-/-- A formula of a timeline with the text of the one at `gasFork` is the one at `gasFork`. -/
-private theorem gas_eq_current {t : Timeline} (ht : t ∈ timelines) {fork : Fork} {g : Expr}
+/-- The cost of a precompile's timeline is a well formed formula with no refund. -/
+private theorem precompile_cost {fork : Fork} {a : Nat} {g : Cost} (ha : a ∈ ADDRESSES)
+    (h : (precompileTimeline a).gas fork = some g) :
+    g.WellFormed (Precompiles.inputs a).length := by
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨precompile_gasCost_wellFormed ha he, trivial⟩
+
+/-- A cost of a timeline with the texts of the one at `gasFork` is the one at `gasFork`. -/
+private theorem gas_eq_current {t : Timeline} (ht : t ∈ timelines) {fork : Fork} {g : Cost}
     (h : t.gas fork = some g) (same : t.isCurrent fork = true) : t.gas Gas.gasFork = some g := by
   simp only [Timeline.isCurrent, decide_eq_true_eq] at same
-  obtain ⟨text, inputs⟩ := same
+  obtain ⟨text, refund, inputs⟩ := same
   cases h' : t.gas Gas.gasFork with
   | none => simp [Timeline.rules, h, h'] at inputs
   | some g' =>
-    simp only [Timeline.rules, h, h', Option.map_some, Option.getD_some] at text
+    simp only [Timeline.rules, h, h', Option.map_some, Option.getD_some, Option.some.injEq]
+      at text refund
     rcases mem_timelines.mp ht with ⟨op, rfl⟩ | ⟨a, ha, rfl⟩
-    · rw [gas_names_one_formula (Gas.gasCost_wellFormed h) (Gas.gasCost_wellFormed h') text]
-    · rw [precompile_gas_names_one_formula ha (precompile_gasCost_wellFormed ha h)
-        (precompile_gasCost_wellFormed ha h') text]
+    · rw [gas_names_one_cost (Gas.gasCost_wellFormed h) (Gas.gasCost_wellFormed h') text refund]
+    · rw [cost_text_injective (precompile_inputs_namesOk ha) (precompile_cost ha h)
+        (precompile_cost ha h') text refund]
 
 /-- The calculator's function for each era of an opcode or a precompile: the function that the
-module exports under the era's name is the compiled function of the formula at the era's fork, so by
-`Gas.gasModule_runs` and `Gas.gasModule_returns_eval` it returns the formula's value, or traps when
-a value leaves [0, 2⁶³). -/
+module exports under the era's name is the compiled function of the cost at the era's fork, so by
+`Gas.gasModule_runs` and `Gas.gasModule_returns_eval` it returns the values of the execution gas and of
+the refund, or traps when a value leaves [0, 2⁶³), where only the refund can be negative. -/
 theorem calculator_function {t : Timeline} (ht : t ∈ timelines) {start : Fork × List String}
-    (hs : start ∈ t.eras) {g : Expr} (h : t.gas start.1 = some g) :
+    (hs : start ∈ t.eras) {g : Cost} (h : t.gas start.1 = some g) :
     ∃ k, gasFormulas[k]? = some ((t.era start).function, t.address, g) ∧
       (Gas.gasModule gasFormulas).findExport (t.era start).function = some k := by
   have mem : ((t.era start).function, t.address, g) ∈ gasFormulas := by
@@ -956,7 +942,7 @@ theorem calculator_function {t : Timeline} (ht : t ∈ timelines) {start : Fork 
 
 /-- The calculator's function at `gasFork`, which the module exports under the opcode's mnemonic or
 the precompile's name. -/
-theorem calculator_function_gasFork {t : Timeline} (ht : t ∈ timelines) {g : Expr}
+theorem calculator_function_gasFork {t : Timeline} (ht : t ∈ timelines) {g : Cost}
     (h : t.gas Gas.gasFork = some g) :
     ∃ k, gasFormulas[k]? = some (t.name, t.address, g) ∧
       (Gas.gasModule gasFormulas).findExport t.name = some k := by

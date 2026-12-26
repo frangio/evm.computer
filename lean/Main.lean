@@ -22,6 +22,7 @@ def haltsJson (halts : Option (String × String)) : Json :=
 
 def Era.toJson (e : Era) : Json :=
   Json.mkObj [("fork", e.fork), ("changes", Lean.toJson e.changes), ("gas", e.gas),
+    ("refund", Lean.toJson e.refund),
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · [("function", e.function)]))),
     ("halts", haltsJson e.halts)]
 
@@ -34,7 +35,8 @@ def Entry.toJson (e : Entry) : Json :=
         ("invalid", Json.mkObj [("first", first), ("last", last)])])]
   let fields : List (String × Json) := [("code", e.code), ("name", e.name), ("fork", e.fork),
     ("inputs", Lean.toJson e.inputs), ("outputs", Lean.toJson e.outputs),
-    ("gas", e.gas), ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
+    ("gas", e.gas), ("refund", Lean.toJson e.refund),
+    ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
     ("halts", haltsJson e.halts),
     ("gasRange", Lean.toJson (e.gasRange.map fun (lo, hi) =>
       Json.mkObj [("min", lo), ("max", Lean.toJson hi)])),
@@ -52,7 +54,7 @@ def layoutJson (l : Precompiles.Layout) : Json :=
 
 def PrecompileEntry.toJson (e : PrecompileEntry) : Json :=
   Json.mkObj [("code", e.code), ("name", e.name), ("fork", e.fork),
-    ("inputs", Lean.toJson e.inputs), ("gas", e.gas),
+    ("inputs", Lean.toJson e.inputs), ("gas", e.gas), ("refund", Lean.toJson e.refund),
     ("calculator", Lean.toJson (e.calculator.map (calculatorJson · []))),
     ("callData", layoutJson e.callData), ("output", layoutJson e.output),
     ("history", Json.arr (e.history.map Era.toJson).toArray)]

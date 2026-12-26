@@ -4,6 +4,7 @@ public import EvmComputer.Gas.Costs.Fixed
 public import EvmComputer.Gas.Costs.Memory
 public import EvmComputer.Gas.Costs.State
 public import EvmComputer.Gas.Costs.Calls
+public import EvmComputer.Gas.Costs.Refund
 public import EvmComputer.Gas.Costs.FixedRange
 public import EvmComputer.Gas.Costs.MemoryRange
 public import EvmComputer.Gas.Costs.StateRange
@@ -12,9 +13,10 @@ public import EvmComputer.Gas.Costs.CallsRange
 /-!
 # Gas
 
-The gas formula of each opcode at each fork before Glamsterdam, from the four groups of opcodes, with
-proofs that EthLib's interpreter pays it (`gasCost_means`) and that it names only the opcode's operands
-(`gasCost_wellFormed`). An opcode with no formula yet has none.
+The gas of each opcode at each fork before Glamsterdam: a formula of its execution gas, from the four
+groups of opcodes, and its refund. With proofs that EthLib's interpreter takes the one and adds the
+other (`gasCost_means`), and that both name only the opcode's operands (`gasCost_wellFormed`). An
+opcode with no formula yet has none.
 -/
 
 public section
@@ -27,19 +29,20 @@ open EthLib.Execution.Evm (Op)
 variable {fork : Fork}
 
 /-- A formula is one of a group's, at a fork that has the opcode and is before Glamsterdam. -/
-theorem gasCost_cases {op : Op} {e : Expr} (h : gasCost fork op = some e) :
+theorem executionCost_cases {op : Op} {e : Expr} (h : executionCost fork op = some e) :
     Priced fork op ∧ (fixedCost fork op = some e ∨ memoryCost op = some e ∨
       stateCost fork op = some e ∨ callCost fork op = some e) := by
-  unfold gasCost at h
+  unfold executionCost at h
   split at h
   · refine ⟨‹_›, ?_⟩
     cases h1 : fixedCost fork op <;> cases h2 : memoryCost op <;> cases h3 : stateCost fork op <;>
       simp_all [Option.orElse]
   · cases h
 
-/-- Each formula is what EthLib's interpreter pays at its fork. -/
-theorem gasCost_means {op : Op} {e : Expr} (h : gasCost fork op = some e) : Means fork op e := by
-  obtain ⟨⟨since, lt⟩, h⟩ := gasCost_cases h
+/-- Each formula of execution gas is what EthLib's interpreter takes at its fork. -/
+theorem executionCost_means {op : Op} {e : Expr} (h : executionCost fork op = some e) :
+    Means fork op e := by
+  obtain ⟨⟨since, lt⟩, h⟩ := executionCost_cases h
   have : Early fork := ⟨lt⟩
   rcases h with h | h | h | h
   · exact fixedCost_means since h
@@ -47,14 +50,28 @@ theorem gasCost_means {op : Op} {e : Expr} (h : gasCost fork op = some e) : Mean
   · exact stateCost_means since h
   · exact callCost_means since h
 
-/-- Each formula names only operands that its opcode has. -/
-theorem gasCost_wellFormed {op : Op} {e : Expr} (h : gasCost fork op = some e) :
+/-- EthLib's interpreter takes the execution gas of each cost at its fork, and adds its refund. -/
+theorem gasCost_means {op : Op} {c : Cost} (h : gasCost fork op = some c) :
+    Means fork op c.execution ∧ RefundsExactly fork op c.refund := by
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  have since := (executionCost_cases he).1
+  have : Early fork := ⟨since.2⟩
+  exact ⟨executionCost_means he, refundCost_refunds since.1⟩
+
+/-- Each formula of execution gas names only operands that its opcode has. -/
+theorem executionCost_wellFormed {op : Op} {e : Expr} (h : executionCost fork op = some e) :
     e.WellFormed ((inputs op).getD []).length := by
-  rcases (gasCost_cases h).2 with h | h | h | h
+  rcases (executionCost_cases h).2 with h | h | h | h
   · exact fixedCost_wellFormed h
   · exact memoryCost_wellFormed h
   · exact stateCost_wellFormed h
   · exact callCost_wellFormed h
+
+/-- Each cost names only operands that its opcode has. -/
+theorem gasCost_wellFormed {op : Op} {c : Cost} (h : gasCost fork op = some c) :
+    c.WellFormed ((inputs op).getD []).length := by
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨executionCost_wellFormed he, refundCost_wellFormed fork op⟩
 
 theorem gasHalt_cases {op : Op} {p : Expr × Expr} (h : gasHalt fork op = some p) :
     Priced fork op ∧ (fixedHalt fork op = some p ∨ memoryHalt op = some p ∨

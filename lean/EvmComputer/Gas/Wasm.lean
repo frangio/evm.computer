@@ -13,8 +13,9 @@ Values are natural numbers below `2^63` in `i64`s. `Expr.fits` is the bounded ev
 `some v` when every intermediate value is in `[0, 2^63)` and no division is by zero, and then
 `v` is the value (`Expr.eval_of_fits`). A comparison `a = b` or `a ≠ b` of two address terms
 (`Expr.addressPair`) is an input of its own, the bit `.same a b`: no code reads an address, and
-`fits` does not bound the addresses. The function returns `v` then, and traps otherwise
-(`gasModule_runs`, `gasModule_terminates`, `gasModule_traps`); by Talos's determinism no run ends
+`fits` does not bound the addresses. The function of a cost returns the values of its execution gas and
+of its refund when both have one, and traps otherwise. The refund can be negative
+(`Expr.fitsSigned`), and the function returns it as a signed `i64` (`gasModule_runs`, `gasModule_terminates`, `gasModule_traps`); by Talos's determinism no run ends
 any other way (`gasModule_outcome_unique`, `gasModule_returns_eval`). When `watMatches` holds,
 Talos's decoder reads `gasWat` back to a module with the same code (`decoded_runs`).
 
@@ -412,10 +413,30 @@ theorem Expr.eval_of_fits {addr : Nat → Bool} {env : Env} {e : Expr} {v : Nat}
 
 open Wasm
 
-/-- The parameters of the function of `e` for the values `env`: the value of each input, a term's
+/-- The bounded value of a formula that can be negative: a difference at its top has two sides in
+`[0, 2^63)`, and goes below zero when the second is the greater. -/
+def Expr.fitsSigned (addr : Nat → Bool) (env : Env) : Expr → Option Int
+  | .sub a b => (a.fits addr env).bind fun x => (b.fits addr env).map fun y => Int.subNatNat x y
+  | e => (e.fits addr env).map Int.ofNat
+
+/-- A bounded value is the value, and it fits in a signed i64. -/
+theorem Expr.eval_of_fitsSigned {addr : Nat → Bool} {env : Env} {e : Expr} {v : Int}
+    (h : e.fitsSigned addr env = some v) : e.eval env = v ∧ v.natAbs < 2 ^ 63 := by
+  unfold Expr.fitsSigned at h
+  split at h
+  · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp h
+    have := Expr.fits_lt hx
+    have := Expr.fits_lt hy
+    rw [Int.subNatNat_eq_coe]
+    exact ⟨by simp only [Expr.eval, Expr.eval_of_fits hx, Expr.eval_of_fits hy], by omega⟩
+  · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨Expr.eval_of_fits hx, Expr.fits_lt hx⟩
+
+/-- The parameters of the function of `c` for the values `env`: the value of each input, a term's
 value or the bit of an address comparison. -/
-def Expr.args (addr : Nat → Bool) (e : Expr) (env : Env) : List Value :=
-  (e.inputs addr).map fun i => .i64 (UInt64.ofNat (i.value env))
+def Cost.args (addr : Nat → Bool) (c : Cost) (env : Env) : List Value :=
+  (c.inputs addr).map fun i => .i64 (UInt64.ofNat (i.value env))
 
 /-! ## Running the code
 
@@ -548,6 +569,21 @@ theorem toNat_of_lt {a : Nat} (h : a < 2 ^ 64) : (UInt64.ofNat a).toNat = a :=
 
 theorem toNat_of_limit {a : Nat} (h : a < 2 ^ 63) : (UInt64.ofNat a).toNat = a :=
   toNat_of_lt (by omega)
+
+/-- A value that can be negative, as a signed i64. -/
+abbrev int64 (v : Int) : Value := .i64 (UInt64.ofInt v)
+
+theorem int64_natCast {a : Nat} (h : a < 2 ^ 63) : int64 a = nat64 a := by
+  simp only [int64, nat64, UInt64.ofInt]
+  congr 2
+  omega
+
+theorem int64_sub {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
+    int64 (a - b) = .i64 (UInt64.ofNat a - UInt64.ofNat b) := by
+  simp only [int64, Value.i64.injEq]
+  rw [← UInt64.toNat_inj, UInt64.toNat_sub, toNat_of_limit ha, toNat_of_limit hb, UInt64.ofInt,
+    toNat_of_lt (by omega)]
+  omega
 
 theorem ofNat_eq_iff {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     UInt64.ofNat a = UInt64.ofNat b ↔ a = b := by
@@ -1037,6 +1073,50 @@ theorem good (e : Expr) : Good addr ix n env e := by
   | or a b ha hb => exact good_bin rfl rfl (List.append_assoc _ _ _) tail_or ha hb
   | not a ha => exact good_not ha
 
+/-- After code that gives a bounded value, the code of a formula that can be negative pushes its
+bounded value too, or one of them traps. -/
+theorem Outcome.thenSigned {α : Type} {F : Frame α} {x y : Value} {s s₀ : List Value}
+    {code : Program} {v : Option Nat} {e : Expr} (h : Outcome F x y s code s₀ v)
+    (hn : F.params.length = n) (hav : ∀ i ∈ e.atoms addr, Avail ix env F.params i) :
+    match v.bind fun v => (e.fitsSigned addr env).map (v, ·) with
+    | some (v, r) => ∃ x' y',
+        Reaches F x y s (code ++ signedCode addr ix n e) x' y' (int64 r :: nat64 v :: s₀)
+    | none => Traps F x y s (code ++ signedCode addr ix n e) := by
+  cases v with
+  | none => exact Traps.append h _
+  | some v =>
+    obtain ⟨x1, y1, h⟩ := h
+    by_cases difference : ∃ a b, e = .sub a b
+    · obtain ⟨a, b, rfl⟩ := difference
+      simp only [Expr.fitsSigned, signedCode]
+      have oa := good a α F hn (fun i hi => hav i (List.mem_append_left _ hi)) x1 y1 (nat64 v :: s₀)
+      cases ha : a.fits addr env with
+      | none => rw [ha] at oa; exact h.traps (Traps.append oa _)
+      | some va =>
+        rw [ha] at oa
+        obtain ⟨x2, y2, ra⟩ := oa
+        have ob := good b α F hn (fun i hi => hav i (List.mem_append_right _ hi)) x2 y2
+          (nat64 va :: nat64 v :: s₀)
+        cases hb : b.fits addr env with
+        | none => rw [hb] at ob; exact h.traps (ra.traps (Traps.append ob _))
+        | some vb =>
+          rw [hb] at ob
+          obtain ⟨x3, y3, rb⟩ := ob
+          refine ⟨x3, y3, h.trans (ra.trans (rb.trans fun k => ⟨_, .cons Step.subI64 (fin ?_)⟩))⟩
+          rw [show int64 (Int.subNatNat va vb) = _ by rw [Int.subNatNat_eq_coe], int64_sub (Expr.fits_lt ha) (Expr.fits_lt hb)]
+    · have hfits : e.fitsSigned addr env = (e.fits addr env).map Int.ofNat := by
+        cases e <;> first | rfl | exact absurd ⟨_, _, rfl⟩ difference
+      have hcode : signedCode addr ix n e = compileCode addr ix n e := by
+        cases e <;> first | rfl | exact absurd ⟨_, _, rfl⟩ difference
+      rw [hfits, hcode]
+      have oe := good e α F hn hav x1 y1 (nat64 v :: s₀)
+      cases he : e.fits addr env with
+      | none => rw [he] at oe; exact h.traps oe
+      | some r =>
+        rw [he] at oe
+        obtain ⟨x2, y2, re⟩ := oe
+        exact ⟨x2, y2, h.trans (re.of_eq (by rw [← int64_natCast (Expr.fits_lt he)]; rfl))⟩
+
 end
 
 end Run
@@ -1050,21 +1130,27 @@ open Wasm.SmallStep Run
 
 variable {α : Type}
 
-/-- The result of a cost's function: its bounded value, or a trap on the division by zero that
-a failed check performs. -/
-def Expr.outcome (addr : Nat → Bool) (e : Expr) (env : Env) : ObservableOutcome :=
-  match e.fits addr env with
-  | some v => .done [.i64 (UInt64.ofNat v)]
+/-- The bounded values of a cost: of its execution gas, and of the refund that the step adds
+itself. -/
+def Cost.fits (addr : Nat → Bool) (env : Env) (c : Cost) : Option (Nat × Int) :=
+  (c.execution.fits addr env).bind fun v => (c.refund.ownExpr.fitsSigned addr env).map (v, ·)
+
+/-- The result of a cost's function: its bounded values, the refund on top, or a trap on the
+division by zero that a failed check performs. -/
+def Cost.outcome (addr : Nat → Bool) (c : Cost) (env : Env) : ObservableOutcome :=
+  match c.fits addr env with
+  | some (v, r) => .done [int64 r, nat64 v]
   | none => .trapped .integerDivideByZero
 
-theorem avail_args {addr : Nat → Bool} {e : Expr} {env : Env}
-    (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) :
-    ∀ i ∈ e.atoms addr, Avail (e.inputIndex addr) env (e.args addr env) i := by
+theorem avail_args {addr : Nat → Bool} {c : Cost} {env : Env}
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) :
+    ∀ i ∈ c.execution.atoms addr ++ c.refund.ownExpr.atoms addr,
+      Avail (c.inputIndex addr) env (c.args addr env) i := by
   intro t ht
-  have hin : t ∈ e.inputs addr := List.mem_eraseDups.2 ht
+  have hin : t ∈ c.inputs addr := List.mem_eraseDups.2 ht
   refine ⟨henv t hin, ?_⟩
   have hlt := List.idxOf_lt_length_of_mem hin
-  simp [Expr.args, Expr.inputIndex, hlt, List.getElem_idxOf hlt]
+  simp [Cost.args, Cost.inputIndex, hlt, List.getElem_idxOf hlt]
 
 /-- The machine that calls function `k` of the module `m` on the parameters `params`, given in
 the order of the function's parameters (`initConfig` takes them as a stack, the last on top). -/
@@ -1077,40 +1163,41 @@ recorded type index, which a direct call does not read. -/
 def SameCode (f g : Function) : Prop :=
   f.params = g.params ∧ f.locals = g.locals ∧ f.body = g.body ∧ f.results = g.results
 
-/-- Function `k` of a module without imports whose function `k` is the function of `e`, called on
-the inputs of `e`, ends in `e.outcome addr env`. -/
-theorem call_compile {inst : ModuleInstance α} {k : Nat} {addr : Nat → Bool} {e : Expr}
+/-- Function `k` of a module without imports whose function `k` is the function of `c`, called on
+the inputs of `c`, ends in `c.outcome addr env`. -/
+theorem call_compile {inst : ModuleInstance α} {k : Nat} {addr : Nat → Bool} {c : Cost}
     {f : Function}
     (himports : inst.module.imports = []) (hk : inst.module.funcs[k]? = some f)
-    (hf : SameCode f (compile addr e))
-    (store : Store α) (env : Env) (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) :
-    ∃ config, callConfig inst k store (e.args addr env) = .ok config ∧
-      ∃ trace final, Steps config trace ⟨(e.outcome addr env).toExpr, final⟩ := by
+    (hf : SameCode f (compile addr c))
+    (store : Store α) (env : Env) (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) :
+    ∃ config, callConfig inst k store (c.args addr env) = .ok config ∧
+      ∃ trace final, Steps config trace ⟨(c.outcome addr env).toExpr, final⟩ := by
   rcases f with ⟨params, locals, body, results, typeIdx⟩
   obtain ⟨hp, hl, hb, hr⟩ := hf
   dsimp only at hp hl hb hr
   subst hp hl hb hr
-  have hlen : (e.args addr env).length = (compile addr e).params.length := by
-    simp [Expr.args, compile]
+  have hlen : (c.args addr env).length = (compile addr c).params.length := by
+    simp [Cost.args, compile]
   refine ⟨_, by
     simp only [callConfig, initConfig, himports, List.length_nil, Nat.not_lt_zero, ite_false,
       Nat.sub_zero, hk]
     rfl, ?_⟩
   let F : Frame α :=
-    { params := e.args addr env, arity := 1, rem := [], ctl := [], calls := []
+    { params := c.args addr env, arity := 2, rem := [], ctl := [], calls := []
       store := { runtime := { instances := #[inst], entry := ⟨0⟩ }, wasm := store } }
-  have hF : F.params.length = (e.inputs addr).length := by simp [F, Expr.args]
-  have hgood := good (addr := addr) (ix := e.inputIndex addr) (n := (e.inputs addr).length)
-    (env := env) e α F hF
-    (avail_args henv) (.i64 0) (.i64 0) []
-  have htake : ((e.args addr env).reverse.take (compile addr e).params.length).reverse = e.args addr env := by
+  have hF : F.params.length = (c.inputs addr).length := by simp [F, Cost.args]
+  have avail := avail_args henv
+  have hgood := (good c.execution α F hF (fun i hi => avail i (List.mem_append_left _ hi))
+    (.i64 0) (.i64 0) []).thenSigned hF fun i hi => avail i (List.mem_append_right _ hi)
+  have htake : ((c.args addr env).reverse.take (compile addr c).params.length).reverse = c.args addr env := by
     rw [← hlen, ← List.length_reverse, List.take_length, List.reverse_reverse]
-  have hdrop : (e.args addr env).reverse.drop (compile addr e).params.length = [] := by
+  have hdrop : (c.args addr env).reverse.drop (compile addr c).params.length = [] := by
     rw [← hlen, ← List.length_reverse, List.drop_length]
   simp only [Function.numParams, htake, hdrop, Function.toLocals]
-  unfold Expr.outcome
+  unfold Cost.outcome
   revert hgood
-  cases e.fits addr env with
+  change (match c.fits addr env with | some (v, r) => _ | none => _) → _
+  cases c.fits addr env with
   | none =>
     intro hgood
     obtain ⟨tr, h⟩ := hgood []
@@ -1124,28 +1211,28 @@ theorem call_compile {inst : ModuleInstance α} {k : Nat} {addr : Nat → Bool} 
     exact ⟨tr ++ [.administrative .finish], _, h.trans (.cons Step.finish (.refl _))⟩
 
 
-theorem gasModule_imports (costs : List (String × (Nat → Bool) × Expr)) :
+theorem gasModule_imports (costs : List (String × (Nat → Bool) × Cost)) :
     (gasModule costs).imports = [] := rfl
 
-theorem gasModule_func {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr}
-    (hk : costs[k]? = some (name, addr, e)) :
-    (gasModule costs).funcs[k]? = some (compile addr e) := by
+theorem gasModule_func {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost}
+    (hk : costs[k]? = some (name, addr, c)) :
+    (gasModule costs).funcs[k]? = some (compile addr c) := by
   simp [gasModule, hk]
 
 /-- With distinct names, the export named after the `k`th cost is function `k`. -/
-theorem gasModule_findExport {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr}
-    (hnames : (costs.map (·.1)).Nodup) (hk : costs[k]? = some (name, addr, e)) :
+theorem gasModule_findExport {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost}
+    (hnames : (costs.map (·.1)).Nodup) (hk : costs[k]? = some (name, addr, c)) :
     (gasModule costs).findExport name = some k := by
-  have key : ∀ (l : List (String × (Nat → Bool) × Expr)) (off k : Nat), (l.map (·.1)).Nodup →
-      l[k]? = some (name, addr, e) →
+  have key : ∀ (l : List (String × (Nat → Bool) × Cost)) (off k : Nat), (l.map (·.1)).Nodup →
+      l[k]? = some (name, addr, c) →
       (l.mapIdx fun i c => ({ name := c.1, funcIdx := i + off } : Export)).find?
         (·.name = name) = some { name := name, funcIdx := k + off } := by
     intro l
     induction l with
     | nil => simp
-    | cons c rest ih =>
+    | cons d rest ih =>
       intro off k hnd hk
       rw [List.mapIdx_cons, List.find?_cons]
       simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
@@ -1156,9 +1243,9 @@ theorem gasModule_findExport {costs : List (String × (Nat → Bool) × Expr)} {
         simp
       | succ k =>
         simp only [List.getElem?_cons_succ] at hk
-        have hne : c.1 ≠ name := by
+        have hne : d.1 ≠ name := by
           rintro rfl
-          exact hnd.1 ⟨(c.1, addr, e), List.mem_of_getElem? hk, rfl⟩
+          exact hnd.1 ⟨(d.1, addr, c), List.mem_of_getElem? hk, rfl⟩
         simp only [hne, decide_false]
         have := ih (off + 1) k hnd.2 hk
         simp only [Nat.add_assoc, Nat.add_comm 1 off] at this ⊢
@@ -1168,74 +1255,78 @@ theorem gasModule_findExport {costs : List (String × (Nat → Bool) × Expr)} {
   simp [Module.findExport, gasModule, this]
 
 /-- **The shipped module computes the costs.** Function `k` of `gasModule costs` (exported under
-the name of the `k`th cost `(name, addr, e)`), called on the values of the inputs of `e` in the
-order `e.inputs addr`, each below `2^63`, reaches `e.outcome addr env`: it returns exactly `[v]`
-when `e.fits addr env = some v`, and traps when `e.fits addr env = none`. -/
-theorem gasModule_runs {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr}
-    (hk : costs[k]? = some (name, addr, e)) (inst : ModuleInstance α)
+the name of the `k`th cost `(name, addr, c)`), called on the values of the inputs of `c` in the
+order `c.inputs addr`, each below `2^63`, reaches `c.outcome addr env`: it returns exactly `v`
+and `r` when `c.fits addr env = some (v, r)`, and traps when `c.fits addr env = none`. -/
+theorem gasModule_runs {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost}
+    (hk : costs[k]? = some (name, addr, c)) (inst : ModuleInstance α)
     (hinst : inst.module = gasModule costs) (store : Store α) (env : Env)
-    (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) :
-    ∃ config, callConfig inst k store (e.args addr env) = .ok config ∧
-      ∃ trace final, Steps config trace ⟨(e.outcome addr env).toExpr, final⟩ :=
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) :
+    ∃ config, callConfig inst k store (c.args addr env) = .ok config ∧
+      ∃ trace final, Steps config trace ⟨(c.outcome addr env).toExpr, final⟩ :=
   call_compile (by rw [hinst]; rfl) (by rw [hinst]; exact gasModule_func hk)
     ⟨rfl, rfl, rfl, rfl⟩ store env henv
 
-theorem gasModule_terminates {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr} (hk : costs[k]? = some (name, addr, e))
+theorem gasModule_terminates {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost} (hk : costs[k]? = some (name, addr, c))
     (inst : ModuleInstance α)
     (hinst : inst.module = gasModule costs) (store : Store α) (env : Env)
-    (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) {v : Nat}
-    (hv : e.fits addr env = some v) :
-    ∃ config, callConfig inst k store (e.args addr env) = .ok config ∧
-      TerminatesWith config (fun values _ => values = [.i64 (UInt64.ofNat v)]) := by
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) {v : Nat} {r : Int}
+    (hv : c.fits addr env = some (v, r)) :
+    ∃ config, callConfig inst k store (c.args addr env) = .ok config ∧
+      TerminatesWith config (fun values _ => values = [int64 r, nat64 v]) := by
   obtain ⟨config, hc, trace, final, h⟩ := gasModule_runs hk inst hinst store env henv
-  simp only [Expr.outcome, hv] at h
+  simp only [Cost.outcome, hv] at h
   exact ⟨config, hc, trace, _, final, h, rfl⟩
 
-theorem gasModule_traps {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr} (hk : costs[k]? = some (name, addr, e))
+theorem gasModule_traps {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost} (hk : costs[k]? = some (name, addr, c))
     (inst : ModuleInstance α)
     (hinst : inst.module = gasModule costs) (store : Store α) (env : Env)
-    (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) (hv : e.fits addr env = none) :
-    ∃ config, callConfig inst k store (e.args addr env) = .ok config ∧
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) (hv : c.fits addr env = none) :
+    ∃ config, callConfig inst k store (c.args addr env) = .ok config ∧
       TrapsWith config .integerDivideByZero (fun _ => True) := by
   obtain ⟨config, hc, trace, final, h⟩ := gasModule_runs hk inst hinst store env henv
-  simp only [Expr.outcome, hv] at h
+  simp only [Cost.outcome, hv] at h
   exact ⟨config, hc, trace, final, h, trivial⟩
 
-/-- By Talos's determinism, every run of the call that ends, ends in `e.outcome addr env`. -/
-theorem gasModule_outcome_unique {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr} (hk : costs[k]? = some (name, addr, e))
+/-- By Talos's determinism, every run of the call that ends, ends in `c.outcome addr env`. -/
+theorem gasModule_outcome_unique {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost} (hk : costs[k]? = some (name, addr, c))
     (inst : ModuleInstance α)
     (hinst : inst.module = gasModule costs) (store : Store α) (env : Env)
-    (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) {config : Config α}
-    (hconfig : callConfig inst k store (e.args addr env) = .ok config)
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) {config : Config α}
+    (hconfig : callConfig inst k store (c.args addr env) = .ok config)
     {trace : List StepKind} {outcome : ObservableOutcome} {final : MachineStore α}
-    (h : Steps config trace ⟨outcome.toExpr, final⟩) : outcome = e.outcome addr env := by
+    (h : Steps config trace ⟨outcome.toExpr, final⟩) : outcome = c.outcome addr env := by
   obtain ⟨config', hc, trace', final', h'⟩ := gasModule_runs hk inst hinst store env henv
   rw [hconfig] at hc
   cases hc
   exact (steps_outcome_deterministic h h').1
 
-/-- Whatever an engine that follows the semantics computes: a number that the call returns is
-the value of the cost. -/
-theorem gasModule_returns_eval {costs : List (String × (Nat → Bool) × Expr)} {k : Nat} {name : String}
-    {addr : Nat → Bool} {e : Expr} (hk : costs[k]? = some (name, addr, e))
+/-- Whatever an engine that follows the semantics computes: the numbers that the call returns are
+the values of the cost, the refund on top, as a signed number that fits. -/
+theorem gasModule_returns_eval {costs : List (String × (Nat → Bool) × Cost)} {k : Nat} {name : String}
+    {addr : Nat → Bool} {c : Cost} (hk : costs[k]? = some (name, addr, c))
     (inst : ModuleInstance α)
     (hinst : inst.module = gasModule costs) (store : Store α) (env : Env)
-    (henv : ∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) {config : Config α}
-    (hconfig : callConfig inst k store (e.args addr env) = .ok config)
+    (henv : ∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) {config : Config α}
+    (hconfig : callConfig inst k store (c.args addr env) = .ok config)
     {trace : List StepKind} {values : List Value} {final : MachineStore α}
     (h : Steps config trace ⟨.done values, final⟩) :
-    ∃ v : Nat, values = [.i64 (UInt64.ofNat v)] ∧ e.eval env = v := by
+    ∃ (v : Nat) (r : Int), values = [int64 r, nat64 v] ∧ c.execution.eval env = v ∧
+      c.refund.ownExpr.eval env = r ∧ r.natAbs < 2 ^ 63 := by
   have := gasModule_outcome_unique hk inst hinst store env henv hconfig
     (outcome := .done values) h
-  unfold Expr.outcome at this
+  unfold Cost.outcome at this
   split at this
-  · rename_i v hv
+  · rename_i v r hv
     cases this
-    exact ⟨v, rfl, Expr.eval_of_fits hv⟩
+    obtain ⟨v', hv', h⟩ := Option.bind_eq_some_iff.mp hv
+    obtain ⟨r', hr', h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    exact ⟨v, r, rfl, Expr.eval_of_fits hv', Expr.eval_of_fitsSigned hr'⟩
   · cases this
 
 end Correct
@@ -1289,16 +1380,16 @@ theorem moduleMatches_sound {m m' : Module} (h : moduleMatches m m' = true) :
 open Wasm.SmallStep in
 /-- When `watMatches costs` holds, the module that Talos's decoder reads from the shipped text
 `gasWat costs` computes the costs as `gasModule_runs` says. -/
-theorem decoded_runs {costs : List (String × (Nat → Bool) × Expr)}
+theorem decoded_runs {costs : List (String × (Nat → Bool) × Cost)}
     (hcheck : watMatches costs = true) :
     ∃ m, Wasm.Decoder.Wat.decodeForVerification (gasWat costs) = .ok m ∧
       m.exports = (gasModule costs).exports ∧
-      ∀ {α : Type} {k : Nat} {name : String} {addr : Nat → Bool} {e : Expr},
-        costs[k]? = some (name, addr, e) →
+      ∀ {α : Type} {k : Nat} {name : String} {addr : Nat → Bool} {c : Cost},
+        costs[k]? = some (name, addr, c) →
         ∀ (inst : ModuleInstance α), inst.module = m → ∀ (store : Store α) (env : Env),
-          (∀ i ∈ e.inputs addr, i.value env < 2 ^ 63) →
-          ∃ config, callConfig inst k store (e.args addr env) = .ok config ∧
-            ∃ trace final, Steps config trace ⟨(e.outcome addr env).toExpr, final⟩ := by
+          (∀ i ∈ c.inputs addr, i.value env < 2 ^ 63) →
+          ∃ config, callConfig inst k store (c.args addr env) = .ok config ∧
+            ∃ trace final, Steps config trace ⟨(c.outcome addr env).toExpr, final⟩ := by
   unfold watMatches at hcheck
   split at hcheck
   · rename_i m hm

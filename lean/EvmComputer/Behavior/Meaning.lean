@@ -16,7 +16,7 @@ that a call or a creation passes on is gas too, and is not compared.
 A step that runs out of gas is related to every step: the gas formula and the error condition say
 when that happens. GAS pushes the gas left, so steps are compared when they leave the same gas.
 
-The refund that a step adds is compared apart, by `SameRefund`.
+The refund that a step adds is gas too: `Gas.RefundsExactly` gives it at each fork.
 
 Some data has a meaning only at some forks, and is compared where both forks use it:
 
@@ -174,19 +174,6 @@ def SameStep (refund : Prop) (f g : Fork) (op : Op) : Prop :=
     Op.ofByte f a.code[a.pc] = some op → FrameAgree Eq refund a b →
       OutOfGas (step f a) ∨ OutOfGas (step g b) ∨
         ResultAgree (StepAgree refund) (step f a) (step g b)
-
-/-- The refund counter after a step, before any message that it runs. -/
-def refundAfter : StepResult f M → Int
-  | .next after => after.substate.refundCounter
-  | .child caller .. => caller.substate.refundCounter
-
-/-- The steps of an opcode from agreeing frames add the same refund at `f` and `g`, unless one of
-them runs out of gas. -/
-def SameRefund (f g : Fork) (op : Op) : Prop :=
-  ∀ (a : Evm f Nat) (b : Evm g Nat) (hpc : a.pc < a.code.size),
-    Op.ofByte f a.code[a.pc] = some op → FrameAgree Eq True a b →
-      ¬OutOfGas (step f a) → ¬OutOfGas (step g b) →
-        ∀ r r', step f a = .ok r → step g b = .ok r' → refundAfter r = refundAfter r'
 
 /-! ## Creations
 

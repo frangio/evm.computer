@@ -3,23 +3,25 @@ import schema from '../data/opcodes.schema.json' with { type: 'json' }
 
 const validate = new Ajv().compile(schema)
 
-const eraEntry = ({ fork, changes, gas, calculator, halts }) => ({
+const eraEntry = ({ fork, changes, gas, refund, calculator, halts }) => ({
   fork,
   changes,
   gas,
+  ...(refund ? { refund } : {}),
   ...(calculator ? { calculator } : {}),
   ...(halts ? { halts } : {}),
 })
 
 // Builds the v1 catalog from `lean/`'s export. The stack is null for DUPN, SWAPN and EXCHANGE,
 // whose operands depend on their immediate byte.
-// Each gas formula gets a calculator: the WebAssembly function named after the opcode or the
-// precompile, in the export's module, takes the formula's inputs in order. A formula with no
-// inputs shows its value. Each era of a history has its own formula, and names its own function.
+// Each cost gets a calculator: the WebAssembly function named after the opcode or the precompile, in
+// the export's module, takes the inputs of the gas and refund formulas in order, and returns both
+// values. A cost with no inputs shows its values. Each era of a history has its own formulas, and
+// names its own function.
 export function fromInstructions({ instructions, precompiles = [] }) {
   return {
     version: 1,
-    opcodes: instructions.map(({ code, name, fork, immediates, immediateLimits, inputs, outputs, gas, gasRange, calculator, halts, history }) => ({
+    opcodes: instructions.map(({ code, name, fork, immediates, immediateLimits, inputs, outputs, gas, refund, gasRange, calculator, halts, history }) => ({
       code,
       name,
       fork,
@@ -27,16 +29,18 @@ export function fromInstructions({ instructions, precompiles = [] }) {
       ...(immediateLimits ? { immediateLimits } : {}),
       stack: inputs && outputs ? { before: inputs, after: outputs } : null,
       gas,
+      ...(refund ? { refund } : {}),
       ...(gasRange ? { gasRange } : {}),
       ...(calculator ? { calculator } : {}),
       ...(halts ? { halts } : {}),
       ...(history ? { history: history.map(eraEntry) } : {}),
     })),
-    precompiles: precompiles.map(({ code, name, fork, gas, calculator, callData, output, history }) => ({
+    precompiles: precompiles.map(({ code, name, fork, gas, refund, calculator, callData, output, history }) => ({
       code,
       name,
       fork,
       gas,
+      ...(refund ? { refund } : {}),
       ...(calculator ? { calculator } : {}),
       callData,
       output,

@@ -53,6 +53,8 @@ inductive Fn where
   /-- `cold(a, k)`: slot `k` of account `a` is not yet in the accessed set. A fact, of two terms,
   printed `cold` too: the number of arguments tells it from `cold`. -/
   | coldSlot
+  /-- `deleted(a)`: the transaction already deletes account `a` when it ends. A fact. -/
+  | deleted
   /-- `jumpdest(x)`: position `x` of the running code is a valid jump destination. A fact. -/
   | jumpdest
   deriving DecidableEq, Repr
@@ -67,11 +69,12 @@ def Fn.name : Fn → String
   | .dead => "dead"
   | .present => "exists"
   | .delegated => "delegated"
+  | .deleted => "deleted"
   | .jumpdest => "jumpdest"
 
 /-- Whether a function is a fact, which the calculator asks as a yes or no. -/
 def Fn.isFact : Fn → Bool
-  | .cold | .dead | .present | .delegated | .coldSlot | .jumpdest => true
+  | .cold | .dead | .present | .delegated | .deleted | .coldSlot | .jumpdest => true
   | _ => false
 
 /-- What a cost reads from the frame before the step. -/
@@ -141,6 +144,29 @@ inductive Expr where
   | mem (ranges : List (Expr × Expr))
   deriving Repr
 
+/-- What a step adds to the refund counter of the transaction. It can be negative. -/
+inductive Refund where
+  /-- The step adds the value of a formula. -/
+  | own (e : Expr)
+  /-- `childrefund`: the step adds only what the child of a call or a creation adds, which is 0 when
+  the child fails. -/
+  | child
+  deriving Repr
+
+/-- The formula of what the step adds itself, without its child. -/
+def Refund.ownExpr : Refund → Expr
+  | .own e => e
+  | .child => .num 0
+
+/-- The gas of a step, as a vector: the execution gas that it takes, and the refund that it adds.
+
+The components do not add up: the transaction pays back the refund when it ends, up to a part of the
+gas that it used. -/
+structure Cost where
+  execution : Expr
+  refund : Refund
+  deriving Repr
+
 /-- The values of the terms, with 1 for a fact that holds and 0 for one that does not. -/
 abbrev Env := Term → Nat
 
@@ -208,10 +234,11 @@ def Expr.rangeAtoms (addr : Nat → Bool) : List (Expr × Expr) → List Input
 
 end
 
-/-- The inputs of a cost, each once, in the order they first appear, when `addr` says which
-operands are addresses. The calculator asks for each, and the compiled function takes them in
-this order. -/
-def Expr.inputs (addr : Nat → Bool) (e : Expr) : List Input := (e.atoms addr).eraseDups
+/-- The inputs of the two components of a cost, each once, in the order they first appear, when
+`addr` says which operands are addresses. The calculator asks for each, and the compiled function
+takes them in this order. -/
+def Cost.inputs (addr : Nat → Bool) (c : Cost) : List Input :=
+  (c.execution.atoms addr ++ c.refund.ownExpr.atoms addr).eraseDups
 
 /-! ## Text -/
 
@@ -222,8 +249,8 @@ def IsName (s : String) : Prop :=
 /-- Words of the language, which no operand may be named. -/
 def reserved : List String :=
   ["this", "msize", "childgas", "max", "mem", "if", "log256", "log2", "balance", "original", "current",
-    "delegate", "cold", "dead", "exists", "delegated", "jumpdest", "static", "gasleft",
-    "returndatasize"]
+    "delegate", "cold", "dead", "exists", "delegated", "deleted", "jumpdest", "static", "gasleft",
+    "returndatasize", "childrefund"]
 
 /-- Operand names that the printer can use: distinct names that are not words of the language. -/
 def NamesOk (names : List String) : Prop :=
@@ -293,6 +320,11 @@ def Expr.rangesText (names : List String) : List (Expr × Expr) → String
 
 end
 
+/-- The text of a refund. -/
+def Refund.text (names : List String) : Refund → String
+  | .own e => e.text names
+  | .child => "childrefund"
+
 /-- Each operand that a term names is one of the opcode's operands. -/
 def Term.WellFormed (arity : Nat) : Term → Prop
   | .operand i => i < arity
@@ -319,5 +351,9 @@ def Expr.RangesWellFormed (arity : Nat) : List (Expr × Expr) → Prop
   | (o, s) :: rest => o.WellFormed arity ∧ s.WellFormed arity ∧ Expr.RangesWellFormed arity rest
 
 end
+
+/-- Both components of a cost are well formed. -/
+def Cost.WellFormed (arity : Nat) (c : Cost) : Prop :=
+  c.execution.WellFormed arity ∧ c.refund.ownExpr.WellFormed arity
 
 end EvmComputer.Gas

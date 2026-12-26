@@ -6,12 +6,13 @@ import Interpreter.Wasm.Validate
 /-!
 # Compiling gas formulas to WebAssembly
 
-The gas calculator runs each formula as a WebAssembly function. This file defines folds over gas
-formulas (`Alg`, `Expr.fold`), compiles a formula to a Talos `Wasm.Function` (`compile`), puts the
-formulas of a page in one module (`gasModule`), prints that module as WAT text (`gasWat`), and
+The gas calculator runs each cost as a WebAssembly function that returns its execution gas and its
+refund. This file defines folds over gas formulas (`Alg`, `Expr.fold`), compiles a cost to a Talos
+`Wasm.Function` (`compile`), puts the costs of a page in one module (`gasModule`), prints that module as WAT text (`gasWat`), and
 checks that Talos's decoder reads the text back to a matching, valid module (`watMatches`).
 
-Values are natural numbers below `2^63` in `i64`s. A comparison `a = b` or `a ≠ b` of two address
+Values are natural numbers below `2^63` in `i64`s, but a refund can be negative: when its formula is a
+difference, the two sides are such numbers, and the result is a signed `i64`. A comparison `a = b` or `a ≠ b` of two address
 terms (`Expr.addressPair`) is an input of its own, the bit `.same a b`. The generated code is
 straight line: a check that fails traps by dividing by zero (`i32.const 1; ok; i32.div_u; drop`).
 -/
@@ -192,20 +193,28 @@ traps. -/
 def compileCode (addr : Nat → Bool) (ix : Input → Nat) (n : Nat) (e : Expr) : Program :=
   e.fold (compileAlg n addr ix)
 
+/-- The code of a formula whose value can be negative, as `compileCode`: it pushes the value as a
+signed i64. Only a difference at the top of the formula can go below zero. -/
+def signedCode (addr : Nat → Bool) (ix : Input → Nat) (n : Nat) : Expr → Program
+  | .sub a b => compileCode addr ix n a ++ (compileCode addr ix n b ++ ([.subI64] : Program))
+  | e => compileCode addr ix n e
+
 /-- The local that holds an input: its position in the inputs. -/
-def Expr.inputIndex (addr : Nat → Bool) (e : Expr) (i : Input) : Nat := (e.inputs addr).idxOf i
+def Cost.inputIndex (addr : Nat → Bool) (c : Cost) (i : Input) : Nat := (c.inputs addr).idxOf i
 
 /-- The function of a cost, when `addr` says which operands are addresses: one i64 parameter per
-input, in the order of `Expr.inputs addr`, two i64 scratch locals, and one i64 result. -/
-def compile (addr : Nat → Bool) (e : Expr) : Function where
-  params := (e.inputs addr).map fun _ => .i64
+input, in the order of `Cost.inputs addr`, two i64 scratch locals, and two i64 results, the
+execution gas and the refund that the step adds itself, which is signed. -/
+def compile (addr : Nat → Bool) (c : Cost) : Function where
+  params := (c.inputs addr).map fun _ => .i64
   locals := [.i64, .i64]
-  body := compileCode addr (e.inputIndex addr) (e.inputs addr).length e
-  results := [.i64]
+  body := compileCode addr (c.inputIndex addr) (c.inputs addr).length c.execution ++
+    signedCode addr (c.inputIndex addr) (c.inputs addr).length c.refund.ownExpr
+  results := [.i64, .i64]
 
 /-- The module of the costs of a page, each a name, the operands that are addresses, and a
 formula: function `k` is the `k`th cost, exported under its name. -/
-def gasModule (costs : List (String × (Nat → Bool) × Expr)) : Module where
+def gasModule (costs : List (String × (Nat → Bool) × Cost)) : Module where
   funcs := costs.map fun c => compile c.2.1 c.2.2
   exports := costs.mapIdx fun i c => { name := c.1, funcIdx := i }
 
@@ -355,7 +364,7 @@ def moduleWat (m : Module) : String :=
       "  (export " ++ watString x.name ++ " (func " ++ toString x.funcIdx ++ "))\n") ++ ")\n"
 
 /-- The WAT text of the module of the costs of a page. -/
-def gasWat (costs : List (String × (Nat → Bool) × Expr)) : String := moduleWat (gasModule costs)
+def gasWat (costs : List (String × (Nat → Bool) × Cost)) : String := moduleWat (gasModule costs)
 
 /-! ### Reading the text back -/
 
@@ -377,7 +386,7 @@ def moduleMatches (m m' : Module) : Bool :=
 /-- Talos's WAT decoder reads `gasWat costs` back to a module with the code of
 `gasModule costs`, which Talos's validator (with its operand-stack type check) accepts. The
 export program fails unless this holds. -/
-def watMatches (costs : List (String × (Nat → Bool) × Expr)) : Bool :=
+def watMatches (costs : List (String × (Nat → Bool) × Cost)) : Bool :=
   match Wasm.Decoder.Wat.decodeForVerification (gasWat costs) with
   | .ok m => moduleMatches m (gasModule costs) && m.validate.toBool
   | .error _ => false
