@@ -8,10 +8,11 @@ import { kerned } from './wordmark.js'
 
 // The card that social networks show for a link: the heading of the site over an entry's name, stack
 // effect and gas. It is drawn as outlines, so that the build needs no browser and no installed fonts.
-export const WIDTH = 1200
-export const HEIGHT = 630
+// The layout is 1200 by 630, and has two pixels per unit to be sharp on a high-density screen.
+export const WIDTH = 2400
+export const HEIGHT = 1260
 const LEFT = 72
-const RIGHT = WIDTH - LEFT
+const RIGHT = 1200 - LEFT
 
 // The light colors of theme.css, which the SVG renderer cannot read.
 const INK = '#24231f'
@@ -139,6 +140,7 @@ function index(groups) {
 // The card of an entry, or of the overview with its groups instead, as a PNG.
 export function card({ op, groups }) {
   const text = op ? kind(op) + name(op) + drawEffect(effectOf(op.name), LEFT, small.y, 36) + gas(op) : index(groups)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><rect width="100%" height="100%" fill="${PAPER}"/>${heading()}${text}</svg>`
-  return sharp(Buffer.from(svg)).png({ palette: true }).toBuffer()
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 1200 630"><rect width="100%" height="100%" fill="${PAPER}"/>${heading()}${text}</svg>`
+  // Few colors need no more effort and no dithering, which take four times as long for the same look.
+  return sharp(Buffer.from(svg)).png({ palette: true, effort: 1, dither: 0 }).toBuffer()
 }
