@@ -2,12 +2,14 @@
 import styles from './Upcoming.module.css'
 
 const { fork } = Astro.props
-const label = `Not deployed yet, comes with ${fork}`
+const label = `Coming in ${fork}`
 ---
 
 <span class={styles.upcoming} role="img" aria-label={label} title={label}>
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <circle cx="8" cy="8" r="6.25"></circle>
-    <path d="M8 4.5V8l2.5 1.5"></path>
+  <!-- Drawn in units of 1/1000 em. The ring is as tall as the capitals, 680 units, and rises and
+       drops 12 units past them to look equal. -->
+  <svg viewBox="0 0 704 704" aria-hidden="true">
+    <circle cx="352" cy="352" r="312"></circle>
+    <path d="M352 177V352l125 75"></path>
   </svg>
 </span>

@@ -1,6 +1,15 @@
+.upcoming {
+  color: var(--muted);
+}
+/* Fades with its row when a search misses it. */
+[data-miss] .upcoming {
+  color: inherit;
+}
 .upcoming svg {
   display: inline-block;
-  width: 0.95em;
-  stroke-width: 1.4;
-  vertical-align: -0.12em;
+  width: 0.704em;
+  /* The ring touches the edges, which are clipped to whole pixels otherwise. */
+  overflow: visible;
+  stroke-width: 80;
+  vertical-align: -0.012em;
 }
