@@ -23,7 +23,13 @@ export function getStaticPaths() {
 const { open } = Astro.props
 const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
 const groups = overviewGroups(opcodes)
-const families = groups.flatMap(({ rows }) => rows).filter(({ family }) => family)
+const rows = groups.flatMap(({ rows }) => rows)
+const rowOf = (op) => rows.find(({ items }) => items.includes(op))
+// PUSH has two rows, but each of its pages leads to every variant.
+const familyOf = (op) => {
+  const family = rowOf(op)?.family
+  return family && { family, items: rows.filter((row) => row.family === family).flatMap(({ items }) => items) }
+}
 const title = open ?? 'evm.computer'
 const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') : '/overview'}.png`, Astro.site)
 ---
@@ -65,7 +71,7 @@ const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') 
       <Overview groups={groups} precompiles={precompiles} gasOf={gasOf} />
       <section class={styles.details} aria-live="polite">
         {[...opcodes, ...precompiles].map((op) => (
-          <Instruction op={op} family={families.find(({ items }) => items.includes(op))} open={op.name === open} />
+          <Instruction op={op} row={rowOf(op)} family={familyOf(op)} open={op.name === open} />
         ))}
       </section>
     </main>

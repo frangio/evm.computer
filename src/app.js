@@ -3,7 +3,7 @@ const main = $('main')
 const nav = $('nav')
 const search = $('[type=search]')
 const rows = [...nav.querySelectorAll('a')]
-// A family such as PUSH1–32 has an entry for each variant and one row for all of them.
+// A row such as PUSH1–16 stands for the entries of all its variants.
 const entries = [...document.querySelectorAll('article')].map((article) => ({
   article,
   name: article.dataset.name,

@@ -31,8 +31,9 @@ without installing Astro. The build also rejects duplicate codes and names.
   `code` is a two-digit uppercase hex byte without `0x`. `name` is the uppercase mnemonic.
   The entry's page is at its byte, such as `/instruction/03`. The site sorts by byte and opens on
   the overview of all records.
-  The overview shows PUSH1–32, DUP1–16 and SWAP1–16 as one row each. PUSH0, DUPN and
-  SWAPN remain individual rows. The generator never needs to emit group headings.
+  The overview shows PUSH1–16, PUSH17–32, DUP1–16 and SWAP1–16 as one row each, with codes
+  such as `6✕`. PUSH0, DUPN and SWAPN remain individual rows. The generator never needs to emit
+  group headings.
 - Use plain text for all labels and expressions. `fork` names the introducing upgrade.
 - `stack.before` and `stack.after` describe the affected stack slice, top first. Omit the
   unchanged tail. Use `[]` for an empty slice and one string per symbolic value. For

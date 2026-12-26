@@ -1,16 +1,16 @@
 ---
-import { isUpcoming, pathOf } from '../catalog.js'
+import { isUpcoming, pathOf, rowLabel } from '../catalog.js'
 import { effects } from '../effects.js'
 import Upcoming from './Upcoming.astro'
 import styles from './Overview.module.css'
 
 const { groups, precompiles, gasOf } = Astro.props
 
-const row = ({ family, items }) => {
-  const [op] = items
+const row = (row) => {
+  const [op] = row.items
   return {
     op,
-    label: family ? `${op.name}–${items.length}` : op.name,
+    label: rowLabel(row),
     // Text and subscripts, in turns.
     effect: effects[op.name].split(/_(\w+)/),
   }
@@ -43,8 +43,8 @@ const panels = [
             <div class={styles.rows}>
               {rows.map(({ op, label, effect }) => (
                 <a class={styles.row} href={pathOf(op)}>
-                  <span class={styles.code}>{op.code}</span>
-                  <span class={styles.name}>{label}{isUpcoming(op) && <> <Upcoming fork={op.fork} /></>}</span>
+                  <span class={styles.code}>{label.code}</span>
+                  <span class={styles.name}>{label.name}{isUpcoming(op) && <> <Upcoming fork={op.fork} /></>}</span>
                   <span class={styles.effect}>
                     {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
                   </span>

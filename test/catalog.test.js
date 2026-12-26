@@ -2,23 +2,28 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import wabt from 'wabt'
 import exported from '../data/instructions.json' with { type: 'json' }
-import { fromInstructions, overviewGroups, pathOf, readCatalog } from '../src/catalog.js'
+import { fromInstructions, overviewGroups, pathOf, readCatalog, rowLabel } from '../src/catalog.js'
 import { effects } from '../src/effects.js'
 
 test('only standard numbered families share a row, preserving every variant in byte order', () => {
   const opcodes = [
-    ['5F', 'PUSH0'], ['60', 'PUSH1'], ['7F', 'PUSH32'], ['80', 'DUP1'],
+    ['5F', 'PUSH0'], ['60', 'PUSH1'], ['6F', 'PUSH16'], ['70', 'PUSH17'], ['7F', 'PUSH32'], ['80', 'DUP1'],
     ['90', 'SWAP1'], ['9F', 'SWAP16'], ['E6', 'DUPN'], ['E7', 'SWAPN'],
   ].map(([code, name]) => ({ code, name }))
   assert.deepEqual(
     overviewGroups(opcodes).map(({ digit, rows }) => [digit, rows.map(({ items }) => items.map(({ name }) => name))]),
     [
       ['5', [['PUSH0']]],
-      ['6', [['PUSH1', 'PUSH32']]],
+      ['6', [['PUSH1', 'PUSH16']]],
+      ['7', [['PUSH17', 'PUSH32']]],
       ['8', [['DUP1']]],
       ['9', [['SWAP1', 'SWAP16']]],
       ['E', [['DUPN'], ['SWAPN']]],
     ],
+  )
+  assert.deepEqual(
+    overviewGroups(opcodes).flatMap(({ rows }) => rows.map(rowLabel)).slice(0, 3),
+    [{ code: '5F', name: 'PUSH0' }, { code: '6✕', name: 'PUSH1–16' }, { code: '7✕', name: 'PUSH17–32' }],
   )
 })
 
@@ -26,11 +31,14 @@ test('every row of the overview has an effect that takes as many words as EthLib
   const { opcodes, precompiles } = readCatalog(fromInstructions(exported))
   const heads = overviewGroups(opcodes).flatMap(({ rows }) => rows.map(({ items }) => items[0]))
   assert.deepEqual(Object.keys(effects).toSorted(), [...heads, ...precompiles].map(({ name }) => name).toSorted())
+  // A side with no words has a dot, and an empty one is a mistake.
   for (const { name, stack } of heads) {
     if (!stack) continue
-    const [before, after = ''] = effects[name].split('→')
-    assert.equal(before.split(' ').filter(Boolean).length, stack.before.length, name)
-    assert.equal(after.trim() !== '', stack.after.length > 0, name)
+    const [before, after = ''] = effects[name].split('→').map((side) => side.trim())
+    assert.equal(before === '·' ? 0 : before.split(' ').length, stack.before.length, name)
+    assert.notEqual(before, '', name)
+    assert.notEqual(after, '', name)
+    assert.equal(after !== '·', stack.after.length > 0, name)
   }
 })
 

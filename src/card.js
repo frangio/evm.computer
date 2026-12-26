@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { create } from 'fontkit'
 import sharp from 'sharp'
+import { rowLabel } from './catalog.js'
 import { effectOf } from './effects.js'
 import { gasOf } from './gas.js'
 import { kerned } from './wordmark.js'
@@ -93,7 +94,7 @@ function gas(op) {
 // The index without stack effects, in four columns of these many rows. The space between groups takes
 // up what the rows leave, so that all columns end on the last line of the other cards. A line marks where
 // a group starts, so a column that continues one has none at its top.
-const COLUMNS = [24, 23, 24, 21]
+const COLUMNS = [24, 23, 24, 22]
 function index(groups) {
   const rows = groups.flatMap(({ digit, rows }) => rows.map((row) => ({ digit, ...row })))
   if (rows.length !== COLUMNS.reduce((a, b) => a + b)) throw new Error('The columns of the card do not fit the index')
@@ -116,11 +117,11 @@ function index(groups) {
       if (j > 0 || rows[start - 1]?.digit !== part[0].digit) svg += `<rect fill="${RULE}" x="${left}" y="${edge - 2}" width="${width}" height="2"/>`
       svg += `<rect fill="${TINT}" x="${left}" y="${edge}" width="${strip}" height="${Math.round(part.length * line)}"/>`
       svg += draw(part[0].digit, { ...style, x: left + 5, y }).svg
-      for (const { family, items } of part) {
-        const [op] = items
-        const cost = gasOf(op)
-        svg += draw(op.code, { ...style, x: left + 27, y, color: MUTED }).svg
-        svg += draw(family ? `${op.name}–${items.length}` : op.name, { ...style, x: left + 50, y }).svg
+      for (const row of part) {
+        const { code, name } = rowLabel(row)
+        const cost = gasOf(row.items[0])
+        svg += draw(code, { ...style, x: left + 27, y, color: MUTED }).svg
+        svg += draw(name, { ...style, x: left + 50, y }).svg
         svg += draw(cost, { ...style, x: left + width - draw(cost, { ...style, x: 0, y }).x, y }).svg
         y += line
       }

@@ -4,7 +4,7 @@ import Calculator from './Calculator.astro'
 import styles from './Instruction.module.css'
 import Upcoming from './Upcoming.astro'
 
-const { op, family, open } = Astro.props
+const { op, row, family, open } = Astro.props
 const { stack, gasRange, halts } = op
 const stackRows = [
   { label: 'pops', words: stack?.before ?? [] },
@@ -32,7 +32,7 @@ const changesTitle = (changes) => {
   data-name={op.name}
   data-code={op.code}
   data-path={pathOf(op)}
-  data-row={pathOf(family?.items[0] ?? op)}
+  data-row={pathOf(row?.items[0] ?? op)}
   hidden={!open}
 >
   <h2 class={styles.title}>

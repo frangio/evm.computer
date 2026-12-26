@@ -72,24 +72,30 @@ export function readCatalog(data) {
 export const pathOf = ({ code, callData }) =>
   callData ? `/precompile/${code.padStart(3, '0')}` : `/instruction/${code}`
 
-// The overview's rows, grouped by the first digit of the byte. PUSH1–32, DUP1–16 and SWAP1–16 are
-// one row each, which holds every variant.
+// The overview's rows, grouped by the first digit of the byte. PUSH1–16, PUSH17–32, DUP1–16 and
+// SWAP1–16 are one row each, which holds every variant with that digit.
 export function overviewGroups(opcodes) {
   const groups = []
   let row
   for (const op of opcodes) {
+    const digit = op.code[0]
     const match = /^(PUSH|DUP|SWAP)([1-9]\d*)$/.exec(op.name)
     const family = match && Number(match[2]) <= (match[1] === 'PUSH' ? 32 : 16) ? match[1] : null
-    if (family && row?.family === family) {
+    if (family && row?.family === family && groups.at(-1).digit === digit) {
       row.items.push(op)
       continue
     }
     row = { family, items: [op] }
-    const digit = op.code[0]
     if (groups.at(-1)?.digit === digit) groups.at(-1).rows.push(row)
     else groups.push({ digit, rows: [row] })
   }
   return groups
+}
+
+// The code and name of a row. The cross in 6✕ stands for any second digit.
+export function rowLabel({ family, items }) {
+  const [{ code, name }] = items
+  return family ? { code: `${code[0]}✕`, name: `${name}–${items.at(-1).name.slice(family.length)}` } : { code, name }
 }
 
 // The data covers forks up to Fusaka, and only names what comes with Glamsterdam.
