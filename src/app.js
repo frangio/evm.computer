@@ -70,10 +70,19 @@ function filter(text) {
   entry.row.scrollIntoView({ block: 'nearest' })
 }
 search.oninput = () => filter(search.value)
+const label = search.closest('label')
 // Pressing the magnifier while the field is open keeps the focus, so the field does not start to close.
-search.closest('label').onmousedown = (event) => {
+label.onmousedown = (event) => {
   if (event.target !== search) event.preventDefault()
 }
+// The keyboard of an iPhone blocks the page once the field has the focus, and comes up only if the
+// focus is part of the tap, so it cannot wait for the field to open. Instead, the field starts to
+// open when the finger lands.
+const opening = (on) => label.toggleAttribute('data-opening', on)
+label.ontouchstart = () => opening(true)
+label.ontouchcancel = () => opening(false)
+// The focus follows right after this and keeps the field open. A long press gives none, so it closes.
+label.ontouchend = () => setTimeout(opening, 300, false)
 
 const linked = () => entries.find(({ path }) => path === location.pathname) ?? null
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')

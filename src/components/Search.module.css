@@ -1,52 +1,85 @@
 /* A button at the end of the heading. While it has the focus or a query, it grows to the left into
-   a field over the heading, so nothing else moves. The input always has its full width and the
-   button clips it, because Chrome mixes up letters typed while an input itself grows. */
+   a field over the heading, so nothing else moves. It grows with transforms, because Safari freezes
+   other transitions while the keyboard of an iPhone comes up. The field slides out from behind the
+   right edge and its content slides the other way, so the content stays in place. The input keeps
+   its width, because Chrome mixes up letters typed while it grows. */
 .search {
   position: absolute;
   right: 0;
-  padding-left: var(--search-gap);
   font-size: var(--heading-size);
   /* Puts the baseline of the magnifier on the baseline of the heading. */
   translate: 0 round(0.1em, 1px);
+  /* The closed field still lies over the heading, whose link has to stay clickable. */
+  pointer-events: none;
+}
+.search label {
+  --gap: 0.875rem;
+  --shift: calc(100% - var(--button-size));
+  display: block;
+  overflow: clip;
+  padding-left: var(--gap);
+  border-radius: var(--radius);
+
+  &:is(:focus-within, [data-opening], :has(input:not(:placeholder-shown))) {
+    --shift: 0%;
+
+    & .field {
+      background: var(--paper);
+      /* Keeps the heading clear of the open field. */
+      box-shadow: calc(-1 * var(--gap)) 0 var(--paper);
+      transition-property: transform;
+    }
+  }
+}
+.field {
+  display: block;
+  overflow: clip;
+  border-radius: var(--radius);
+  transform: translateX(var(--shift));
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
 
   /* Hides the heading under the field until it has closed. The closed button has no background,
      because it would cover the outline of the focused heading. */
   @media (prefers-reduced-motion: no-preference) {
-    transition: background-color 0s 120ms;
-  }
-  &:is(:focus-within, :has(input:not(:placeholder-shown))) {
-    background: var(--paper);
-    transition: none;
+    transition:
+      transform 120ms ease-out,
+      box-shadow 120ms ease-out,
+      background-color 0s 120ms;
   }
 }
-.search label {
-  --field: min(14rem, 100vw - 10rem);
+.content {
+  --input: min(14rem, 100vw - 10rem);
   display: flex;
   align-items: center;
   justify-content: end;
-  overflow: clip;
-  width: var(--button-size);
+  width: calc(var(--input) + var(--button-size) + 0.5rem);
   height: var(--button-size);
   padding-inline: calc((var(--button-size) - 1em) / 2);
-  border-radius: var(--radius);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  transform: translateX(calc(-1 * var(--shift)));
 
   @media (prefers-reduced-motion: no-preference) {
     transition:
-      width 120ms ease-out,
-      box-shadow 120ms ease-out,
+      transform 120ms ease-out,
       background-color 120ms ease-out;
   }
-  &:where(:hover, :has(input:not(:placeholder-shown))) {
+  :where(:hover, :has(input:not(:placeholder-shown))) > & {
     background: var(--hover);
+  }
+  &:focus-within,
+  [data-opening] & {
+    background: var(--selection);
+    color: var(--selection-text);
+    /* A fade of the color would freeze with the keyboard. */
+    transition-property: transform;
   }
   & svg {
     flex: none;
   }
   & input {
     flex: none;
-    width: var(--field);
+    width: var(--input);
     padding: 0;
     border: 0;
     background: none;
@@ -64,14 +97,5 @@
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E");
       cursor: pointer;
     }
-  }
-  &:is(:focus-within, :has(input:not(:placeholder-shown))) {
-    width: calc(var(--field) + var(--button-size) + 0.5rem);
-    /* Keeps the heading clear of the open field. */
-    box-shadow: -0.875rem 0 var(--paper);
-  }
-  &:focus-within {
-    background: var(--selection);
-    color: var(--selection-text);
   }
 }
