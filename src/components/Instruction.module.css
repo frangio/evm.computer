@@ -116,7 +116,7 @@
 .next {
   margin-top: 1.5rem;
 
-  & h3 {
+  & h2 {
     padding-bottom: 0.75rem;
     font-family: var(--sans);
     font-size: 1.25rem;

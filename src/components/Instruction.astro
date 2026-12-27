@@ -38,17 +38,18 @@ const changesTitle = (changes) => {
   data-row={pathOf(row?.items[0] ?? op)}
   hidden={!open}
 >
-  <h2 class={styles.title}>
-    <span class={styles.code}>{op.code}</span>
+  <h1 class={styles.title}>
+    {/* The flex layout hides the spaces, which keep the words apart in the text. */}
+    <span class={styles.code}>{op.code}</span>{' '}
     <span>{op.name}</span>
-    {immediates.map((name) => <span class={styles.immediate}>{name}</span>)}
+    {immediates.map((name) => <>{' '}<span class={styles.immediate}>{name}</span></>)}
     {isUpcoming(op) && (
-      <span class={styles.upcoming}>
+      <>{' '}<span class={styles.upcoming}>
         <span aria-hidden="true"><Upcoming fork={op.fork} /></span>
         upcoming
-      </span>
+      </span></>
     )}
-  </h2>
+  </h1>
   {family && (
     <ol class={styles.variants} aria-label={`${family.family} variants`}>
       {family.items.map((item) => (
@@ -135,7 +136,7 @@ const changesTitle = (changes) => {
   </dl>
   {next && (
     <section class={styles.next}>
-      <h3>from Glamsterdam</h3>
+      <h2>from Glamsterdam</h2>
       <dl class={styles.facts}>
         <Rules rules={next} function={next.calculator.function} />
       </dl>

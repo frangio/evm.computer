@@ -54,13 +54,13 @@ const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') 
   </head>
   <body class={styles.page}>
     <header class={styles.header}>
-      <h1 class={styles.heading}>
+      <div class={styles.heading}>
         <a href="/" aria-label="evm.computer">
           <b>{kerned('evm').map(({ letter, space }) => <span style={`letter-spacing: ${space}em`}>{letter}</span>)}</b>
           <span class={styles.line}></span>
           <b>{kerned('computer').map(({ letter, space }) => <span style={`letter-spacing: ${space}em`}>{letter}</span>)}</b>
         </a>
-      </h1>
+      </div>
       <Search />
     </header>
     <main class={styles.layout}>
@@ -68,12 +68,14 @@ const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') 
         <span>←</span>
         index
       </a>
-      <Overview groups={groups} precompiles={precompiles} gasOf={gasOf} />
+      {/* The open entry comes before the overview, which is beside it on a wide screen, so readers
+          reach it first. */}
       <section class={styles.details} aria-live="polite">
         {[...opcodes, ...precompiles].map((op) => (
           <Instruction op={op} row={rowOf(op)} family={familyOf(op)} open={op.name === open} />
         ))}
       </section>
+      <Overview groups={groups} precompiles={precompiles} gasOf={gasOf} />
     </main>
     <script type="application/octet-stream" id="gas-wasm" set:text={Buffer.from(gasWasm).toString('base64')} />
     <script src="../app.js"></script>
