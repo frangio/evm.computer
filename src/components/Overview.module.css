@@ -255,6 +255,8 @@
   }
   .third {
     break-before: column;
+    /* Firefox does not force the break, and would leave the head at the bottom of the first column. */
+    break-inside: avoid;
 
     & .head {
       display: grid;
