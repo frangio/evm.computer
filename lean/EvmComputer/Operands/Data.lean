@@ -105,9 +105,9 @@ def inputs : Op → Option (List String)
   | .create => some ["value", "offset", "size"]
   | .create2 => some ["value", "offset", "size", "salt"]
   | .call | .callcode =>
-    some ["gas", "address", "value", "argsOffset", "argsSize", "retOffset", "retSize"]
+    some ["requested", "address", "value", "argsOffset", "argsSize", "retOffset", "retSize"]
   | .delegatecall | .staticcall =>
-    some ["gas", "address", "argsOffset", "argsSize", "retOffset", "retSize"]
+    some ["requested", "address", "argsOffset", "argsSize", "retOffset", "retSize"]
   | .dupn | .swapn | .exchange => none
   | .stop | .address | .origin | .caller | .callvalue | .calldatasize | .codesize | .gasprice
   | .returndatasize | .coinbase | .timestamp | .number | .prevrandao | .gaslimit | .chainid

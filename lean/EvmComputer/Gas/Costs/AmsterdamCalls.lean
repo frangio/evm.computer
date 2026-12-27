@@ -530,12 +530,12 @@ theorem call_means {op : Op} {kind : CallKind} (hk : callKind op = some kind) :
     rw [(run evm hpc hop).1] at hstep
     rcases callStep_formula hstep with ⟨_, h, hn⟩ | ⟨F, S, ht, -, hS⟩
     · cases h; exact absurd hne hn
-    · rw [hS, (ht hne).2]; simp
+    · dsimp only; rw [hS, (ht hne).2]; simp
   · intro evm caller message resume hpc hop hstep child after hgr h0 hres
     rw [(run evm hpc hop).1] at hstep
     rcases callStep_formula hstep with ⟨_, h, hn⟩ | ⟨F, S, ht, -, hS⟩
     · cases h
-    · rw [hS]
+    · dsimp only; rw [hS]
       exact (ht child after hres).2 hgr h0
 
 end EvmComputer.Gas.Amsterdam

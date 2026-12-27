@@ -81,13 +81,19 @@ def CreatedGas (create2 : Bool) (evm : Frame) (start size : U256) (S : Int) : Pr
       .ok address ∧
     S = createNewAccountStateGas .glamsterdam evm.state address
 
+/-- A creation at `evm` that sends `value` starts no child: the balance is short, the nonce is at its
+greatest, or the calls are at their greatest depth. -/
+def Skips (evm : Frame) (value : U256) : Prop :=
+  let sender := evm.state.getAccount evm.message.currentTarget
+  sender.balance < value ∨ sender.nonce = EthLib.Execution.State.MAX_NONCE ∨ evm.message.depth + 1 > STACK_DEPTH_LIMIT
+
 theorem createStep_takes {create2 : Bool} {evm : Frame}
     {x : StepResult .glamsterdam StateGasMeter × Option (Address × Nat)}
     (h : createStepWithCharges (kindOf create2) evm = .ok x) :
     ∃ (value start size : U256) (s : List U256), evm.stack.val = value :: start :: size :: s ∧
       ∃ S, CreateTakes evm (createCost create2 evm.memory.size start size) S x ∧
         ∀ caller message resume, x.1 = .child caller message resume →
-          CreatedGas create2 evm start size S := by
+          CreatedGas create2 evm start size S ∧ ¬Skips evm value := by
   unfold createStepWithCharges createStepUsing at h
   dsimp only at h
   by_cases hs : Fork.glamsterdam ≥ .glamsterdam ∧ evm.message.isStatic = true
@@ -147,9 +153,10 @@ theorem createStep_takes {create2 : Bool} {evm : Frame}
     · rw [used]
       show g5.stateGasUsed - (0 : Nat) = evm.gas.stateGasUsed
       omega
+  rename_i starts
   obtain ⟨address, haddress, h⟩ := bind_ok_iff.mp h
   refine ⟨createNewAccountStateGas .glamsterdam evm.state address, ?_, fun _ _ _ _ =>
-    ⟨scheme, address, hscheme, haddress, rfl⟩⟩
+    ⟨⟨scheme, address, hscheme, haddress, rfl⟩, starts⟩⟩
   rcases keepReads_eq_ok_halt h with h | ⟨e, he, -, rfl⟩
   · obtain ⟨e6, h6, h⟩ := bind_ok_iff.mp h
     obtain ⟨g6, rfl, held6, used6⟩ := chargeStateGas_ok h6
@@ -316,7 +323,20 @@ theorem create_means {op : Op} {create2 : Bool} (hk : createKind op = some creat
     rw [hs, createStep_eq_fst] at hstep
     obtain ⟨⟨r, c⟩, hc, rfl⟩ := map_ok_iff.mp hstep
     obtain ⟨value, start, size, s, hstack, S, ht, hS⟩ := createStep_takes hc
-    rw [createState_eval (next evm hpc hop) hstack (hS _ _ _ rfl)]
+    dsimp only
+    rw [createState_eval (next evm hpc hop) hstack (hS _ _ _ rfl).1]
     exact (ht child after hres).2 hgr h0
+
+/-- A creation that starts a child does not skip it. -/
+theorem create_starts {op : Op} {create2 : Bool} (hk : createKind op = some create2)
+    {evm caller : Frame} {message : Message .glamsterdam} {resume}
+    (hpc : evm.pc < evm.code.size) (hop : Op.ofByte .glamsterdam evm.code[evm.pc] = some op)
+    (hstep : step .glamsterdam evm = .ok (.child caller message resume)) :
+    ¬Skips evm (evm.stack.val.getD 0 0) := by
+  rw [(step_create (since_le op) hpc hop hk).1, createStep_eq_fst] at hstep
+  obtain ⟨⟨r, c⟩, hc, rfl⟩ := map_ok_iff.mp hstep
+  obtain ⟨value, start, size, s, hstack, S, -, hS⟩ := createStep_takes hc
+  rw [hstack]
+  exact (hS _ _ _ rfl).2
 
 end EvmComputer.Gas.Amsterdam

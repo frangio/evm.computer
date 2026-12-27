@@ -78,9 +78,9 @@ theorem inputs_namesOk {op : Op} {names : List String} (h : inputs op = some nam
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
   have ok_abN : Gas.NamesOk ["a", "b", "N"] :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
-  have ok_call : Gas.NamesOk ["gas", "address", "value", "argsOffset", "argsSize", "retOffset", "retSize"] :=
+  have ok_call : Gas.NamesOk ["requested", "address", "value", "argsOffset", "argsSize", "retOffset", "retSize"] :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
-  have ok_dcall : Gas.NamesOk ["gas", "address", "argsOffset", "argsSize", "retOffset", "retSize"] :=
+  have ok_dcall : Gas.NamesOk ["requested", "address", "argsOffset", "argsSize", "retOffset", "retSize"] :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
   have ok_exp : Gas.NamesOk ["base", "exponent"] :=
     namesOk_of_decide (by decide +kernel) (by decide +kernel)
