@@ -25,7 +25,14 @@ const panels = [
   { area: 'c', groups: instructionGroups.filter(({ digit }) => digit >= '5') },
   { area: 'd', precompiles: true, groups: [{ rows: precompileRows.slice(0, half) }] },
   { area: 'e', precompiles: true, groups: [{ rows: precompileRows.slice(half) }] },
-]
+].map((panel) => {
+  // Each panel is a table of its own, named by the codes it runs over, such as "Instructions 00–20".
+  // Its explicit roles keep it a table to assistive technology, which some browsers stop treating as
+  // one when its display changes, as it does here to share columns with other panels.
+  const rows = panel.groups.flatMap(({ rows }) => rows)
+  const name = `${panel.precompiles ? 'Precompiles' : 'Instructions'} ${rows[0].op.code}–${rows.at(-1).op.code}`
+  return { ...panel, name }
+})
 const layout = [
   {
     class: styles.section,
@@ -49,34 +56,39 @@ const layout = [
           const Tag = blockClass ? 'div' : Fragment
           return (
             <Tag {...(blockClass && { class: blockClass })}>
-              {panels.map(({ area, precompiles, groups }) => (
-                <div class:list={[styles.panel, panelClass]} style={`grid-area: ${area}`}>
-                  <div class={styles.head}>
-                    <span>{precompiles ? 'addr' : 'op'}</span>
-                    <span>{precompiles ? 'precompile' : 'name'}</span>
-                    <span>{precompiles ? 'data' : 'stack'}</span>
-                    <span>gas</span>
-                  </div>
+              {panels.map(({ area, precompiles, groups, name }) => (
+                <table class:list={[styles.panel, panelClass]} style={`grid-area: ${area}`} role="table" aria-label={name}>
+                  <thead role="rowgroup">
+                    <tr class={styles.head} role="row">
+                      <th scope="col" role="columnheader">{precompiles ? 'addr' : 'op'}</th>
+                      <th scope="col" role="columnheader">{precompiles ? 'precompile' : 'name'}</th>
+                      <th scope="col" role="columnheader">{precompiles ? 'data' : 'stack'}</th>
+                      <th scope="col" role="columnheader">gas</th>
+                    </tr>
+                  </thead>
                   {groups.map(({ digit, rows }) => (
-                    <div class={styles.group}>
-                      <div class={styles.digit} aria-hidden="true">{digit && <span>{digit}</span>}</div>
-                      <div class={styles.rows}>
-                        {rows.map(({ op, label, immediates, effect }) => (
-                          <a class={styles.row} href={pathOf(op)}>
-                            <span class={styles.code}>{label.code}</span>
-                            <span class={styles.name}>
+                    <tbody class={styles.group} role="rowgroup">
+                      <tr class={styles.bar} aria-hidden="true">
+                        <td class={styles.digit} style={`grid-row: span ${rows.length}`}>{digit && <span>{digit}</span>}</td>
+                      </tr>
+                      {rows.map(({ op, label, immediates, effect }) => (
+                        <tr class={styles.row} role="row">
+                          <td class={styles.code} role="cell">{label.code}</td>
+                          {/* The link covers the whole row, but its text is only the name. */}
+                          <th class={styles.name} scope="row" role="rowheader">
+                            <a href={pathOf(op)}>
                               {label.name}{isUpcoming(op) && <Upcoming fork={op.fork} />}{immediates.map((name) => <> <span class={styles.immediate}>{name}</span></>)}
-                            </span>
-                            <span class={styles.effect}>
-                              {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
-                            </span>
-                            <span class={styles.gas}>{gasOf(op)}</span>
-                          </a>
-                        ))}
-                      </div>
-                    </div>
+                            </a>
+                          </th>
+                          <td class={styles.effect} role="cell">
+                            {effect.map((text, i) => (i % 2 ? <sub>{text}</sub> : text))}
+                          </td>
+                          <td class={styles.gas} role="cell">{gasOf(op)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
                   ))}
-                </div>
+                </table>
               ))}
             </Tag>
           )
