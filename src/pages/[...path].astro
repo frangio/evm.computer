@@ -9,6 +9,9 @@ import Entries from '../components/Entries.astro'
 import Overview from '../components/Overview.astro'
 import Search from '../components/Search.astro'
 import styles from '../styles/index.module.css'
+import commitMono400 from '../fonts/CommitMono-400.woff2?url'
+import commitMono600 from '../fonts/CommitMono-600.woff2?url'
+import inter400 from '../fonts/Inter-400.woff2?url'
 
 // The overview at / and a page for each entry. Each page holds its own entry, and `app.js` loads the
 // rest from the partial at /partials/entries.html to move between them without loading another page.
@@ -34,8 +37,8 @@ const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') 
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32" />
     <link rel="preload" href="/partials/entries" as="fetch" crossorigin />
-    {['CommitMono-400', 'CommitMono-600', 'Inter-400'].map((font) => (
-      <link rel="preload" href={`/fonts/${font}.woff2`} as="font" type="font/woff2" crossorigin />
+    {[commitMono400, commitMono600, inter400].map((font) => (
+      <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
     ))}
     <title>{open ? `${open} - evm.computer` : 'evm.computer'}</title>
     <meta property="og:type" content="website" />

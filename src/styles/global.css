@@ -10,20 +10,20 @@
   font-weight: 400;
   font-display: swap;
   size-adjust: 97%;
-  src: url(/fonts/CommitMono-400.woff2);
+  src: url(../fonts/CommitMono-400.woff2);
 }
 @font-face {
   font-family: 'Commit Mono';
   font-weight: 600;
   font-display: swap;
   size-adjust: 97%;
-  src: url(/fonts/CommitMono-600.woff2);
+  src: url(../fonts/CommitMono-600.woff2);
 }
 @font-face {
   font-family: Inter;
   font-display: swap;
   size-adjust: 96%;
-  src: url(/fonts/Inter-400.woff2);
+  src: url(../fonts/Inter-400.woff2);
 }
 /* Until those load, system fonts take their place at the same width and height, so that nothing
    moves. Consolas is narrower than the other monospaces. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Rebuilds the fonts in public/fonts from their sources. Needs uv.
+# Rebuilds the fonts in src/fonts from their sources. Needs uv.
 set -euo pipefail
-cd "$(dirname "$0")/../public/fonts"
+cd "$(dirname "$0")/../src/fonts"
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 raw=https://raw.githubusercontent.com

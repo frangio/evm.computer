@@ -1,3 +1,7 @@
 # Search engines leave out the fragments that pages load into themselves.
 /partials/*
   X-Robots-Tag: noindex
+
+# Files in /_astro have a hash of their content in the name, so a changed file gets a new URL.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable

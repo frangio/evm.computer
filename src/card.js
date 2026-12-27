@@ -22,7 +22,7 @@ const TINT = '#f4f4e7'
 const RULE = '#e7e3de'
 
 // The features and sizes match global.css.
-const font = (file, scale, features) => ({ face: create(readFileSync(`public/fonts/${file}.woff2`)), scale, features })
+const font = (file, scale, features) => ({ face: create(readFileSync(`src/fonts/${file}.woff2`)), scale, features })
 const mono = font('CommitMono-400', 0.97, ['ss05', 'cv06'])
 const bold = font('CommitMono-600', 0.97, ['ss05', 'cv06'])
 const plain = { ...bold, features: [] }
