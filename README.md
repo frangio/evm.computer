@@ -98,8 +98,8 @@ Each page has a card for social networks, such as `/cards/instruction/F1.png`. T
 with `src/card.js` from the same data and fonts.
 
 The favicon's source is `src/favicon.svg`. The build draws it at 16 and 32 pixels into one
-`/favicon.ico` with `src/pages/favicon.ico.js`, which moves the sides of the underscore to whole pixels
-at each size.
+`/favicon.ico` with `src/pages/favicon.ico.js`, which moves the diamond by half a pixel at 16 to keep
+its tips sharp.
 
 ## Instruction data from EthLib
 
