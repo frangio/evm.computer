@@ -37,6 +37,8 @@ function mark(row) {
 function open(entry) {
   mark(entry?.row)
   if (entry === current) return
+  // As the title of the entry's own page
+  document.title = entry ? `${entry.name} - evm.computer` : 'evm.computer'
   const top = entry?.row.getBoundingClientRect().top
   const fromOverview = !current
   if (fromOverview) overviewScroll = scrollY

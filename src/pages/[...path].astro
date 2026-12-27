@@ -43,7 +43,7 @@ const image = new URL(`/cards${open ? Astro.url.pathname.replace(/\.html$/, '') 
     {['CommitMono-400', 'CommitMono-600', 'Inter-400'].map((font) => (
       <link rel="preload" href={`/fonts/${font}.woff2`} as="font" type="font/woff2" crossorigin />
     ))}
-    <title>evm.computer</title>
+    <title>{open ? `${open} - evm.computer` : 'evm.computer'}</title>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="evm.computer" />
     <meta property="og:title" content={title} />
