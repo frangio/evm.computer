@@ -1,0 +1,20 @@
+---
+import instructions from '../../data/instructions.json'
+import { fromInstructions, overviewGroups, readCatalog } from '../catalog.js'
+import Instruction from './Instruction.astro'
+
+// The open entry of a page, or with `all`, every entry, hidden, for `app.js` to load into it.
+const { open, all } = Astro.props
+const { opcodes, precompiles } = readCatalog(fromInstructions(instructions))
+const rows = overviewGroups(opcodes).flatMap(({ rows }) => rows)
+const rowOf = (op) => rows.find(({ items }) => items.includes(op))
+// PUSH has two rows, but each of its pages leads to every variant.
+const familyOf = (op) => {
+  const family = rowOf(op)?.family
+  return family && { family, items: rows.filter((row) => row.family === family).flatMap(({ items }) => items) }
+}
+---
+
+{[...opcodes, ...precompiles]
+  .filter((op) => all || op.name === open)
+  .map((op) => <Instruction op={op} row={rowOf(op)} family={familyOf(op)} open={op.name === open} />)}

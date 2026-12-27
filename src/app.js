@@ -1,5 +1,23 @@
 const $ = (selector) => document.querySelector(selector)
 const main = $('main')
+const details = $('section')
+
+// A page holds only its own entry, which is all that readers without JavaScript, such as most AI
+// agents, get. The rest come from the partial that the page preloads, before anything else here runs.
+// Until then, or if it does not load, the page works without this script, with links to other pages.
+const response = await fetch('/partials/entries')
+if (!response.ok) throw new Error(`The entries did not load: ${response.status}`)
+const partial = new DOMParser().parseFromString(await response.text(), 'text/html')
+// The page's own entry stays where it is, so it keeps the focus and anything typed in it, and the rest
+// go before and after it, in their order.
+const own = details.querySelector('article')
+let after = !own
+for (const article of partial.querySelectorAll('article')) {
+  if (article.dataset.path === own?.dataset.path) after = true
+  else if (after) details.append(article)
+  else own.before(article)
+}
+
 const nav = $('nav')
 const search = $('[type=search]')
 const rows = [...nav.querySelectorAll('a')]
@@ -92,7 +110,6 @@ label.ontouchend = () => setTimeout(opening, 300, false)
 
 const header = $('header')
 const back = main.querySelector('a')
-const details = $('section')
 const linked = () => entries.find(({ path }) => path === location.pathname) ?? null
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const narrow = matchMedia('(width <= 740px)')
@@ -185,7 +202,12 @@ async function show(event) {
   if (transition === currentTransition) transition = null
 }
 window.onpopstate = show
+// What was scrolled or typed before this script ran stays.
+const { value } = search
+const top = scrollY
 open(linked())
+scrollTo(0, top)
+if (value) filter(value)
 
 function go(path) {
   if (path !== location.pathname) {
@@ -196,7 +218,7 @@ function go(path) {
   filter('')
   if (!current) scrollTo(0, 0)
 }
-// Every page has all the entries, so no link has to load another one.
+// The page has all the entries, so no link has to load another one.
 document.onclick = (event) => {
   if (event.ctrlKey || event.metaKey || event.shiftKey) return
   const link = event.target.closest('a')

@@ -1,0 +1,10 @@
+---
+import Entries from '../../components/Entries.astro'
+
+// Every entry, hidden, as a fragment for `app.js` to load into a page, so that it can show any of them
+// without loading another page. A page holds only its own entry, which is all that readers without
+// JavaScript, such as most AI agents, get.
+export const partial = true
+---
+
+<Entries all />

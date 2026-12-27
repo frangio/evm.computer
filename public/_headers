@@ -1,0 +1,3 @@
+# Search engines leave out the fragments that pages load into themselves.
+/partials/*
+  X-Robots-Tag: noindex
