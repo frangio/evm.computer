@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <clipPath id="tile"><rect width="16" height="16" rx="2"/></clipPath>
+  <clipPath id="shapes"><use href="#diamond"/><use href="#underscore"/></clipPath>
+  <g clip-path="url(#tile)">
+    <path fill="#121501" d="M0 0h16v16H0z"/>
+    <!-- Scan lines: a dashed stroke as wide as the icon. They glow in the background and dim the shapes. -->
+    <path stroke="#d3ee2b" stroke-opacity=".15" stroke-width="16" stroke-dasharray="1" d="M8 0v16"/>
+    <g fill="#d3ee2b">
+      <path id="diamond" d="M5.5 2L9.022 7.843L5.5 9.925L1.978 7.843zM1.978 9.062L5.5 11.142L9.022 9.062L5.5 14.024z"/>
+      <rect id="underscore" x="9" y="12" width="4.5" height="2"/>
+    </g>
+    <path clip-path="url(#shapes)" stroke="#000" stroke-opacity=".1" stroke-width="16" stroke-dasharray="1" stroke-dashoffset="1" d="M8 0v16"/>
+  </g>
+</svg>
